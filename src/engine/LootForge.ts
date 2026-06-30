@@ -1,0 +1,175 @@
+import type { StolenAsset, AssetKind } from '../types/loot';
+import type { MissionType } from '../types/game';
+import type { WorldServer } from '../types/network';
+import { mulberry32, shortToken } from './rng';
+
+type Rng = () => number;
+
+const FIRST_NAMES = [
+  'Adisa', 'Briar', 'Caro', 'Demir', 'Elin', 'Fox', 'Gwen', 'Hadi',
+  'Ines', 'Jana', 'Kai', 'Linh', 'Mara', 'Nori', 'Oren', 'Pia',
+];
+const LAST_NAMES = [
+  'Vance', 'Helix', 'Korr', 'Lindgren', 'Okoro', 'Stein', 'Petrov',
+  'Aalto', 'Chen', 'Dimas', 'Bellamy', 'Mwangi', 'Saito', 'Bonpartu',
+];
+
+const FILE_PREFIX: Record<string, string[]> = {
+  bank: ['account_balance', 'wire_transfers', 'audit_q3', 'beneficiary'],
+  government: ['classified_index', 'surveillance_q3', 'personnel', 'crypt_index'],
+  academic: ['student_records', 'grades_2026', 'disciplinary', 'thesis_draft'],
+  corporate: ['employee_records', 'executive_contracts', 'payroll_q3', 'rd_phase4'],
+  isp: ['routing_table', 'session_log', 'peer_handshake', 'asn_map'],
+  darknet: ['drop_manifest', 'broker_ledger', 'ghost_routes', 'safe_keys'],
+};
+
+const EXT_BY_TYPE: Record<string, string[]> = {
+  bank: ['db', 'enc', 'csv'],
+  government: ['enc', 'db', 'pgp'],
+  academic: ['db', 'xls', 'pdf'],
+  corporate: ['db', 'docx', 'enc'],
+  isp: ['log', 'cfg', 'pcap'],
+  darknet: ['onion', 'enc', 'bin'],
+};
+
+function pickRandom<T>(rng: Rng, arr: readonly T[]): T {
+  return arr[Math.floor(rng() * arr.length)]!;
+}
+
+function fakeName(rng: Rng) {
+  return `${pickRandom(rng, FIRST_NAMES)} ${pickRandom(rng, LAST_NAMES)}`;
+}
+
+function fakeAmount(rng: Rng) {
+  return (rng() * 480000 + 12000) | 0;
+}
+
+function fakeIBAN(rng: Rng) {
+  const base = Math.floor(rng() * 1e16)
+    .toString()
+    .padStart(16, '0');
+  return `CH${(10 + Math.floor(rng() * 89))} ${base.slice(0, 4)} ${base.slice(4, 8)} ${base.slice(8, 12)} ${base.slice(12, 16)}`;
+}
+
+function generateContent(
+  rng: Rng,
+  kind: AssetKind,
+  server: WorldServer,
+  filename: string,
+): string {
+  switch (kind) {
+    case 'file': {
+      if (server.type === 'bank') {
+        const rows = Array.from({ length: 6 }, () => {
+          return `  ${fakeIBAN(rng)}   ¢${fakeAmount(rng).toLocaleString().padStart(10, ' ')}   ${fakeName(rng)}`;
+        }).join('\n');
+        return `${filename}\n${'─'.repeat(60)}\nbank: ${server.owner}\n\nACCOUNT BALANCES\n${rows}\n\n${'─'.repeat(60)}\n(extracted via phantom_node toolkit)`;
+      }
+      if (server.type === 'government') {
+        const lines = [
+          'CLASSIFIED — DO NOT REDISTRIBUTE',
+          `subject: ${fakeName(rng)}`,
+          `clearance: ${pickRandom(rng, ['CONFIDENTIAL', 'SECRET', 'TOP-SECRET'])}`,
+          `case: ${pickRandom(rng, ['DOMESTIC-INT', 'CYBER-FOREIGN', 'INSIDER-THREAT'])}-${(rng() * 99999) | 0}`,
+          '',
+          'summary:',
+          '  subject of interest connected to known darknet broker',
+          `  network. surveillance approved by judge ${fakeName(rng)}.`,
+          '',
+          'attachments:',
+          '  - intercept_packet_43.pcap',
+          '  - asset_correlation.db',
+          '',
+          'END-OF-DOC',
+        ];
+        return `${filename}\n${'─'.repeat(60)}\n${lines.join('\n')}`;
+      }
+      if (server.type === 'academic') {
+        return `${filename}\n${'─'.repeat(60)}\nstudent records — ${server.owner}\n\nID            NAME                       PROGRAM       GPA\n${Array.from({ length: 7 })
+          .map(
+            () =>
+              `${(rng() * 9e7 + 1e7).toFixed(0)}      ${fakeName(rng).padEnd(25, ' ')}  ${pickRandom(rng, ['CS', 'EE', 'BIO', 'CHEM', 'MATH'])}            ${(rng() * 2 + 2).toFixed(2)}`,
+          )
+          .join('\n')}`;
+      }
+      if (server.type === 'isp') {
+        return `${filename}\n${'─'.repeat(60)}\n# routing snapshot — ${server.owner}\n# ${server.ip}\n${Array.from({ length: 8 })
+          .map(() => {
+            const ip = `${(rng() * 254) | 0}.${(rng() * 254) | 0}.${(rng() * 254) | 0}.${(rng() * 254) | 0}`;
+            return `  peer ${ip.padEnd(16)} AS${((rng() * 60000) | 0)
+              .toString()
+              .padStart(5, '0')}    hops=${(rng() * 12) | 0 + 1}`;
+          })
+          .join('\n')}`;
+      }
+      if (server.type === 'darknet') {
+        return `${filename}\n${'─'.repeat(60)}\n[encrypted manifest]\n\n  drop_id: ${(rng() * 1e9) | 0}\n  broker: ${pickRandom(rng, ['SHARD', 'TZAR', 'ECHO_3', 'OBLIVIA'])}\n  payload: ${pickRandom(rng, ['proxy-bypass-v4-warez', 'firstvault-keys', 'ghost-protocol-spec'])}\n  rendezvous: ${fakeIBAN(rng).slice(-12).replace(/ /g, '')}\n  signed: GHOST_7`;
+      }
+      const memoFrom = fakeName(rng);
+      const memoTo = fakeName(rng);
+      return `${filename}\n${'─'.repeat(60)}\nINTERNAL MEMO — ${server.owner}\nfrom: ${memoFrom} (board)\nto: ${memoTo} (legal)\nsubject: q3 strategic exposure\n\n  ${memoTo}, the merger committee has flagged three\n  irregular transactions on the ${server.owner} books.\n  We will not be deposing voluntarily. Have legal prepare\n  the privileged-communication shield.\n\n  Move the q4 forecast to off-cycle reporting.\n\n  — ${memoFrom}`;
+    }
+    case 'record_wipe':
+      return `WIPE RECEIPT\n${'─'.repeat(60)}\n  source: ${server.name}\n  ip:     ${server.ip}\n  removed records:\n${Array.from({ length: 3 })
+        .map(() => `    · ${fakeName(rng)}  — id ${(rng() * 9e6 + 1e6) | 0}`)
+        .join('\n')}\n  signed-off: phantom`;
+    case 'evidence':
+      return `PLANTED PAYLOAD\n${'─'.repeat(60)}\n  on host: ${server.name}\n  target person: ${fakeName(rng)}\n  files placed:\n    · forged_invoice_${(rng() * 9999) | 0}.pdf\n    · backdated_signature.sig\n    · "private" email thread (synthetic)\n  hand-off contact: dropbox://broker-${(rng() * 99) | 0}`;
+    case 'transfer':
+      return `TRANSFER CONFIRMATION\n${'─'.repeat(60)}\n  from: ${fakeIBAN(rng)}\n  to:   ${fakeIBAN(rng)} (dead-drop wallet)\n  amount: ¢${fakeAmount(rng).toLocaleString()}\n  via: ${server.name}\n  laundered through ${(rng() * 3 + 2) | 0} mule accounts`;
+    case 'sabotage':
+      return `SABOTAGE REPORT\n${'─'.repeat(60)}\n  host: ${server.name}\n  service: ${pickRandom(rng, ['scheduler', 'auth-gateway', 'dns-cache', 'kernel-bus'])}\n  downtime expected: ${(rng() * 80) | 0 + 20} hours\n  cover story: hardware failure`;
+    case 'trace':
+      return `TRACE DOSSIER\n${'─'.repeat(60)}\n  subject: ${pickRandom(rng, ['GHOST_7', 'SHARD', 'ECHO_3', 'OBLIVIA'])}\n  last known bounce route:\n${['gw-unknown', server.id, 'isp-?', 'corp-?']
+        .map((s) => '    → ' + s)
+        .join('\n')}\n  delivered to: tipline://anon-fsb`;
+  }
+}
+
+function kindForMission(type: MissionType | null): AssetKind {
+  if (!type) return 'file';
+  return (
+    {
+      steal_file: 'file',
+      delete_record: 'record_wipe',
+      plant_evidence: 'evidence',
+      bank_transfer: 'transfer',
+      sabotage: 'sabotage',
+      trace_hacker: 'trace',
+    } satisfies Record<MissionType, AssetKind>
+  )[type];
+}
+
+let SEQ = 0;
+
+export const LootForge = {
+  forge(opts: {
+    server: WorldServer;
+    missionType: MissionType | null;
+    tick: number;
+    missionId?: string | null;
+  }): StolenAsset {
+    const kind = kindForMission(opts.missionType);
+    const prefixes = FILE_PREFIX[opts.server.type] ?? FILE_PREFIX.corporate!;
+    const exts = EXT_BY_TYPE[opts.server.type] ?? EXT_BY_TYPE.corporate!;
+    const seqId = ++SEQ;
+    // One seeded RNG per asset — replayable across save/load.
+    const rng = mulberry32(opts.tick * 1009 + seqId * 17 + opts.server.id.length * 31);
+    const filename = `${pickRandom(rng, prefixes)}_${(rng() * 9000 + 1000) | 0}.${pickRandom(rng, exts)}`;
+    return {
+      id: `asset-${seqId}-${shortToken(opts.tick * 1009 + seqId * 17)}`,
+      kind,
+      filename,
+      sourceServerId: opts.server.id,
+      sourceServerName: opts.server.name,
+      acquiredTick: opts.tick,
+      contents: generateContent(rng, kind, opts.server, filename),
+      saleValue: Math.round(
+        300 + opts.server.securityLevel * 280 + rng() * 220,
+      ),
+      sold: false,
+      fromMissionType: opts.missionType,
+      forMissionId: opts.missionId ?? null,
+    };
+  },
+};

@@ -1,0 +1,283 @@
+/**
+ * Procedural Web Audio sound engine. Zero asset files — every sound is
+ * synthesised on demand. Must be init()'d after a user gesture due to
+ * browser autoplay policy.
+ */
+export class SoundEngine {
+  private static ctx: AudioContext | null = null;
+  private static ambientNode: { osc: OscillatorNode; gain: GainNode } | null = null;
+  private static enabled = true;
+
+  static init() {
+    if (this.ctx) return;
+    try {
+      const Ctx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext })
+          .webkitAudioContext;
+      this.ctx = new Ctx();
+    } catch {
+      this.ctx = null;
+    }
+  }
+
+  static setEnabled(v: boolean) {
+    this.enabled = v;
+    if (!v) this.stopAmbient();
+  }
+
+  private static beep(
+    freq: number,
+    duration: number,
+    type: OscillatorType = 'sine',
+    gain = 0.06,
+  ) {
+    if (!this.enabled) return;
+    this.init();
+    const ctx = this.ctx;
+    if (!ctx) return;
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = type;
+    osc.frequency.value = freq;
+    g.gain.value = 0;
+    osc.connect(g).connect(ctx.destination);
+    const now = ctx.currentTime;
+    g.gain.setValueAtTime(0, now);
+    g.gain.linearRampToValueAtTime(gain, now + 0.005);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+    osc.start(now);
+    osc.stop(now + duration);
+  }
+
+  private static noiseBurst(duration: number, gain = 0.04) {
+    if (!this.enabled) return;
+    this.init();
+    const ctx = this.ctx;
+    if (!ctx) return;
+    const bufferSize = ctx.sampleRate * duration;
+    const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < bufferSize; i++) data[i] = Math.random() * 2 - 1;
+    const src = ctx.createBufferSource();
+    src.buffer = buffer;
+    const g = ctx.createGain();
+    g.gain.value = gain;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'highpass';
+    filter.frequency.value = 1200;
+    src.connect(filter).connect(g).connect(ctx.destination);
+    src.start();
+  }
+
+  static uiClick() {
+    this.beep(880, 0.04, 'sine', 0.04);
+  }
+
+  static keystroke() {
+    this.noiseBurst(0.02, 0.02);
+  }
+
+  static keyThock() {
+    // Low-passed click — used for password lockpicking lock-ins.
+    if (!this.enabled) return;
+    this.init();
+    const ctx = this.ctx;
+    if (!ctx) return;
+    const bufferSize = ctx.sampleRate * 0.04;
+    const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < bufferSize; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / bufferSize);
+    const src = ctx.createBufferSource();
+    src.buffer = buffer;
+    const g = ctx.createGain();
+    g.gain.value = 0.07;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.value = 1400;
+    filter.Q.value = 1.4;
+    src.connect(filter).connect(g).connect(ctx.destination);
+    src.start();
+  }
+
+  static modemHandshake() {
+    // Composed sound: noise crackle → arpeggio → carrier lock.
+    if (!this.enabled) return;
+    this.init();
+    const ctx = this.ctx;
+    if (!ctx) return;
+    // Crackle (200ms)
+    const bufferSize = ctx.sampleRate * 0.5;
+    const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < bufferSize; i++) {
+      const env = i < 0.4 * bufferSize ? 1 - i / (0.4 * bufferSize) : 0;
+      data[i] = (Math.random() * 2 - 1) * env;
+    }
+    const src = ctx.createBufferSource();
+    src.buffer = buffer;
+    const g = ctx.createGain();
+    g.gain.value = 0.05;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'highpass';
+    filter.frequency.value = 1800;
+    src.connect(filter).connect(g).connect(ctx.destination);
+    src.start();
+
+    // Arpeggio 220 → 440 → 660 → 880 (4 tones, square wave, telephony feel).
+    const tones = [220, 440, 660, 880];
+    tones.forEach((freq, i) => {
+      setTimeout(() => this.beep(freq, 0.12, 'square', 0.04), 280 + i * 110);
+    });
+
+    // Carrier lock at end — pure tone fades in then out.
+    setTimeout(() => {
+      const osc = ctx.createOscillator();
+      const gg = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.value = 1320;
+      gg.gain.value = 0;
+      osc.connect(gg).connect(ctx.destination);
+      const now = ctx.currentTime;
+      gg.gain.linearRampToValueAtTime(0.05, now + 0.04);
+      gg.gain.exponentialRampToValueAtTime(0.0001, now + 0.5);
+      osc.start(now);
+      osc.stop(now + 0.6);
+    }, 900);
+  }
+
+  static proxyCrunch() {
+    // Used when a proxy layer breaks: filtered white noise + low sine sweep.
+    if (!this.enabled) return;
+    this.init();
+    const ctx = this.ctx;
+    if (!ctx) return;
+    this.noiseBurst(0.16, 0.05);
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.value = 110;
+    g.gain.value = 0.05;
+    osc.connect(g).connect(ctx.destination);
+    const now = ctx.currentTime;
+    osc.frequency.exponentialRampToValueAtTime(440, now + 0.18);
+    g.gain.linearRampToValueAtTime(0, now + 0.22);
+    osc.start(now);
+    osc.stop(now + 0.25);
+  }
+
+  static auditPulse() {
+    // BankWash audit pulse — quick double square at 980Hz.
+    this.beep(980, 0.04, 'square', 0.05);
+    setTimeout(() => this.beep(880, 0.04, 'square', 0.05), 90);
+  }
+
+  static scannerProbe() {
+    // Soft sonar ping when the player begins a scanner probe.
+    this.beep(620, 0.08, 'sine', 0.04);
+    setTimeout(() => this.beep(440, 0.12, 'sine', 0.03), 90);
+  }
+
+  static scannerComplete() {
+    // Resolved a ghost: upward two-tone with a tiny noise tail.
+    this.beep(660, 0.06, 'sine', 0.05);
+    setTimeout(() => this.beep(990, 0.08, 'sine', 0.05), 70);
+    setTimeout(() => this.noiseBurst(0.05, 0.018), 170);
+  }
+
+  static proxyBypassed() {
+    this.beep(440, 0.08, 'square', 0.05);
+    setTimeout(() => this.beep(660, 0.1, 'square', 0.05), 80);
+  }
+
+  static passwordChar() {
+    this.beep(1320, 0.025, 'square', 0.03);
+  }
+
+  static missionComplete() {
+    this.beep(660, 0.08, 'sine', 0.06);
+    setTimeout(() => this.beep(990, 0.12, 'sine', 0.06), 90);
+    setTimeout(() => this.beep(1320, 0.2, 'sine', 0.05), 220);
+  }
+
+  static autopilotEngage() {
+    // Confident "I've got this" four-tone ascending arpeggio + breath of noise.
+    this.beep(440, 0.05, 'square', 0.04);
+    setTimeout(() => this.beep(660, 0.05, 'square', 0.04), 70);
+    setTimeout(() => this.beep(880, 0.05, 'square', 0.04), 140);
+    setTimeout(() => this.beep(1320, 0.18, 'sine', 0.05), 210);
+    setTimeout(() => this.noiseBurst(0.16, 0.02), 240);
+  }
+
+  static creditGain() {
+    this.beep(880, 0.06, 'sine', 0.05);
+    setTimeout(() => this.beep(1320, 0.06, 'sine', 0.05), 60);
+  }
+
+  static traceWarning() {
+    if (!this.enabled) return;
+    this.beep(220, 0.18, 'square', 0.06);
+    setTimeout(() => this.beep(220, 0.18, 'square', 0.06), 220);
+    setTimeout(() => this.beep(220, 0.18, 'square', 0.06), 440);
+  }
+
+  static gatewaySeized() {
+    if (!this.enabled) return;
+    this.init();
+    const ctx = this.ctx;
+    if (!ctx) return;
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.value = 880;
+    g.gain.value = 0.08;
+    osc.connect(g).connect(ctx.destination);
+    const now = ctx.currentTime;
+    osc.frequency.exponentialRampToValueAtTime(60, now + 1.4);
+    g.gain.linearRampToValueAtTime(0, now + 1.5);
+    osc.start(now);
+    osc.stop(now + 1.5);
+  }
+
+  static startAmbient() {
+    if (!this.enabled) return;
+    this.init();
+    const ctx = this.ctx;
+    if (!ctx || this.ambientNode) return;
+    // 60Hz sub-bass + 5th harmonic for body. Filtered so it doesn't muddy.
+    const osc = ctx.createOscillator();
+    const harm = ctx.createOscillator();
+    const gain = ctx.createGain();
+    const filter = ctx.createBiquadFilter();
+    osc.type = 'sine';
+    osc.frequency.value = 60;
+    harm.type = 'sine';
+    harm.frequency.value = 300; // 5th harmonic
+    filter.type = 'lowpass';
+    filter.frequency.value = 380;
+    filter.Q.value = 0.6;
+    gain.gain.value = 0.028;
+    osc.connect(filter).connect(gain).connect(ctx.destination);
+    const harmGain = ctx.createGain();
+    harmGain.gain.value = 0.006;
+    harm.connect(harmGain).connect(ctx.destination);
+    osc.start();
+    harm.start();
+    this.ambientNode = { osc, gain };
+  }
+
+  static stopAmbient() {
+    if (!this.ambientNode || !this.ctx) return;
+    const { osc, gain } = this.ambientNode;
+    const now = this.ctx.currentTime;
+    gain.gain.linearRampToValueAtTime(0, now + 0.4);
+    setTimeout(() => {
+      try {
+        osc.stop();
+      } catch {
+        /* already stopped */
+      }
+    }, 500);
+    this.ambientNode = null;
+  }
+}

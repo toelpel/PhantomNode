@@ -1,0 +1,273 @@
+import { create } from 'zustand';
+import type {
+  MasteryCategory,
+  MasteryState,
+  PlayerHardware,
+  Software,
+} from '../types/player';
+import type { Faction, StockTicker } from '../types/game';
+import type { StolenAsset } from '../types/loot';
+import { SOFTWARE_CATALOG, STARTER_SOFTWARE_IDS, getSoftwareById } from '../data/software';
+import { STOCK_TICKERS, STOCK_PORTFOLIO_CAP } from '../data/stocks';
+import { MasteryEngine } from '../engine/MasteryEngine';
+import { useUIStore } from './uiStore';
+
+interface PlayerState {
+  hardware: PlayerHardware;
+  software: Software[];
+  rating: number;
+  faction: Faction;
+  completedMissions: string[];
+  stocks: StockTicker[];
+  vault: StolenAsset[];
+  totalHacks: number;
+  totalTraceEscapes: number;
+  mastery: MasteryState;
+
+  hasSoftware: (category: Software['category']) => Software | undefined;
+  gainMastery: (
+    category: MasteryCategory,
+    targetSecurity: number,
+    perfect: boolean,
+  ) => void;
+  upgradeHardware: (
+    slot: 'cpuSlots' | 'cpuLevel' | 'ramGb' | 'modemSpeed' | 'encryption' | 'scanner',
+  ) => { ok: boolean; cost: number };
+  hardwareUpgradeCost: (
+    slot: 'cpuSlots' | 'cpuLevel' | 'ramGb' | 'modemSpeed' | 'encryption' | 'scanner',
+  ) => number;
+  buySoftware: (id: string) => { ok: boolean; cost: number };
+  buyStock: (id: string, shares: number) => { ok: boolean; cost: number };
+  sellStock: (id: string, shares: number) => { ok: boolean; revenue: number };
+  setStockPrices: (next: { id: string; price: number; change: number }[]) => void;
+  shockStock: (companyId: string, dropPercent: number) => void;
+  portfolioValue: () => number;
+  gainRating: (n: number) => void;
+  setFaction: (f: Faction) => void;
+  markMissionCompleted: (id: string) => void;
+  recordHack: () => void;
+  recordTraceEscape: () => void;
+  addAsset: (a: StolenAsset) => void;
+  sellAsset: (id: string) => { ok: boolean; revenue: number };
+  markAssetDelivered: (id: string) => void;
+  resetAll: () => void;
+}
+
+const DEFAULT_HARDWARE: PlayerHardware = {
+  cpuSlots: 2,
+  cpuLevel: 1,
+  ramGb: 4,
+  modemSpeed: 1,
+  encryption: 1,
+  scanner: 1,
+};
+
+const DEFAULT_MASTERY: MasteryState = {
+  proxy_bypass: 0,
+  password_cracker: 0,
+  log_deleter: 0,
+  access_terminal: 0,
+  bank_wash: 0,
+};
+
+const MASTERY_LABELS: Record<MasteryCategory, string> = {
+  proxy_bypass: 'PROXY BYPASS',
+  password_cracker: 'PASSWORD CRACK',
+  log_deleter: 'LOG SCRUB',
+  access_terminal: 'ACCESS TERMINAL',
+  bank_wash: 'BANK WASH',
+};
+
+const STARTER_SOFTWARE = STARTER_SOFTWARE_IDS
+  .map((id) => getSoftwareById(id))
+  .filter((s): s is Software => Boolean(s));
+
+const HARDWARE_BASE_COST: Record<
+  'cpuSlots' | 'cpuLevel' | 'ramGb' | 'modemSpeed' | 'encryption' | 'scanner',
+  number
+> = {
+  cpuSlots: 1200,
+  cpuLevel: 2800,
+  ramGb: 1600,
+  modemSpeed: 900,
+  encryption: 3400,
+  scanner: 1100,
+};
+
+export const usePlayerStore = create<PlayerState>((set, get) => ({
+  hardware: { ...DEFAULT_HARDWARE },
+  software: [...STARTER_SOFTWARE],
+  rating: 4,
+  faction: 'neutral',
+  completedMissions: [],
+  stocks: STOCK_TICKERS.map((s) => ({ ...s })),
+  vault: [],
+  totalHacks: 0,
+  totalTraceEscapes: 0,
+  mastery: { ...DEFAULT_MASTERY },
+
+  gainMastery: (category, targetSecurity, perfect) => {
+    const prev = get().mastery[category];
+    const gain = MasteryEngine.gainForCompletion(targetSecurity, perfect);
+    const { next, crossed } = MasteryEngine.applyGain(prev, gain);
+    if (next === prev) return;
+    set((s) => ({ mastery: { ...s.mastery, [category]: next } }));
+    crossed.forEach((maxSec) => {
+      useUIStore.getState().pushToast({
+        kind: 'achievement',
+        title: `AUTOPILOT UNLOCKED · ${MASTERY_LABELS[category]}`,
+        body: `routine bypass enabled for sec-${maxSec} and below`,
+        ttl: 6500,
+      });
+    });
+  },
+
+  hasSoftware: (category) =>
+    [...get().software]
+      .sort((a, b) => b.version - a.version)
+      .find((s) => s.category === category),
+
+  hardwareUpgradeCost: (slot) => {
+    const hw = get().hardware;
+    const base = HARDWARE_BASE_COST[slot];
+    const levels: Record<typeof slot, number> = {
+      cpuSlots: hw.cpuSlots,
+      cpuLevel: hw.cpuLevel,
+      ramGb: Math.log2(hw.ramGb),
+      modemSpeed: hw.modemSpeed,
+      encryption: hw.encryption,
+      scanner: hw.scanner,
+    };
+    return Math.round(base * Math.pow(1.8, levels[slot] - 1));
+  },
+
+  upgradeHardware: (slot) => {
+    const cost = get().hardwareUpgradeCost(slot);
+    const hw = get().hardware;
+    const cap: Record<typeof slot, number> = {
+      cpuSlots: 8,
+      cpuLevel: 5,
+      ramGb: 64,
+      modemSpeed: 5,
+      encryption: 5,
+      scanner: 5,
+    };
+    const currentValue = hw[slot];
+    if (currentValue >= cap[slot]) return { ok: false, cost };
+    const next = { ...hw };
+    if (slot === 'ramGb') next.ramGb = Math.min(64, hw.ramGb * 2);
+    else next[slot] = (currentValue as number) + 1;
+    set({ hardware: next });
+    return { ok: true, cost };
+  },
+
+  buySoftware: (id) => {
+    const def = SOFTWARE_CATALOG.find((s) => s.id === id);
+    if (!def) return { ok: false, cost: 0 };
+    const owned = get().software.find((s) => s.id === id);
+    if (owned) return { ok: false, cost: 0 };
+    set({ software: [...get().software, def] });
+    return { ok: true, cost: def.price };
+  },
+
+  buyStock: (id, shares) => {
+    const stock = get().stocks.find((s) => s.companyId === id);
+    if (!stock || shares <= 0) return { ok: false, cost: 0 };
+    const cost = Math.round(stock.price * shares);
+    const newValue = get().portfolioValue() + cost;
+    if (newValue > STOCK_PORTFOLIO_CAP) return { ok: false, cost: 0 };
+    set({
+      stocks: get().stocks.map((s) =>
+        s.companyId === id ? { ...s, sharesOwned: s.sharesOwned + shares } : s,
+      ),
+    });
+    return { ok: true, cost };
+  },
+
+  sellStock: (id, shares) => {
+    const stock = get().stocks.find((s) => s.companyId === id);
+    if (!stock || shares <= 0 || stock.sharesOwned < shares)
+      return { ok: false, revenue: 0 };
+    const revenue = Math.round(stock.price * shares);
+    set({
+      stocks: get().stocks.map((s) =>
+        s.companyId === id ? { ...s, sharesOwned: s.sharesOwned - shares } : s,
+      ),
+    });
+    return { ok: true, revenue };
+  },
+
+  setStockPrices: (next) =>
+    set({
+      stocks: get().stocks.map((s) => {
+        const upd = next.find((n) => n.id === s.companyId);
+        return upd ? { ...s, price: upd.price, change: upd.change } : s;
+      }),
+    }),
+
+  shockStock: (companyId, dropPercent) =>
+    set({
+      stocks: get().stocks.map((s) =>
+        s.companyId === companyId
+          ? {
+              ...s,
+              price: Math.max(0.5, +(s.price * (1 - dropPercent / 100)).toFixed(2)),
+              change: -dropPercent,
+            }
+          : s,
+      ),
+    }),
+
+  portfolioValue: () =>
+    get().stocks.reduce((acc, s) => acc + s.price * s.sharesOwned, 0),
+
+  gainRating: (n) => set((s) => ({ rating: Math.min(100, s.rating + n) })),
+
+  setFaction: (f) => set({ faction: f }),
+
+  markMissionCompleted: (id) =>
+    set((s) =>
+      s.completedMissions.includes(id)
+        ? s
+        : { completedMissions: [...s.completedMissions, id] },
+    ),
+
+  recordHack: () => set((s) => ({ totalHacks: s.totalHacks + 1 })),
+  recordTraceEscape: () =>
+    set((s) => ({ totalTraceEscapes: s.totalTraceEscapes + 1 })),
+
+  addAsset: (a) =>
+    set((s) => ({ vault: [a, ...s.vault].slice(0, 200) })),
+
+  sellAsset: (id) => {
+    const asset = get().vault.find((a) => a.id === id);
+    if (!asset || asset.sold || asset.delivered) return { ok: false, revenue: 0 };
+    set((s) => ({
+      vault: s.vault.map((a) =>
+        a.id === id ? { ...a, sold: true } : a,
+      ),
+    }));
+    return { ok: true, revenue: asset.saleValue };
+  },
+
+  markAssetDelivered: (id) =>
+    set((s) => ({
+      vault: s.vault.map((a) =>
+        a.id === id ? { ...a, delivered: true } : a,
+      ),
+    })),
+
+  resetAll: () =>
+    set({
+      hardware: { ...DEFAULT_HARDWARE },
+      software: [...STARTER_SOFTWARE],
+      rating: 4,
+      faction: 'neutral',
+      completedMissions: [],
+      stocks: STOCK_TICKERS.map((s) => ({ ...s })),
+      vault: [],
+      totalHacks: 0,
+      totalTraceEscapes: 0,
+      mastery: { ...DEFAULT_MASTERY },
+    }),
+}));

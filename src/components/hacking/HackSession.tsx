@@ -1,0 +1,64 @@
+import { useNetworkStore } from '../../store/networkStore';
+import { useGameStore } from '../../store/gameStore';
+import { usePlayerStore } from '../../store/playerStore';
+import { useUIStore } from '../../store/uiStore';
+import { LootForge } from '../../engine/LootForge';
+import { getServerById } from '../../data/servers';
+import { Connecting } from './Connecting';
+import { ProxyBreaker } from './ProxyBreaker';
+import { PasswordCracker } from './PasswordCracker';
+import { AccessTerminal } from './AccessTerminal';
+import { BankWash } from './BankWash';
+import { LogDeleter } from './LogDeleter';
+
+export function HackSession() {
+  const phase = useNetworkStore((s) => s.session?.phase);
+  const session = useNetworkStore((s) => s.session);
+  const activeMission = useGameStore((s) => s.activeMission);
+  const setPhase = useNetworkStore((s) => s.setPhase);
+
+  const handleBankResolved = (success: boolean) => {
+    if (!success) {
+      // Force-disconnect on fail → escalation.
+      useNetworkStore.getState().disconnect(false);
+      return;
+    }
+    // Success: forge a transfer asset for the vault, advance to cleaning.
+    const target = session ? getServerById(session.targetServerId) : null;
+    if (target && activeMission) {
+      const tick = useGameStore.getState().clock.tick;
+      const asset = LootForge.forge({
+        server: target,
+        missionType: activeMission.type,
+        tick,
+      });
+      usePlayerStore.getState().addAsset(asset);
+      useUIStore.getState().pushToast({
+        kind: 'success',
+        title: 'WIRE COMPLETE',
+        body: `${asset.filename} → vault`,
+        ttl: 3500,
+      });
+    }
+    setPhase('cleaning');
+  };
+
+  switch (phase) {
+    case 'connecting':
+      return <Connecting />;
+    case 'proxies':
+      return <ProxyBreaker />;
+    case 'password':
+      return <PasswordCracker />;
+    case 'access':
+      // Bank wash replaces the AccessTerminal for bank_transfer contracts.
+      if (activeMission?.type === 'bank_transfer') {
+        return <BankWash onResolved={handleBankResolved} />;
+      }
+      return <AccessTerminal />;
+    case 'cleaning':
+      return <LogDeleter />;
+    default:
+      return null;
+  }
+}

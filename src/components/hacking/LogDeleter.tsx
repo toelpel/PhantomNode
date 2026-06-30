@@ -1,0 +1,266 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useNetworkStore } from '../../store/networkStore';
+import { usePlayerStore } from '../../store/playerStore';
+import { getServerById } from '../../data/servers';
+import { SoundEngine } from '../../engine/SoundEngine';
+import { MasteryEngine } from '../../engine/MasteryEngine';
+import { HackOverlay } from './HackOverlay';
+import { AutopilotButton } from './AutopilotButton';
+
+const TICK_MS = 100;
+
+export function LogDeleter() {
+  const session = useNetworkStore((s) => s.session);
+  const cleanLog = useNetworkStore((s) => s.cleanLog);
+  const disconnect = useNetworkStore((s) => s.disconnect);
+  const logSoftware = usePlayerStore((s) =>
+    [...s.software]
+      .filter((x) => x.category === 'log_deleter')
+      .sort((a, b) => b.version - a.version)[0],
+  );
+  const aiDisrupter = usePlayerStore((s) =>
+    [...s.software]
+      .filter((x) => x.category === 'ai_disrupter')
+      .sort((a, b) => b.version - a.version)[0],
+  );
+
+  // Lock the bounce route at session start so we have a stable array reference
+  // for the rest of the phase. Without this useMemo, the array re-allocated on
+  // every render and the cleaning loop infinitely re-scheduled itself.
+  const sessionId = session?.id;
+  const hops = useMemo(
+    () =>
+      session?.bounceRoute.filter((id) => id !== 'gateway') ?? [],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [sessionId],
+  );
+  const speed = (logSoftware?.version ?? 1) * 4;
+
+  const [progress, setProgress] = useState<Record<string, number>>(() =>
+    Object.fromEntries(hops.map((id) => [id, 0])),
+  );
+  const [priority, setPriority] = useState<string | null>(hops[0] ?? null);
+  const [autopilot, setAutopilot] = useState(false);
+
+  const target = session ? getServerById(session.targetServerId) : null;
+  const mastery = usePlayerStore((s) => s.mastery.log_deleter);
+  const logSoftwareVersion = logSoftware?.version;
+  const eligibility = useMemo(
+    () =>
+      MasteryEngine.canAutopilot({
+        category: 'log_deleter',
+        mastery,
+        targetSecurity: target?.securityLevel ?? 1,
+        softwareVersion: logSoftwareVersion,
+      }),
+    [mastery, target?.securityLevel, logSoftwareVersion],
+  );
+
+  const engageAutopilot = useCallback(() => {
+    setAutopilot(true);
+    const next: Record<string, number> = {};
+    hops.forEach((id) => {
+      next[id] = 100;
+      cleanLog(id);
+    });
+    setProgress(next);
+  }, [hops, cleanLog]);
+
+  // Read latest progress/priority from inside the interval without re-binding.
+  const progressRef = useRef(progress);
+  const priorityRef = useRef(priority);
+  useEffect(() => {
+    progressRef.current = progress;
+  }, [progress]);
+  useEffect(() => {
+    priorityRef.current = priority;
+  }, [priority]);
+
+  const allClean = hops.every((id) => (progress[id] ?? 0) >= 100);
+
+  // Single stable interval driven by refs.
+  useEffect(() => {
+    if (allClean || hops.length === 0) return;
+    const id = window.setInterval(() => {
+      const prev = progressRef.current;
+      const next = { ...prev };
+      const prio = priorityRef.current;
+      const target =
+        prio && (next[prio] ?? 0) < 100
+          ? prio
+          : hops.find((h) => (next[h] ?? 0) < 100);
+      if (!target) return;
+      const bonus = target === prio ? 1.3 : 1.0;
+      const v = Math.min(100, (next[target] ?? 0) + speed * bonus);
+      next[target] = v;
+      setProgress(next);
+      if (v === 100) {
+        cleanLog(target);
+        SoundEngine.uiClick();
+      }
+    }, TICK_MS);
+    return () => window.clearInterval(id);
+  }, [allClean, hops, speed, cleanLog]);
+
+  // 'D' key — mark in-progress hop as priority
+  useEffect(() => {
+    const handler = (e: KeyboardEvent) => {
+      if (e.code !== 'KeyD') return;
+      e.preventDefault();
+      const prev = progressRef.current;
+      const inProgress = hops.find(
+        (h) => (prev[h] ?? 0) > 0 && (prev[h] ?? 0) < 100,
+      );
+      if (inProgress) {
+        setPriority(inProgress);
+        SoundEngine.keystroke();
+      }
+    };
+    window.addEventListener('keydown', handler);
+    return () => window.removeEventListener('keydown', handler);
+  }, [hops]);
+
+  useEffect(() => {
+    if (allClean) {
+      // If the player has AI-Disrupter installed, soften the target as
+      // they disconnect — counter-loop to the world-hardens system.
+      if (aiDisrupter && session?.targetServerId) {
+        useNetworkStore.getState().softenServer(session.targetServerId);
+      }
+      if (!autopilot && target && hops.length > 0) {
+        // Log-scrub mastery — log-deleter has no skill ceiling per se, so
+        // every completed pass counts as perfect.
+        usePlayerStore
+          .getState()
+          .gainMastery('log_deleter', target.securityLevel, true);
+      }
+      const t = setTimeout(() => disconnect(true), 600);
+      return () => clearTimeout(t);
+    }
+  }, [
+    allClean,
+    autopilot,
+    disconnect,
+    aiDisrupter,
+    session?.targetServerId,
+    target,
+    hops.length,
+  ]);
+
+  if (!session) return null;
+  const dirtyCount = hops.filter((id) => (progress[id] ?? 0) < 100).length;
+
+  return (
+    <HackOverlay
+      title="TRACE ELIMINATION PROTOCOL"
+      subtitle={
+        <>
+          scrubbing logs across <span className="text-primary">{hops.length}</span>{' '}
+          hops · tool:{' '}
+          <span className="text-accent">
+            {logSoftware?.name ?? 'NONE — install LogScrubber'}
+          </span>
+          {aiDisrupter && (
+            <>
+              {' · '}
+              <span className="text-[#aa88ff]">
+                {aiDisrupter.name} — softening target on disconnect
+              </span>
+            </>
+          )}
+        </>
+      }
+      autopilot={
+        !allClean && hops.length > 0 ? (
+          <AutopilotButton eligibility={eligibility} onEngage={engageAutopilot} />
+        ) : null
+      }
+      footer={
+        <div className="flex items-center justify-between mt-2 text-[10px] tracking-widest">
+          <div className="text-muted">
+            [D] mark current hop as priority · {dirtyCount} hops remaining
+          </div>
+          <button
+            type="button"
+            onClick={() => disconnect(false)}
+            className="px-2 py-0.5 border border-danger text-danger hover:bg-danger hover:text-background text-[10px] tracking-widest"
+          >
+            FORCE DISCONNECT ⚠
+          </button>
+        </div>
+      }
+    >
+      <div className="space-y-1.5 my-2">
+        {hops.map((id) => {
+          const server = getServerById(id);
+          const pct = progress[id] ?? 0;
+          const done = pct >= 100;
+          const isPriority = id === priority;
+          const isWorkingOnIt =
+            !done &&
+            (isPriority ||
+              hops.find((h) => (progress[h] ?? 0) > 0 && (progress[h] ?? 0) < 100) === id);
+          return (
+            <div
+              key={id}
+              className={[
+                'flex items-center justify-between gap-3 p-2 border bg-background',
+                done
+                  ? 'border-primary/40'
+                  : isWorkingOnIt
+                    ? 'border-accent glow-cyan'
+                    : 'border-border',
+              ].join(' ')}
+            >
+              <div className="w-6 text-[11px] tracking-widest">
+                {done ? (
+                  <span className="text-primary">[D]</span>
+                ) : isWorkingOnIt ? (
+                  <span className="text-accent">[→]</span>
+                ) : (
+                  <span className="text-muted">[ ]</span>
+                )}
+              </div>
+              <div className="flex-1 min-w-0">
+                <div className="text-primary truncate text-[11px]">
+                  {server?.name}
+                </div>
+                <div className="text-muted text-[10px]">{server?.ip}</div>
+              </div>
+              <div className="w-44">
+                <div className="h-2 bg-background border border-border overflow-hidden">
+                  <div
+                    className={
+                      done
+                        ? 'h-full bg-primary'
+                        : isWorkingOnIt
+                          ? 'h-full bg-accent'
+                          : 'h-full bg-border'
+                    }
+                    style={{
+                      width: `${pct}%`,
+                      transition: 'width 0.15s linear',
+                    }}
+                  />
+                </div>
+              </div>
+              <div className="w-24 text-right text-[10px] tracking-widest">
+                {done ? (
+                  <span className="text-primary">CLEANED ✓</span>
+                ) : isWorkingOnIt ? (
+                  <span className="text-accent">{Math.round(pct)}%</span>
+                ) : (
+                  <span className="text-muted">PENDING</span>
+                )}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      <div className="text-[10px] text-danger mt-3 tracking-widest">
+        ⚠ disconnecting with uncleaned logs triggers passive trace escalation.
+      </div>
+    </HackOverlay>
+  );
+}

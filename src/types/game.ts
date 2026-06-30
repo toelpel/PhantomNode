@@ -1,0 +1,112 @@
+import type { SecurityLevel } from './network';
+
+export interface GameClock {
+  tick: number;
+  speed: number;
+  paused: boolean;
+}
+
+export interface Credits {
+  amount: number;
+}
+
+export interface PlayerIdentity {
+  handle: string;
+  rating: number;
+  gatewayId: string;
+}
+
+export type AppType =
+  | 'terminal'
+  | 'mail'
+  | 'missions'
+  | 'netmap'
+  | 'store'
+  | 'hardware'
+  | 'stocks'
+  | 'vault';
+
+export interface WindowState {
+  id: string;
+  title: string;
+  app: AppType;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  zIndex: number;
+  minimized: boolean;
+}
+
+export type Faction = 'helix' | 'vance' | 'independent' | 'neutral';
+
+export type MissionType =
+  | 'steal_file'
+  | 'delete_record'
+  | 'plant_evidence'
+  | 'bank_transfer'
+  | 'sabotage'
+  | 'trace_hacker';
+
+export interface Mission {
+  id: string;
+  title: string;
+  employer: string;
+  description: string;
+  targetServerId: string;
+  type: MissionType;
+  reward: number;
+  reputationGain: number;
+  securityLevel: SecurityLevel;
+  deadline: number | null;
+  completed: boolean;
+  failed: boolean;
+  accepted: boolean;
+  faction: Faction;
+  /** Hack done, employer wants the file by email. Not yet paid. */
+  awaitingDelivery?: boolean;
+  /** Wrong-payload attempts so far — caps the rep-bleed loop. */
+  deliveryAttempts?: number;
+}
+
+export interface StockTicker {
+  companyId: string;
+  name: string;
+  ticker: string;
+  price: number;
+  change: number;
+  sharesOwned: number;
+}
+
+export interface NewsItem {
+  id: string;
+  timestamp: number;
+  headline: string;
+  relatedCompany: string | null;
+  playerCaused: boolean;
+}
+
+export interface MailItem {
+  id: string;
+  from: string;
+  subject: string;
+  body: string;
+  timestamp: number;
+  read: boolean;
+  faction: Faction;
+  archived?: boolean;
+  /** Employer is waiting for a vault asset to be attached + sent back. */
+  expectsDelivery?: boolean;
+  /** Mission this mail relates to (request, payment, rejection). */
+  missionId?: string;
+  /** Player-composed reply lives in SENT. */
+  outgoing?: boolean;
+  /** Recipient handle, for outgoing mail display. */
+  to?: string;
+  /** Asset id attached to an outgoing reply. */
+  attachmentAssetId?: string;
+  /** Snapshot of filename — kept after asset is deleted/sold. */
+  attachmentFilename?: string;
+  /** Set on the employer request mail once the correct payload was delivered. */
+  delivered?: boolean;
+}

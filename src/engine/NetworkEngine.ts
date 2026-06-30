@@ -1,0 +1,243 @@
+import type { SecurityLevel, ServerType, WorldServer } from '../types/network';
+import type { Sector } from '../types/sector';
+
+/**
+ * Procgen world expansion. As the player's reputation climbs new "outer
+ * sectors" of the network unlock — IoT cluster, cloud farm, crypto exchange
+ * ring, deep darknet mesh. Each cluster:
+ *   • is seeded by the player's gateway id (so the world is reproducible
+ *     between sessions but unique per save)
+ *   • is anchored to one or two existing servers (so it's reachable via
+ *     bounce route)
+ *   • sits outside the original 960×620 viewBox so the hand-placed core
+ *     map stays untouched
+ *
+ * Each cluster spawns once when the rating threshold is crossed. The
+ * cluster id prefix (`pg-`) lets the persistence layer round-trip them
+ * without special handling — they're just regular WorldServers.
+ */
+
+export interface ClusterSpec {
+  id: string;
+  name: string;
+  minRating: number;
+  type: ServerType;
+  sector: Sector;
+  count: number;
+  /** Security level range, picked uniformly from [min, max]. */
+  sec: [SecurityLevel, SecurityLevel];
+  /** Bounding box (inclusive) for the spawned nodes' positions. */
+  box: { x0: number; y0: number; x1: number; y1: number };
+  /** Existing server ids that act as routing anchors into the cluster. */
+  anchors: string[];
+  /** Banner shown in the news ticker / toast on spawn. */
+  bannerLabel: string;
+  /** Procgen owner names — picked uniformly per node. */
+  owners: string[];
+}
+
+export const CLUSTERS: ClusterSpec[] = [
+  {
+    id: 'iot',
+    name: 'IoT mesh',
+    minRating: 12,
+    type: 'iot',
+    sector: 'logistics',
+    count: 6,
+    sec: [1, 2],
+    // South band, below the existing 0..620 map.
+    box: { x0: 80, y0: 760, x1: 880, y1: 1040 },
+    anchors: ['isp-alpha', 'isp-beta'],
+    bannerLabel: 'IoT mesh appeared',
+    owners: ['CityCam', 'TraffSense', 'BinaSmart', 'AeroPark', 'GridSure'],
+  },
+  {
+    id: 'cloud',
+    name: 'cloud farm',
+    minRating: 24,
+    type: 'cloud',
+    sector: 'research',
+    count: 5,
+    sec: [2, 3],
+    // North band, above the existing map (negative y allowed in the viewBox).
+    box: { x0: 100, y0: -340, x1: 880, y1: -80 },
+    anchors: ['acad-archon', 'gov-nia'],
+    bannerLabel: 'cloud farm spotted',
+    owners: ['NimbusOne', 'TerracottaCloud', 'AzimuthIO', 'PallasNet'],
+  },
+  {
+    id: 'exchange',
+    name: 'crypto exchange ring',
+    minRating: 36,
+    type: 'exchange',
+    sector: 'crypto',
+    count: 4,
+    sec: [4, 5],
+    // Far east — past the bank cluster.
+    box: { x0: 1040, y0: 120, x1: 1260, y1: 480 },
+    anchors: ['bank-helios', 'bank-archipelago'],
+    bannerLabel: 'crypto exchange ring online',
+    owners: ['MintShade', 'ZeroSlippage', 'HelixCoin', 'BlackVault'],
+  },
+  {
+    id: 'mesh',
+    name: 'deep darknet mesh',
+    minRating: 48,
+    type: 'mesh',
+    sector: 'underground',
+    count: 5,
+    sec: [1, 3],
+    // Deep south, past the IoT band.
+    box: { x0: 80, y0: 1120, x1: 880, y1: 1420 },
+    anchors: ['darknet-shade', 'darknet-void'],
+    bannerLabel: 'deep mesh resolves',
+    owners: ['Unknown'],
+  },
+];
+
+function mulberry32(seed: number) {
+  let t = seed >>> 0;
+  return () => {
+    t = (t + 0x6d2b79f5) >>> 0;
+    let r = t;
+    r = Math.imul(r ^ (r >>> 15), r | 1);
+    r ^= r + Math.imul(r ^ (r >>> 7), r | 61);
+    return ((r ^ (r >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function seedFromString(s: string): number {
+  let h = 2166136261 >>> 0;
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
+function randIp(rng: () => number): string {
+  return `${10 + Math.floor(rng() * 240)}.${Math.floor(rng() * 256)}.${Math.floor(rng() * 256)}.${1 + Math.floor(rng() * 254)}`;
+}
+
+export class NetworkEngine {
+  /**
+   * Decide which clusters should be active for the given rating, then
+   * return any nodes that need spawning (i.e. clusters not already in the
+   * world). The returned servers are NEW — caller appends them to the
+   * world and ALSO patches each anchor's `connections` to add the cluster
+   * head so the route graph stays consistent.
+   */
+  static expandWorld(opts: {
+    rating: number;
+    seedKey: string;
+    existing: WorldServer[];
+  }): {
+    newServers: WorldServer[];
+    anchorPatches: Array<{ anchorId: string; addConnectionIds: string[] }>;
+    spawnedClusters: ClusterSpec[];
+  } {
+    const newServers: WorldServer[] = [];
+    const anchorPatches: Array<{ anchorId: string; addConnectionIds: string[] }> = [];
+    const spawnedClusters: ClusterSpec[] = [];
+    const existingIds = new Set(opts.existing.map((s) => s.id));
+
+    for (const cluster of CLUSTERS) {
+      if (opts.rating < cluster.minRating) continue;
+      // Spawn-once: if any node from this cluster already exists, skip.
+      const alreadySpawned = opts.existing.some((s) =>
+        s.id.startsWith(`pg-${cluster.id}-`),
+      );
+      if (alreadySpawned) continue;
+
+      const rng = mulberry32(seedFromString(`${opts.seedKey}|${cluster.id}`));
+      const clusterIds: string[] = [];
+
+      for (let i = 0; i < cluster.count; i++) {
+        const id = `pg-${cluster.id}-${i.toString().padStart(2, '0')}`;
+        if (existingIds.has(id)) continue;
+        existingIds.add(id);
+        clusterIds.push(id);
+
+        const x =
+          cluster.box.x0 + rng() * (cluster.box.x1 - cluster.box.x0);
+        const y =
+          cluster.box.y0 + rng() * (cluster.box.y1 - cluster.box.y0);
+        const secSpan = cluster.sec[1] - cluster.sec[0];
+        const sec = (cluster.sec[0] + Math.floor(rng() * (secSpan + 1))) as SecurityLevel;
+        const owner =
+          cluster.owners[Math.floor(rng() * cluster.owners.length)] ?? cluster.owners[0]!;
+        const numberSuffix = String(100 + Math.floor(rng() * 900));
+        const name = cluster.id === 'mesh'
+          ? `Mesh Node ${numberSuffix}`
+          : `${owner}-${numberSuffix}`;
+
+        newServers.push({
+          id,
+          name,
+          ip: randIp(rng),
+          type: cluster.type,
+          sector: cluster.sector,
+          securityLevel: sec,
+          proxies: Math.min(5, Math.max(1, sec)),
+          passwordStrength: Math.min(5, Math.max(1, sec)),
+          logs: [],
+          x: Math.round(x),
+          y: Math.round(y),
+          owner,
+          connections: [],
+          hacked: false,
+          owned: false,
+        });
+      }
+
+      // Wire the cluster together as a sparse mesh: each node links to the
+      // next + one random earlier sibling. Last node closes the loop.
+      for (let i = 0; i < clusterIds.length; i++) {
+        const a = clusterIds[i]!;
+        const node = newServers.find((s) => s.id === a)!;
+        if (i > 0) {
+          const prev = clusterIds[i - 1]!;
+          if (!node.connections.includes(prev)) node.connections.push(prev);
+          const prevNode = newServers.find((s) => s.id === prev)!;
+          if (!prevNode.connections.includes(a)) prevNode.connections.push(a);
+        }
+        if (i > 1 && rng() < 0.5) {
+          const partner = clusterIds[Math.floor(rng() * i)]!;
+          if (!node.connections.includes(partner)) node.connections.push(partner);
+          const partnerNode = newServers.find((s) => s.id === partner)!;
+          if (!partnerNode.connections.includes(a)) partnerNode.connections.push(a);
+        }
+      }
+
+      // Anchor each cluster: pick the cluster head + (count > 3 ? tail too)
+      // and link to one anchor each so there's a real bounce-route entry.
+      const head = clusterIds[0];
+      const tail = clusterIds[clusterIds.length - 1];
+      const anchors = cluster.anchors.filter((id) => existingIds.has(id));
+      if (head && anchors[0]) {
+        anchorPatches.push({
+          anchorId: anchors[0],
+          addConnectionIds: [head],
+        });
+        const headNode = newServers.find((s) => s.id === head);
+        if (headNode && !headNode.connections.includes(anchors[0])) {
+          headNode.connections.push(anchors[0]);
+        }
+      }
+      if (tail && tail !== head && anchors[1]) {
+        anchorPatches.push({
+          anchorId: anchors[1],
+          addConnectionIds: [tail],
+        });
+        const tailNode = newServers.find((s) => s.id === tail);
+        if (tailNode && !tailNode.connections.includes(anchors[1])) {
+          tailNode.connections.push(anchors[1]);
+        }
+      }
+
+      spawnedClusters.push(cluster);
+    }
+
+    return { newServers, anchorPatches, spawnedClusters };
+  }
+}

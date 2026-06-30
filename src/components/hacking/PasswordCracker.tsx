@@ -1,0 +1,335 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useNetworkStore } from '../../store/networkStore';
+import { usePlayerStore } from '../../store/playerStore';
+import { useUIStore } from '../../store/uiStore';
+import { getServerById } from '../../data/servers';
+import { SoundEngine } from '../../engine/SoundEngine';
+import { MasteryEngine } from '../../engine/MasteryEngine';
+import { disabledToolId } from '../../engine/Nemesis';
+import { HackOverlay } from './HackOverlay';
+import { AutopilotButton } from './AutopilotButton';
+
+const TRACK_WIDTH = 480;
+const CURSOR_TICK_MS = 16; // ~60fps
+const WRONG_TRACE_BUMP = 5;
+const MAX_SWEET_WIDTH = 48; // even v5 can't trivialise this
+const MIN_CURSOR_SPEED = 2.4; // even v5 still feels brisk
+const MISS_LIMIT = 3; // 3 misses on a single slot = phase abort
+
+/**
+ * Lockpick-style PasswordCracker.
+ *
+ * Each char position has a horizontal track. A cursor sweeps left↔right at
+ * a speed inversely proportional to the cracker software version (higher
+ * version = slower cursor = easier). A randomly-placed "sweet spot" must be
+ * hit by clicking [LOCK] or pressing Space. Sweet-spot width scales up with
+ * software version and down with target.passwordStrength.
+ *
+ * Hit = lock the slot, advance to next.
+ * Miss = +5% trace and the sweet spot relocates.
+ *
+ * No auto-tick. Real skill. Higher cracker = bigger margin.
+ */
+export function PasswordCracker() {
+  const session = useNetworkStore((s) => s.session);
+  const setPhase = useNetworkStore((s) => s.setPhase);
+  const setPhaseProgress = useNetworkStore((s) => s.setPhaseProgress);
+  const cracker = usePlayerStore((s) => {
+    const ordered = [...s.software]
+      .filter((x) => x.category === 'password_cracker')
+      .sort((a, b) => b.version - a.version);
+    const sabotaged = disabledToolId();
+    // If GHOST_7 disabled the player's top cracker, drop to the next-best.
+    return ordered.find((x) => x.id !== sabotaged) ?? ordered[0];
+  });
+
+  const target = session ? getServerById(session.targetServerId) : null;
+  const strength = target?.passwordStrength ?? 1;
+  const slotCount = Math.max(3, strength * 2);
+  const version = cracker?.version ?? 1;
+
+  /**
+   * Lockout mode — entered after MISS_LIMIT misses on a single slot. The
+   * cursor doubles speed and the sweet spot halves. No escape, no abort.
+   * The player has to clear the remaining slots under duress.
+   */
+  const [lockout, setLockout] = useState(false);
+
+  const cursorSpeed = useMemo(() => {
+    const base = Math.max(MIN_CURSOR_SPEED, 5.6 - version * 0.55 + strength * 0.4);
+    return lockout ? base * 2 : base;
+  }, [version, strength, lockout]);
+
+  const sweetWidth = useMemo(() => {
+    const base = Math.min(
+      MAX_SWEET_WIDTH,
+      Math.max(26, 20 + version * 8 - strength * 4),
+    );
+    return lockout ? Math.max(16, base / 2) : base;
+  }, [version, strength, lockout]);
+
+  const [activeSlot, setActiveSlot] = useState(0);
+  const [autopilot, setAutopilot] = useState(false);
+  const totalMissesRef = useRef(0);
+
+  const [cursorX, setCursorX] = useState(0);
+  const cursorXRef = useRef(0);
+  const directionRef = useRef<1 | -1>(1);
+  const speedRef = useRef(cursorSpeed);
+  speedRef.current = cursorSpeed;
+
+  // Sweet spot start position per slot, generated on demand.
+  const [sweetStart, setSweetStart] = useState(() =>
+    Math.random() * (TRACK_WIDTH - sweetWidth),
+  );
+  const [hitFlash, setHitFlash] = useState<'hit' | 'miss' | null>(null);
+  const [misses, setMisses] = useState(0);
+  const lockedRef = useRef<boolean[]>(
+    Array.from({ length: slotCount }, () => false),
+  );
+
+  const mastery = usePlayerStore((s) => s.mastery.password_cracker);
+  const eligibility = useMemo(
+    () =>
+      MasteryEngine.canAutopilot({
+        category: 'password_cracker',
+        mastery,
+        targetSecurity: target?.securityLevel ?? 1,
+        softwareVersion: version,
+      }),
+    [mastery, target?.securityLevel, version],
+  );
+
+  const engageAutopilot = useCallback(() => {
+    setAutopilot(true);
+    lockedRef.current = Array.from({ length: slotCount }, () => true);
+    setActiveSlot(slotCount);
+  }, [slotCount]);
+
+  const allDone = activeSlot >= slotCount;
+
+  // Cursor animation loop.
+  useEffect(() => {
+    if (allDone) return;
+    const id = window.setInterval(() => {
+      let next = cursorXRef.current + speedRef.current * directionRef.current;
+      if (next >= TRACK_WIDTH) {
+        next = TRACK_WIDTH;
+        directionRef.current = -1;
+      } else if (next <= 0) {
+        next = 0;
+        directionRef.current = 1;
+      }
+      cursorXRef.current = next;
+      setCursorX(next);
+    }, CURSOR_TICK_MS);
+    return () => window.clearInterval(id);
+  }, [allDone]);
+
+  useEffect(() => {
+    setPhaseProgress((activeSlot / slotCount) * 100);
+  }, [activeSlot, slotCount, setPhaseProgress]);
+
+  const attemptLock = useCallback(() => {
+    if (allDone || hitFlash) return;
+    const cursorCenter = cursorXRef.current;
+    const inSweet =
+      cursorCenter >= sweetStart && cursorCenter <= sweetStart + sweetWidth;
+    if (inSweet) {
+      SoundEngine.keyThock();
+      lockedRef.current[activeSlot] = true;
+      setHitFlash('hit');
+      setTimeout(() => {
+        setHitFlash(null);
+        setActiveSlot((s) => s + 1);
+        // Reset cursor for next slot at the opposite end for visual variety.
+        cursorXRef.current = directionRef.current === 1 ? 0 : TRACK_WIDTH;
+        setCursorX(cursorXRef.current);
+        setSweetStart(Math.random() * (TRACK_WIDTH - sweetWidth));
+      }, 220);
+    } else {
+      SoundEngine.uiClick();
+      setHitFlash('miss');
+      // Trace bump escalates pre-lockout to discourage spam — but caps once
+      // lockout is engaged, so the player has a recoverable window on top
+      // of the already-harder geometry.
+      const rawBump = WRONG_TRACE_BUMP + misses * 2;
+      const bump = lockout ? Math.min(12, rawBump) : rawBump;
+      useNetworkStore.getState().bumpTrace(bump);
+      totalMissesRef.current += 1;
+      const nextMisses = misses + 1;
+      setMisses(nextMisses);
+      if (nextMisses >= MISS_LIMIT && !lockout) {
+        // Don't bail — make the rest of the lock harder. Player is committed.
+        setLockout(true);
+        useUIStore.getState().pushToast({
+          kind: 'warning',
+          title: 'LOCK HARDENED',
+          body: 'sweet spot halved · cursor doubled. finish the job.',
+          ttl: 4000,
+        });
+      }
+      setTimeout(() => {
+        setHitFlash(null);
+        setSweetStart(Math.random() * (TRACK_WIDTH - sweetWidth));
+      }, 280);
+    }
+  }, [activeSlot, allDone, hitFlash, misses, sweetStart, sweetWidth]);
+
+  // Spacebar to lock.
+  useEffect(() => {
+    const handler = (e: KeyboardEvent) => {
+      if (e.code !== 'Space') return;
+      e.preventDefault();
+      attemptLock();
+    };
+    window.addEventListener('keydown', handler);
+    return () => window.removeEventListener('keydown', handler);
+  }, [attemptLock]);
+
+  // Auto-advance phase when done. Awards mastery if hand-played (perfect =
+  // no missed clicks anywhere in the lockpick).
+  useEffect(() => {
+    if (!allDone) return;
+    if (!autopilot && target) {
+      usePlayerStore
+        .getState()
+        .gainMastery(
+          'password_cracker',
+          target.securityLevel,
+          totalMissesRef.current === 0,
+        );
+    }
+    const t = setTimeout(() => setPhase('access'), 500);
+    return () => clearTimeout(t);
+  }, [allDone, autopilot, setPhase, target]);
+
+  // Lockout = harder play, not an abort. Earlier code branched to
+  // disconnect() — that was a free exit and removed all tension. Keep going.
+
+  if (!target) return null;
+
+  return (
+    <HackOverlay
+      title="PASSWORD ACQUISITION"
+      subtitle={
+        <>
+          target <span className="text-primary">{target.name}</span> ·{' '}
+          {slotCount}-char key · cracker:{' '}
+          <span className="text-accent">
+            {cracker?.name ?? 'NONE — install Password-Cracker'}
+          </span>
+        </>
+      }
+      autopilot={
+        !allDone ? (
+          <AutopilotButton eligibility={eligibility} onEngage={engageAutopilot} />
+        ) : null
+      }
+      footer={
+        <div className="flex items-center justify-between text-[10px] mt-2 tracking-widest">
+          <span className="text-muted">
+            [SPACE] or [LOCK] · catch cursor in green band · wrong = +
+            {WRONG_TRACE_BUMP}% trace (escalates)
+          </span>
+          <span
+            className={
+              lockout
+                ? 'text-danger'
+                : misses >= MISS_LIMIT - 1
+                  ? 'text-[#ffaa00]'
+                  : 'text-muted'
+            }
+          >
+            {lockout ? 'LOCK HARDENED · 2× SPEED · ½ MARGIN' : `MISS ${misses}/${MISS_LIMIT}`}
+          </span>
+        </div>
+      }
+    >
+      <div className="flex flex-col items-center gap-4 my-4">
+        {/* Locked slots display */}
+        <div className="flex items-center gap-1.5">
+          {Array.from({ length: slotCount }).map((_, i) => {
+            const isLocked = lockedRef.current[i] === true;
+            const isActive = i === activeSlot;
+            return (
+              <div
+                key={i}
+                className={[
+                  'w-8 h-10 border flex items-center justify-center text-base font-bold',
+                  isLocked
+                    ? 'border-primary text-primary'
+                    : isActive
+                      ? 'border-accent text-accent'
+                      : 'border-border text-muted',
+                ].join(' ')}
+                style={{ fontFamily: 'JetBrains Mono' }}
+              >
+                {isLocked ? '✓' : isActive ? '▼' : '·'}
+              </div>
+            );
+          })}
+        </div>
+
+        {/* Lockpick track */}
+        <div
+          className="relative"
+          style={{ width: TRACK_WIDTH, height: 64 }}
+        >
+          {/* Track */}
+          <div
+            className="absolute left-0 right-0 top-1/2 h-3 -translate-y-1/2 border bg-background"
+            style={{
+              borderColor:
+                hitFlash === 'hit'
+                  ? '#00ff88'
+                  : hitFlash === 'miss'
+                    ? '#ff3355'
+                    : '#1e2430',
+              transition: 'border-color 120ms',
+            }}
+          />
+          {/* Sweet spot */}
+          <div
+            className="absolute top-1/2 h-3 -translate-y-1/2"
+            style={{
+              left: sweetStart,
+              width: sweetWidth,
+              background:
+                'linear-gradient(180deg, rgba(0,255,136,0.85), rgba(0,255,136,0.35))',
+              boxShadow:
+                '0 0 12px rgba(0,255,136,0.65), inset 0 0 4px rgba(255,255,255,0.2)',
+            }}
+          />
+          {/* Cursor */}
+          <div
+            className="absolute top-1/2 w-1 h-10 -translate-y-1/2 -translate-x-1/2"
+            style={{
+              left: cursorX,
+              background: hitFlash === 'hit' ? '#00ff88' : '#ffaa00',
+              boxShadow:
+                hitFlash === 'hit'
+                  ? '0 0 14px rgba(0,255,136,0.8)'
+                  : '0 0 8px rgba(255,170,0,0.6)',
+              transition: 'background 120ms, box-shadow 120ms',
+            }}
+          />
+        </div>
+
+        <button
+          type="button"
+          onClick={attemptLock}
+          disabled={allDone}
+          className={[
+            'px-8 py-2 border text-xs tracking-[0.4em]',
+            allDone
+              ? 'border-border text-muted'
+              : 'border-primary text-primary hover:bg-primary hover:text-background',
+          ].join(' ')}
+        >
+          [ LOCK ]
+        </button>
+      </div>
+    </HackOverlay>
+  );
+}

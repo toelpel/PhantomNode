@@ -1,0 +1,271 @@
+import { useMemo, useState } from 'react';
+import { usePlayerStore } from '../../store/playerStore';
+import { useGameStore } from '../../store/gameStore';
+import { useUIStore } from '../../store/uiStore';
+import { SoundEngine } from '../../engine/SoundEngine';
+import { BrokerMarket, activeSpikes } from '../../engine/BrokerMarket';
+import { getServerById } from '../../data/servers';
+import { SECTOR_META } from '../../types/sector';
+import type { AssetKind } from '../../types/loot';
+
+const KIND_LABEL: Record<AssetKind, string> = {
+  file: 'FILE',
+  record_wipe: 'WIPE',
+  evidence: 'PLANT',
+  transfer: 'WIRE',
+  sabotage: 'SBT',
+  trace: 'TRACE',
+};
+
+const KIND_COLOR: Record<AssetKind, string> = {
+  file: 'text-accent',
+  record_wipe: 'text-[#aa88ff]',
+  evidence: 'text-[#e0a020]',
+  transfer: 'text-primary',
+  sabotage: 'text-danger',
+  trace: 'text-muted',
+};
+
+export function Vault() {
+  const vault = usePlayerStore((s) => s.vault);
+  const sellAsset = usePlayerStore((s) => s.sellAsset);
+  const addCredits = useGameStore((s) => s.addCredits);
+  const tick = useGameStore((s) => s.clock.tick);
+  const pushToast = useUIStore((s) => s.pushToast);
+  const [selectedId, setSelectedId] = useState<string | null>(
+    vault[0]?.id ?? null,
+  );
+
+  // Compute current broker market + per-asset effective sale.
+  const offers = useMemo(() => BrokerMarket.currentOffers(tick), [tick]);
+
+  const effectiveSale = (asset: (typeof vault)[number]) => {
+    const server = getServerById(asset.sourceServerId);
+    const sector = server?.sector ?? 'core';
+    const sectorMult = BrokerMarket.multiplierFor(tick, sector);
+    const heatMult = BrokerMarket.heatMultiplier(tick - asset.acquiredTick);
+    return Math.round(asset.saleValue * sectorMult * heatMult);
+  };
+
+  const selected = vault.find((a) => a.id === selectedId) ?? vault[0];
+  const unsoldValue = vault
+    .filter((a) => !a.sold && !a.delivered)
+    .reduce((s, a) => s + effectiveSale(a), 0);
+
+  const handleSell = (id: string) => {
+    const asset = vault.find((a) => a.id === id);
+    if (!asset || asset.sold) return;
+    const revenue = effectiveSale(asset);
+    const r = sellAsset(id);
+    if (!r.ok) return;
+    addCredits(revenue);
+    SoundEngine.creditGain();
+    pushToast({
+      kind: 'success',
+      title: 'BROKER PAID',
+      body: `+¢${revenue.toLocaleString()} for ${asset.filename}`,
+      ttl: 3000,
+    });
+  };
+
+  const handleSellAll = () => {
+    let total = 0;
+    vault
+      .filter((a) => !a.sold && !a.delivered)
+      .forEach((a) => {
+        const revenue = effectiveSale(a);
+        const r = sellAsset(a.id);
+        if (r.ok) total += revenue;
+      });
+    if (total > 0) {
+      addCredits(total);
+      SoundEngine.creditGain();
+      pushToast({
+        kind: 'success',
+        title: 'VAULT LIQUIDATED',
+        body: `+¢${total.toLocaleString()} to wallet`,
+        ttl: 3500,
+      });
+    }
+  };
+
+  // Top 3 hot offers for the broker strip.
+  const hotOffers = offers
+    .filter((o) => o.multiplier > 1.1)
+    .sort((a, b) => b.multiplier - a.multiplier)
+    .slice(0, 4);
+
+  return (
+    <div className="font-mono text-xs h-full flex flex-col">
+      {/* Broker market strip */}
+      <div className="border-b border-border pb-1.5 mb-2">
+        <div className="flex items-center justify-between mb-1">
+          <span className="text-primary tracking-[0.2em]">BROKER DESK</span>
+          <span className="text-muted text-[10px]">
+            rotation every 240 ticks
+          </span>
+        </div>
+        <div className="flex items-center gap-1.5 flex-wrap text-[10px]">
+          {hotOffers.map((o) => {
+            const meta = SECTOR_META[o.sector];
+            // Look up an active SHARD spike for this sector — if present,
+            // render with a live countdown badge so the deadline is *felt*.
+            const spike = activeSpikes(tick).find(
+              (s) => s.sector === o.sector,
+            );
+            const urgent = spike && spike.remaining < 100;
+            return (
+              <span
+                key={o.sector}
+                className={[
+                  'px-1.5 py-0.5 border tracking-widest flex items-center gap-1',
+                  urgent ? 'animate-pulse' : '',
+                ].join(' ')}
+                style={{
+                  borderColor: meta.accent + '88',
+                  color: meta.accent,
+                }}
+              >
+                {meta.glyph} {meta.label} ×{o.multiplier.toFixed(2)}
+                {spike && (
+                  <span
+                    className={
+                      urgent
+                        ? 'text-[#ffaa00] tabular-nums'
+                        : 'text-muted tabular-nums'
+                    }
+                    title="SHARD spike — sell before this hits 0"
+                  >
+                    · T-{spike.remaining}t
+                  </span>
+                )}
+              </span>
+            );
+          })}
+          <span className="text-muted italic text-[10px] ml-auto">
+            hold {'>'} 600 ticks → heat decay
+          </span>
+        </div>
+      </div>
+
+      <div className="flex-1 flex">
+        <div className="w-[210px] border-r border-border pr-2 flex flex-col">
+          <div className="flex items-center justify-between border-b border-border pb-1 mb-2">
+            <span className="text-primary tracking-[0.2em]">VAULT</span>
+            <span className="text-muted text-[10px]">{vault.length}</span>
+          </div>
+
+          <div className="flex-1 overflow-y-auto">
+            {vault.length === 0 ? (
+              <div className="text-muted italic mt-2 text-[11px]">
+                Empty. Steal something.
+              </div>
+            ) : (
+              vault.map((a) => {
+                const server = getServerById(a.sourceServerId);
+                const sector = server?.sector ?? 'core';
+                const meta = SECTOR_META[sector];
+                const eff = effectiveSale(a);
+                const hot = eff > a.saleValue;
+                return (
+                  <button
+                    key={a.id}
+                    type="button"
+                    onClick={() => {
+                      SoundEngine.uiClick();
+                      setSelectedId(a.id);
+                    }}
+                    className={[
+                      'block w-full text-left px-1.5 py-1 mb-0.5 border-l-2 transition-colors',
+                      a.id === selected?.id
+                        ? 'border-primary bg-background text-primary'
+                        : a.delivered
+                          ? 'border-transparent text-muted/60'
+                          : a.sold
+                            ? 'border-transparent text-muted/60'
+                            : 'border-accent text-accent hover:text-primary',
+                    ].join(' ')}
+                  >
+                    <div className="flex items-center justify-between gap-1">
+                      <span
+                        className={`text-[9px] tracking-widest ${KIND_COLOR[a.kind]}`}
+                      >
+                        [{KIND_LABEL[a.kind]}]
+                      </span>
+                      <span
+                        className={`text-[9px] ${hot ? 'text-primary' : 'text-muted'}`}
+                      >
+                        {a.delivered
+                          ? '· delivered'
+                          : a.sold
+                            ? '· sold'
+                            : `¢${eff}`}
+                      </span>
+                    </div>
+                    <div className="text-[10px] truncate">{a.filename}</div>
+                    <div className="text-[9px] text-muted truncate flex items-center gap-1">
+                      <span style={{ color: meta.accent }}>{meta.glyph}</span>
+                      {a.sourceServerName}
+                    </div>
+                  </button>
+                );
+              })
+            )}
+          </div>
+
+          <div className="border-t border-border pt-2 mt-2">
+            <button
+              type="button"
+              onClick={handleSellAll}
+              disabled={unsoldValue === 0}
+              className="w-full px-2 py-1 border border-border text-muted hover:border-accent hover:text-accent disabled:opacity-30 text-[10px] tracking-widest"
+            >
+              SELL ALL · ¢{unsoldValue.toLocaleString()}
+            </button>
+          </div>
+        </div>
+
+        <div className="flex-1 pl-3 overflow-y-auto flex flex-col">
+          {selected ? (
+            <>
+              <div className="border-b border-border pb-2 mb-2 flex items-center justify-between">
+                <div>
+                  <div className="text-primary tracking-widest">
+                    {selected.filename}
+                  </div>
+                  <div className="text-[10px] text-muted">
+                    acquired tick {selected.acquiredTick} ·{' '}
+                    {selected.sourceServerName} · age{' '}
+                    {tick - selected.acquiredTick}t
+                  </div>
+                </div>
+                {selected.delivered ? (
+                  <span className="px-2 py-0.5 border border-primary text-primary text-[10px] tracking-widest">
+                    DELIVERED ✓
+                  </span>
+                ) : selected.sold ? (
+                  <span className="px-2 py-0.5 border border-border text-muted text-[10px] tracking-widest">
+                    SOLD
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => handleSell(selected.id)}
+                    className="px-2 py-0.5 border border-accent text-accent hover:bg-accent hover:text-background text-[10px] tracking-widest"
+                  >
+                    SELL ¢{effectiveSale(selected).toLocaleString()}
+                  </button>
+                )}
+              </div>
+              <pre className="text-muted whitespace-pre-wrap font-mono text-[11px] leading-relaxed flex-1">
+                {selected.contents}
+              </pre>
+            </>
+          ) : (
+            <div className="text-muted italic">No asset selected.</div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

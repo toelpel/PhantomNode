@@ -1,0 +1,582 @@
+import { create } from 'zustand';
+import type {
+  HackPhase,
+  HackSession,
+  LogEntry,
+  NpcAgent,
+  TraceState,
+  WorldServer,
+} from '../types/network';
+import { WORLD_SERVERS, getServerById } from '../data/servers';
+import { NPC_COLORS, NPC_HANDLES } from '../data/npc';
+import { TraceEngine } from '../engine/TraceEngine';
+import { SoundEngine } from '../engine/SoundEngine';
+import { useNemesisStore } from './nemesisStore';
+import { DiscoveryEngine } from '../engine/DiscoveryEngine';
+import { usePlayerStore } from './playerStore';
+
+const MAX_ROUTE_LENGTH = 8;
+
+/**
+ * Initial discovery set. Gateway is yours; the two ISPs you uplink through
+ * appear in the routing table the moment you boot; darknet-void is the
+ * backdoor the previous gateway owner left embedded (see mail-001). Everything
+ * else is fog of war.
+ */
+const INITIAL_DISCOVERED = ['gateway', 'isp-alpha', 'isp-beta', 'darknet-void'];
+
+interface ProbeState {
+  serverId: string;
+  startedAtTick: number;
+  durationTicks: number;
+  /**
+   * Wall-clock start (Date.now()). Used by the UI for a smooth progress
+   * ring even when the game clock is paused — the actual completion
+   * still respects ticks via tickProbe.
+   */
+  startedAtMs: number;
+}
+
+interface NetworkState {
+  servers: WorldServer[];
+  session: HackSession | null;
+  trace: TraceState;
+  selectedRoute: string[];
+  hoveredServerId: string | null;
+  activeMissionTarget: string | null;
+  npcAgents: NpcAgent[];
+  warnedAt40: boolean;
+  warnedAt70: boolean;
+  /** Mirrored from gameStore.clock.tick at the start of every tick. */
+  currentTick: number;
+  /** Server ids the player can see fully (name, IP, security). */
+  discoveredServerIds: string[];
+  /** Active scanner probe — at most one at a time. */
+  probe: ProbeState | null;
+  /** Last completed hack metadata, surfaced to gameStore for reward/news */
+  lastCompletion: {
+    targetServerId: string;
+    missionId: string | null;
+    elapsedTicks: number;
+  } | null;
+
+  hoverServer: (id: string | null) => void;
+  selectServer: (id: string) => void;
+  clearRoute: () => void;
+  setActiveMissionTarget: (id: string | null) => void;
+  setHackedServer: (id: string) => void;
+  hardenServer: (id: string) => void;
+  softenServer: (id: string) => void;
+  /**
+   * Periodic global decay — every reinforced server drifts one notch back
+   * toward its baseline. Called from gameStore.tick every ~1500 ticks.
+   * Prevents the world from ratcheting up forever even if the player never
+   * brings AI-Disrupter.
+   */
+  decayHardening: () => void;
+  discoverServer: (id: string) => void;
+  startProbe: (id: string, currentTick: number) => boolean;
+  cancelProbe: () => void;
+  tickProbe: (currentTick: number) => void;
+  applyWorldExpansion: (diff: {
+    newServers: WorldServer[];
+    anchorPatches: Array<{ anchorId: string; addConnectionIds: string[] }>;
+  }) => void;
+
+  /**
+   * Trace bump shorthand used by every minigame. Replaces the
+   * `useNetworkStore.setState({ session: {...s, traceProgress: ...} })`
+   * incantation that previously lived in three places.
+   */
+  bumpTrace: (n: number) => void;
+  startHack: (missionId: string | null, currentTick: number) => void;
+  setPhase: (phase: HackPhase) => void;
+  setPhaseProgress: (p: number) => void;
+  cleanLog: (serverId: string) => void;
+  disconnect: (clean: boolean) => void;
+  resetSession: () => void;
+
+  setCurrentTick: (tick: number) => void;
+  tickTrace: (delta: number) => void;
+  tickTraceEscalation: () => void;
+  tickNpcs: (currentTick: number) => void;
+
+  consumeCompletion: () => {
+    targetServerId: string;
+    missionId: string | null;
+    elapsedTicks: number;
+  } | null;
+}
+
+const INITIAL_TRACE: TraceState = {
+  active: false,
+  progress: 0,
+  currentNodeIndex: 0,
+  gatewaySeized: false,
+};
+
+function initialNpcs(): NpcAgent[] {
+  const seeds = ['darknet-void', 'darknet-shade', 'isp-gamma'];
+  return seeds.map((nodeId, i) => {
+    const node = getServerById(nodeId);
+    const neighbour = node?.connections[0] ?? nodeId;
+    return {
+      id: `npc-${i}`,
+      handle: NPC_HANDLES[i] ?? `AGENT_${i}`,
+      color: NPC_COLORS[i % NPC_COLORS.length] ?? '#6644cc',
+      currentNodeId: nodeId,
+      targetNodeId: neighbour,
+      progress: 0,
+    };
+  });
+}
+
+export const useNetworkStore = create<NetworkState>((set, get) => ({
+  servers: WORLD_SERVERS.map((s) => ({ ...s, logs: [] })),
+  session: null,
+  trace: { ...INITIAL_TRACE },
+  selectedRoute: [],
+  hoveredServerId: null,
+  activeMissionTarget: null,
+  npcAgents: initialNpcs(),
+  warnedAt40: false,
+  warnedAt70: false,
+  currentTick: 0,
+  discoveredServerIds: [...INITIAL_DISCOVERED],
+  probe: null,
+  lastCompletion: null,
+
+  setCurrentTick: (tick) => set({ currentTick: tick }),
+
+  hoverServer: (id) => set({ hoveredServerId: id }),
+
+  selectServer: (id) => {
+    const route = get().selectedRoute;
+    if (id === 'gateway') return;
+    // Ghosts/hidden nodes can't be routed through — they need to be probed
+    // and discovered first. NetMap's ghost click handler routes elsewhere.
+    if (!get().discoveredServerIds.includes(id)) return;
+
+    const idx = route.indexOf(id);
+    if (idx !== -1) {
+      // Prune everything after this node, keeping it as the new tail.
+      set({ selectedRoute: route.slice(0, idx + 1) });
+      return;
+    }
+
+    let next = route.length === 0 ? ['gateway', id] : [...route, id];
+    if (next.length > MAX_ROUTE_LENGTH) next = next.slice(0, MAX_ROUTE_LENGTH);
+    set({ selectedRoute: next });
+  },
+
+  clearRoute: () => set({ selectedRoute: [] }),
+
+  setActiveMissionTarget: (id) => set({ activeMissionTarget: id }),
+
+  bumpTrace: (n) =>
+    set((s) => {
+      if (!s.session) return s;
+      return {
+        session: {
+          ...s.session,
+          traceProgress: Math.min(100, s.session.traceProgress + n),
+        },
+      };
+    }),
+
+  setHackedServer: (id) => {
+    set((s) => ({
+      servers: s.servers.map((srv) =>
+        srv.id === id ? { ...srv, hacked: true } : srv,
+      ),
+    }));
+    // Harvest the routing table: reveal up to 2 of the hacked server's
+    // neighbours as fully discovered. Cheap and satisfying — every hack
+    // visibly grows your map.
+    const server = get().servers.find((srv) => srv.id === id);
+    if (!server) return;
+    const discovered = new Set(get().discoveredServerIds);
+    const scannerLevel = usePlayerStore.getState().hardware.scanner;
+    const harvested = DiscoveryEngine.harvestFromHack(
+      server,
+      discovered,
+      get().servers,
+      scannerLevel,
+    );
+    harvested.forEach((nbId) => get().discoverServer(nbId));
+  },
+
+  hardenServer: (id) =>
+    set((s) => ({
+      servers: s.servers.map((srv) => {
+        if (srv.id !== id) return srv;
+        const cap = 5;
+        const nextSec = Math.min(
+          5,
+          srv.securityLevel + (Math.random() < 0.5 ? 1 : 0),
+        ) as 1 | 2 | 3 | 4 | 5;
+        return {
+          ...srv,
+          proxies: Math.min(cap, srv.proxies + 1),
+          passwordStrength: Math.min(cap, srv.passwordStrength + 1),
+          securityLevel: nextSec,
+        };
+      }),
+    })),
+
+  decayHardening: () =>
+    set((s) => ({
+      servers: s.servers.map((srv) => {
+        const baseline = WORLD_SERVERS.find((b) => b.id === srv.id);
+        if (!baseline) return srv;
+        const nextProxies = Math.max(baseline.proxies, srv.proxies - 1);
+        const nextPw = Math.max(baseline.passwordStrength, srv.passwordStrength - 1);
+        const nextSec = Math.max(
+          baseline.securityLevel,
+          srv.securityLevel,
+        ) as 1 | 2 | 3 | 4 | 5;
+        if (
+          nextProxies === srv.proxies &&
+          nextPw === srv.passwordStrength &&
+          nextSec === srv.securityLevel
+        ) {
+          return srv;
+        }
+        return {
+          ...srv,
+          proxies: nextProxies,
+          passwordStrength: nextPw,
+          securityLevel: nextSec,
+        };
+      }),
+    })),
+
+  softenServer: (id) =>
+    set((s) => ({
+      servers: s.servers.map((srv) => {
+        if (srv.id !== id) return srv;
+        // Floor at the hand-tuned baseline, not at 1 — otherwise an
+        // AI-Disrupter farm can permanently sink a vanilla server below
+        // its designed difficulty and break the world's spec.
+        const baseline = WORLD_SERVERS.find((b) => b.id === id);
+        const proxyFloor = baseline?.proxies ?? 1;
+        const pwFloor = baseline?.passwordStrength ?? 1;
+        const secFloor = (baseline?.securityLevel ?? 1) as
+          | 1 | 2 | 3 | 4 | 5;
+        const nextSec = Math.max(secFloor, srv.securityLevel) as 1 | 2 | 3 | 4 | 5;
+        return {
+          ...srv,
+          proxies: Math.max(proxyFloor, srv.proxies - 1),
+          passwordStrength: Math.max(pwFloor, srv.passwordStrength - 1),
+          securityLevel: nextSec,
+        };
+      }),
+    })),
+
+  discoverServer: (id) => {
+    const existing = get().discoveredServerIds;
+    if (existing.includes(id)) return;
+    if (!get().servers.find((srv) => srv.id === id)) return;
+    set({ discoveredServerIds: [...existing, id] });
+    SoundEngine.scannerComplete();
+  },
+
+  startProbe: (id, currentTick) => {
+    const state = get();
+    if (state.probe) return false; // one probe at a time
+    if (state.discoveredServerIds.includes(id)) return false;
+    // Must be within scanner range — UI should prevent this, but defend.
+    const range = DiscoveryEngine.rangeForLevel(
+      usePlayerStore.getState().hardware.scanner,
+    );
+    const ghosts = DiscoveryEngine.computeGhosts(
+      state.servers,
+      new Set(state.discoveredServerIds),
+      range,
+    );
+    if (!ghosts.has(id)) return false;
+    const duration = DiscoveryEngine.probeTicksForLevel(
+      usePlayerStore.getState().hardware.scanner,
+    );
+    set({
+      probe: {
+        serverId: id,
+        startedAtTick: currentTick,
+        durationTicks: duration,
+        startedAtMs: Date.now(),
+      },
+    });
+    SoundEngine.scannerProbe();
+    return true;
+  },
+
+  cancelProbe: () => set({ probe: null }),
+
+  tickProbe: (currentTick) => {
+    const { probe } = get();
+    if (!probe) return;
+    // Dual completion path so a paused or lagging game clock doesn't strand
+    // the probe forever: tick-based for normal gameplay, wall-clock fallback
+    // for when ticks aren't firing.
+    const tickDone =
+      currentTick - probe.startedAtTick >= probe.durationTicks;
+    const wallDone =
+      Date.now() - probe.startedAtMs >= probe.durationTicks * 500;
+    if (tickDone || wallDone) {
+      set({ probe: null });
+      get().discoverServer(probe.serverId);
+    }
+  },
+
+  applyWorldExpansion: (diff) => {
+    if (diff.newServers.length === 0 && diff.anchorPatches.length === 0) return;
+    set((s) => {
+      // Patch anchors first — add the new cluster head as a connection.
+      const patched = s.servers.map((srv) => {
+        const patches = diff.anchorPatches.filter((p) => p.anchorId === srv.id);
+        if (patches.length === 0) return srv;
+        const merged = new Set([
+          ...srv.connections,
+          ...patches.flatMap((p) => p.addConnectionIds),
+        ]);
+        return { ...srv, connections: Array.from(merged) };
+      });
+      // Then append new servers.
+      return { servers: [...patched, ...diff.newServers] };
+    });
+  },
+
+  startHack: (missionId, currentTick) => {
+    const route = get().selectedRoute;
+    if (route.length < 2) return;
+    const targetId = route[route.length - 1]!;
+    const target = get().servers.find((s) => s.id === targetId);
+    if (!target) return;
+
+    const ownedHops = route
+      .slice(1, -1)
+      .filter((id) => get().servers.find((s) => s.id === id)?.owned).length;
+    // Consume a one-shot trace mult from GHOST_7's "deal" if pending —
+    // e.g. -20% for accepting her route-swap variant.
+    const ghostMult =
+      useNemesisStore.getState().consumePendingTraceMult() ?? 1;
+    const speed =
+      TraceEngine.getTraceSpeed(target.securityLevel) *
+      TraceEngine.routeMitigation(route.length, ownedHops) *
+      ghostMult;
+
+    const session: HackSession = {
+      id: `sess-${Date.now()}`,
+      missionId,
+      targetServerId: targetId,
+      bounceRoute: [...route],
+      startedAt: Date.now(),
+      startedAtTick: currentTick,
+      phase: 'connecting',
+      traceProgress: 0,
+      traceSpeed: speed,
+      connected: true,
+      logsCleaned: [],
+      accessGranted: false,
+      phaseProgress: 0,
+    };
+    set({
+      session,
+      trace: { ...INITIAL_TRACE },
+      warnedAt40: false,
+      warnedAt70: false,
+    });
+    SoundEngine.startAmbient();
+  },
+
+  setPhase: (phase) =>
+    set((s) =>
+      s.session
+        ? {
+            session: {
+              ...s.session,
+              phase,
+              phaseProgress: 0,
+              accessGranted: phase === 'access' || s.session.accessGranted,
+            },
+          }
+        : s,
+    ),
+
+  setPhaseProgress: (p) =>
+    set((s) =>
+      s.session
+        ? { session: { ...s.session, phaseProgress: Math.min(100, p) } }
+        : s,
+    ),
+
+  cleanLog: (serverId) =>
+    set((s) =>
+      s.session
+        ? {
+            session: {
+              ...s.session,
+              logsCleaned: s.session.logsCleaned.includes(serverId)
+                ? s.session.logsCleaned
+                : [...s.session.logsCleaned, serverId],
+            },
+          }
+        : s,
+    ),
+
+  disconnect: (clean) => {
+    const { session } = get();
+    if (!session) return;
+    const uncleaned = session.bounceRoute.filter(
+      (id) => id !== 'gateway' && !session.logsCleaned.includes(id),
+    );
+    SoundEngine.stopAmbient();
+
+    if (clean && uncleaned.length === 0) {
+      // Successful disconnect.
+      const elapsedTicks = Math.max(
+        0,
+        get().currentTick - session.startedAtTick,
+      );
+      const completion = session.accessGranted
+        ? {
+            targetServerId: session.targetServerId,
+            missionId: session.missionId,
+            elapsedTicks,
+          }
+        : null;
+      set({
+        session: { ...session, phase: 'complete', connected: false },
+        trace: { ...INITIAL_TRACE },
+        lastCompletion: completion,
+      });
+      if (completion) {
+        get().setHackedServer(session.targetServerId);
+        SoundEngine.missionComplete();
+      }
+    } else {
+      // Trace escalation begins.
+      set({
+        session: { ...session, connected: false, phase: 'complete' },
+        trace: {
+          active: true,
+          progress: 0,
+          currentNodeIndex: session.bounceRoute.length - 1,
+          gatewaySeized: false,
+        },
+      });
+    }
+  },
+
+  resetSession: () =>
+    set((s) => ({
+      session: null,
+      selectedRoute: [],
+      trace: { ...INITIAL_TRACE },
+      warnedAt40: false,
+      warnedAt70: false,
+      probe: null,
+      discoveredServerIds: [...INITIAL_DISCOVERED],
+      // Drop any procgen-spawned servers and their anchor patches so a new
+      // identity boots with the hand-placed core map only.
+      servers: WORLD_SERVERS.map((srv) => ({ ...srv, logs: [] })),
+      // Stop NPC drift references from pointing at vanished procgen nodes.
+      npcAgents: s.npcAgents.map((npc) => {
+        const stillExists = (id: string) =>
+          WORLD_SERVERS.some((srv) => srv.id === id);
+        return {
+          ...npc,
+          currentNodeId: stillExists(npc.currentNodeId)
+            ? npc.currentNodeId
+            : 'darknet-void',
+          targetNodeId: stillExists(npc.targetNodeId)
+            ? npc.targetNodeId
+            : 'darknet-shade',
+        };
+      }),
+    })),
+
+  tickTrace: (delta) => {
+    const { session } = get();
+    if (!session || !session.connected) return;
+    const next = TraceEngine.tick(session.traceProgress, session.traceSpeed * delta);
+    const state = get();
+    if (next >= 40 && !state.warnedAt40) {
+      SoundEngine.traceWarning();
+      set({ warnedAt40: true });
+    }
+    if (next >= 70 && !state.warnedAt70) {
+      SoundEngine.traceWarning();
+      set({ warnedAt70: true });
+    }
+    set({ session: { ...session, traceProgress: next } });
+
+    if (next >= 100) {
+      // Forced disconnect, escalation begins.
+      get().disconnect(false);
+    }
+  },
+
+  tickTraceEscalation: () => {
+    const { trace, session } = get();
+    if (!trace.active) return;
+    const uncleaned = session
+      ? session.bounceRoute.filter(
+          (id) => id !== 'gateway' && !session.logsCleaned.includes(id),
+        ).length
+      : 1;
+    // Softer than Uplink's brutal escalation — gives the player a window
+    // to back-hack a hop and clean logs before gateway seizure.
+    const step = 3 * Math.max(1, uncleaned);
+    const nextProgress = Math.min(100, trace.progress + step);
+    if (nextProgress >= 100) {
+      SoundEngine.gatewaySeized();
+      set({
+        trace: { ...trace, progress: 100, gatewaySeized: true, active: false },
+      });
+    } else {
+      set({ trace: { ...trace, progress: nextProgress } });
+    }
+  },
+
+  tickNpcs: (currentTick) => {
+    if (currentTick % 8 !== 0) return;
+    const servers = get().servers;
+    set((s) => ({
+      npcAgents: s.npcAgents.map((npc) => {
+        const nextProgress = npc.progress + 0.18;
+        if (nextProgress >= 1) {
+          // Arrived. Pick a new neighbour.
+          const here = servers.find((sv) => sv.id === npc.targetNodeId);
+          const neighbours = here?.connections ?? [npc.currentNodeId];
+          const candidate =
+            neighbours[Math.floor(Math.random() * neighbours.length)] ?? npc.currentNodeId;
+          return {
+            ...npc,
+            currentNodeId: npc.targetNodeId,
+            targetNodeId: candidate,
+            progress: 0,
+          };
+        }
+        return { ...npc, progress: nextProgress };
+      }),
+    }));
+  },
+
+  consumeCompletion: () => {
+    const c = get().lastCompletion;
+    if (c) set({ lastCompletion: null });
+    return c;
+  },
+}));
+
+// Helpers used by other slices
+export function appendServerLog(
+  servers: WorldServer[],
+  serverId: string,
+  entry: LogEntry,
+): WorldServer[] {
+  return servers.map((s) =>
+    s.id === serverId ? { ...s, logs: [...s.logs, entry] } : s,
+  );
+}

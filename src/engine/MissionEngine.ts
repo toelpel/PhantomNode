@@ -1,0 +1,233 @@
+import type { Faction, Mission, MissionType } from '../types/game';
+import type { SecurityLevel, WorldServer } from '../types/network';
+import { SECTOR_META } from '../types/sector';
+
+export class MissionEngine {
+  static getAvailableMissions(
+    allMissions: Mission[],
+    rating: number,
+    factionSet = false,
+  ): Mission[] {
+    const tier = MissionEngine.tierForRating(rating);
+    return allMissions.filter((m) => {
+      if (m.completed || m.failed) return false;
+      // The S1 finale gates behind both rating ≥ 50 and any faction choice.
+      if (m.id === 'm-S1-finale') {
+        return rating >= 50 && factionSet;
+      }
+      return m.securityLevel <= tier;
+    });
+  }
+
+  /**
+   * Tier curve — the player can see tier-1 trainer jobs at boot, then
+   * unlocks new tiers every ~8 rep.
+   *
+   *   rating  0..3  → tier 1   (trainer)
+   *   rating  4..11 → tier 2
+   *   rating 12..19 → tier 3
+   *   rating 20..27 → tier 4
+   *   rating 28+    → tier 5
+   */
+  static tierForRating(rating: number): number {
+    return Math.min(5, Math.max(1, Math.floor(rating / 8) + 1));
+  }
+
+  static getSpeedBonus(elapsedTicks: number): number {
+    if (elapsedTicks < 50) return 1.5;
+    if (elapsedTicks < 100) return 1.2;
+    return 1.0;
+  }
+
+  static generateNewsHeadline(
+    type: MissionType,
+    targetServer: WorldServer | undefined,
+  ): string {
+    const owner = targetServer?.owner ?? 'unknown target';
+    const templates: Record<MissionType, string[]> = {
+      steal_file: [
+        `Security breach reported at ${owner}`,
+        `Data theft suspected at ${owner} — investigation underway`,
+      ],
+      delete_record: [
+        `Records found missing from ${owner} systems`,
+        `${owner} reports data anomaly`,
+      ],
+      bank_transfer: [
+        `Unauthorized transfer detected at ${owner}`,
+        `${owner} freezes accounts after suspicious activity`,
+      ],
+      plant_evidence: [
+        `${owner} executive under investigation`,
+        `Leaked files implicate ${owner} in scandal`,
+      ],
+      sabotage: [
+        `${owner} systems offline after suspected attack`,
+        `Major outage hits ${owner}`,
+      ],
+      trace_hacker: [
+        `Anonymous hacker identified and reported`,
+        `Cyber-criminal turned in to authorities`,
+      ],
+    };
+    const options = templates[type];
+    return options[Math.floor(Math.random() * options.length)] ?? `Incident at ${owner}`;
+  }
+
+  /**
+   * Map a mission type to the AccessTerminal action label the player must click.
+   */
+  static getRequiredAction(type: MissionType): string {
+    return {
+      steal_file: 'COPY FILE',
+      delete_record: 'DELETE RECORD',
+      plant_evidence: 'PLANT DATA',
+      bank_transfer: 'TRANSFER FUNDS',
+      sabotage: 'SABOTAGE',
+      trace_hacker: 'TRACE SOURCE',
+    }[type];
+  }
+
+  /**
+   * Generate one procedural contract targeting a fresh server at tier ≤ rating.
+   * Returns null when no suitable server exists (e.g. world is empty).
+   */
+  static generateProcgen(opts: {
+    rating: number;
+    world: WorldServer[];
+    excludeIds: Set<string>;
+    tick: number;
+  }): Mission | null {
+    const tier = MissionEngine.tierForRating(opts.rating);
+    const minTier = Math.max(1, tier - 1);
+    const candidates = opts.world.filter(
+      (s) =>
+        s.type !== 'gateway' &&
+        s.securityLevel >= minTier &&
+        s.securityLevel <= tier &&
+        !opts.excludeIds.has(s.id),
+    );
+    if (candidates.length === 0) return null;
+    const target =
+      candidates[Math.floor(Math.random() * candidates.length)]!;
+
+    const typesBySector = TYPES_BY_SECTOR_KEY(target.sector);
+    const type = typesBySector[Math.floor(Math.random() * typesBySector.length)]!;
+
+    const baseReward =
+      400 + target.securityLevel * 1800 + Math.round(Math.random() * 600);
+    const reward = type === 'bank_transfer' || type === 'sabotage'
+      ? Math.round(baseReward * 1.4)
+      : baseReward;
+
+    const repGain = Math.max(2, target.securityLevel * 4);
+
+    const employer =
+      EMPLOYERS_BY_FACTION[
+        FACTIONS[Math.floor(Math.random() * FACTIONS.length)]!
+      ][Math.floor(Math.random() * 3)]!;
+
+    const faction: Faction = pickFaction(opts.rating);
+
+    const title = buildTitle(type, target);
+    const description = buildDesc(type, target);
+
+    return {
+      id: `mp-${opts.tick}-${Math.random().toString(36).slice(2, 7)}`,
+      title,
+      employer,
+      description,
+      targetServerId: target.id,
+      type,
+      reward,
+      reputationGain: repGain,
+      securityLevel: target.securityLevel as SecurityLevel,
+      deadline: null,
+      completed: false,
+      failed: false,
+      accepted: false,
+      faction,
+    };
+  }
+}
+
+const FACTIONS = ['independent', 'helix', 'vance', 'independent', 'independent'] as const;
+
+function pickFaction(rating: number): Faction {
+  if (rating < 10) return 'independent';
+  return FACTIONS[Math.floor(Math.random() * FACTIONS.length)]!;
+}
+
+const EMPLOYERS_BY_FACTION: Record<Faction, string[]> = {
+  independent: ['Anonymous Broker', 'Independent Fence', 'darknet://anonymous'],
+  helix: ['HELIX Industries', 'HELIX R&D Cell', 'HELIX Acquisitions'],
+  vance: ['VANCE Corporation', 'VANCE Legal Office', 'VANCE Strategy'],
+  neutral: ['Anonymous Cell', 'unknown', '[REDACTED]'],
+};
+
+/**
+ * Mission-type whitelist per server sector — keeps procgen briefings on-theme
+ * (you don't plant evidence on a darknet relay).
+ */
+function TYPES_BY_SECTOR_KEY(sector: string): MissionType[] {
+  switch (sector) {
+    case 'finance':
+    case 'crypto':
+      return ['steal_file', 'bank_transfer', 'plant_evidence', 'delete_record'];
+    case 'biotech':
+    case 'research':
+      return ['steal_file', 'plant_evidence', 'sabotage'];
+    case 'insurance':
+      return ['steal_file', 'plant_evidence', 'delete_record'];
+    case 'energy':
+    case 'defense':
+      return ['sabotage', 'steal_file', 'plant_evidence'];
+    case 'logistics':
+      return ['steal_file', 'sabotage', 'delete_record'];
+    case 'media':
+      return ['plant_evidence', 'delete_record', 'steal_file'];
+    case 'civic':
+      return ['delete_record', 'plant_evidence', 'steal_file'];
+    case 'underground':
+      return ['trace_hacker', 'steal_file'];
+    case 'core':
+    default:
+      return ['steal_file', 'delete_record'];
+  }
+}
+
+function buildTitle(type: MissionType, server: WorldServer): string {
+  const sectorLabel = SECTOR_META[server.sector].label.toLowerCase();
+  switch (type) {
+    case 'steal_file':
+      return `Exfiltrate ${sectorLabel} dossier from ${server.owner}`;
+    case 'delete_record':
+      return `Scrub ${sectorLabel} record at ${server.owner}`;
+    case 'plant_evidence':
+      return `Plant evidence on ${server.owner} ${sectorLabel} board`;
+    case 'bank_transfer':
+      return `Drain dormant ${sectorLabel} account at ${server.owner}`;
+    case 'sabotage':
+      return `Crash ${server.owner} ${sectorLabel} systems`;
+    case 'trace_hacker':
+      return `Trace anonymous handle via ${server.owner}`;
+  }
+}
+
+function buildDesc(type: MissionType, server: WorldServer): string {
+  const sectorBlurb = SECTOR_META[server.sector].blurb;
+  switch (type) {
+    case 'steal_file':
+      return `Target ${server.name} (${server.ip}). Sector: ${sectorBlurb}. Copy the file, scrub your hops, stay clean.`;
+    case 'delete_record':
+      return `Server ${server.name} stores ${sectorBlurb}. Delete the flagged record. No traces.`;
+    case 'plant_evidence':
+      return `Place a forged dossier inside ${server.name}'s ${sectorBlurb} share. Regulators do the rest.`;
+    case 'bank_transfer':
+      return `Move funds out of a target account on ${server.name}. Launder through three mule wallets minimum.`;
+    case 'sabotage':
+      return `Crash a service on ${server.name}. Cover story: hardware failure. Expected downtime measured in days.`;
+    case 'trace_hacker':
+      return `Backtrace a rival hacker's bounce route through ${server.name}. Drop the trail anonymously.`;
+  }
+}

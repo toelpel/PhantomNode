@@ -1,0 +1,776 @@
+import { create } from 'zustand';
+import type {
+  AppType,
+  GameClock,
+  MailItem,
+  Mission,
+  MissionType,
+  NewsItem,
+  PlayerIdentity,
+  WindowState,
+} from '../types/game';
+import { MISSIONS } from '../data/missions';
+import { SEED_NEWS } from '../data/news';
+import { SEED_MAIL } from '../data/mail';
+import { useNetworkStore } from './networkStore';
+import { usePlayerStore } from './playerStore';
+import { useUIStore } from './uiStore';
+import { MissionEngine } from '../engine/MissionEngine';
+import { NetworkEngine } from '../engine/NetworkEngine';
+import { getServerById } from '../data/servers';
+import { checkAchievements } from '../engine/Achievements';
+import { maybeFireWorldEvent } from '../engine/WorldEvents';
+import { Persistence } from '../engine/Persistence';
+import { BrokerMarket } from '../engine/BrokerMarket';
+import {
+  notifyNemesis,
+  tickNemesis,
+  nemesisOnFinaleAccept,
+} from '../engine/Nemesis';
+import { useNemesisStore } from './nemesisStore';
+
+interface GameState {
+  clock: GameClock;
+  credits: number;
+  identity: PlayerIdentity;
+  windows: WindowState[];
+  activeApp: string | null;
+  missions: Mission[];
+  activeMission: Mission | null;
+  news: NewsItem[];
+  mail: MailItem[];
+  booted: boolean;
+  _clockIntervalId: number | null;
+
+  tick: () => void;
+  setSpeed: (speed: number) => void;
+  togglePause: () => void;
+
+  openWindow: (
+    app: AppType,
+    title: string,
+    opts?: Partial<WindowState>,
+  ) => string;
+  closeWindow: (id: string) => void;
+  focusWindow: (id: string) => void;
+  minimizeWindow: (id: string) => void;
+  toggleMinimize: (id: string) => void;
+  moveWindow: (id: string, x: number, y: number) => void;
+  resizeWindow: (id: string, width: number, height: number) => void;
+  isAppOpen: (app: AppType) => boolean;
+  openOrFocusApp: (app: AppType) => void;
+  toggleAppFromLauncher: (app: AppType) => void;
+
+  addCredits: (n: number) => void;
+  deductCredits: (n: number) => boolean;
+
+  acceptMission: (id: string) => void;
+  completeMission: (id: string, elapsedTicks: number) => void;
+  failMission: (id: string) => void;
+  setActiveMission: (m: Mission | null) => void;
+
+  addNews: (
+    headline: string,
+    relatedCompany: string | null,
+    playerCaused: boolean,
+  ) => void;
+  addMail: (mail: Omit<MailItem, 'id' | 'timestamp'>) => void;
+  markMailRead: (id: string) => void;
+  archiveMail: (id: string) => void;
+  unarchiveMail: (id: string) => void;
+  deleteMail: (id: string) => void;
+  /** Player sends a reply with an attached vault asset. Returns the outcome. */
+  sendReply: (
+    requestMailId: string,
+    attachmentAssetId: string,
+  ) => { ok: boolean; reason?: 'wrong_payload' | 'no_mail' | 'no_asset' };
+
+  setBooted: () => void;
+  initGameClock: () => void;
+  stopGameClock: () => void;
+  hardReset: () => void;
+
+  /** internal — bridges networkStore completion into mission system */
+  completeMissionFromHack: (c: {
+    targetServerId: string;
+    missionId: string | null;
+    elapsedTicks: number;
+  }) => void;
+}
+
+const DEFAULT_IDENTITY: PlayerIdentity = {
+  handle: 'phantom',
+  rating: 1,
+  gatewayId: 'gw-0001',
+};
+
+const APP_TITLE: Record<AppType, string> = {
+  terminal: 'console.exe',
+  mail: 'mail.exe',
+  missions: 'contracts.exe',
+  netmap: 'netmap.exe',
+  store: 'darkmarket.exe',
+  hardware: 'gateway.exe',
+  stocks: 'market.exe',
+  vault: 'vault.exe',
+};
+
+const APP_DEFAULT_SIZE: Record<AppType, { width: number; height: number }> = {
+  terminal: { width: 540, height: 240 },
+  mail: { width: 600, height: 380 },
+  missions: { width: 600, height: 460 },
+  netmap: { width: 980, height: 660 },
+  store: { width: 640, height: 460 },
+  hardware: { width: 560, height: 440 },
+  stocks: { width: 560, height: 380 },
+  vault: { width: 680, height: 460 },
+};
+
+/**
+ * Mission types that require a "download the file → email it back to the
+ * employer" cycle (Uplink-style payload delivery). Other types are direct
+ * actions that auto-complete the moment the hack ends.
+ */
+/** Mission types that require player to send the payload back via mail reply. */
+export const DELIVERABLE_TYPES: ReadonlySet<MissionType> = new Set<MissionType>([
+  'steal_file',
+  'trace_hacker',
+  'plant_evidence',
+]);
+
+let WINDOW_SEQ = 0;
+let Z_SEQ = 10;
+
+const nextId = (app: AppType) => `${app}-${++WINDOW_SEQ}`;
+
+export const useGameStore = create<GameState>((set, get) => ({
+  clock: { tick: 0, speed: 1, paused: false },
+  credits: 5000,
+  identity: DEFAULT_IDENTITY,
+  windows: [],
+  activeApp: null,
+  missions: MISSIONS.map((m) => ({ ...m })),
+  activeMission: null,
+  news: SEED_NEWS.map((n) => ({ ...n })),
+  mail: SEED_MAIL.map((m) => ({ ...m })),
+  booted: false,
+  _clockIntervalId: null,
+
+  tick: () => {
+    const state = get();
+    if (state.clock.paused) return;
+
+    const nextTick = state.clock.tick + state.clock.speed;
+    set({ clock: { ...state.clock, tick: nextTick } });
+
+    const net = useNetworkStore.getState();
+    const player = usePlayerStore.getState();
+    const ui = useUIStore.getState();
+
+    net.setCurrentTick(nextTick);
+    if (net.session?.connected) net.tickTrace(state.clock.speed);
+    if (net.trace.active) net.tickTraceEscalation();
+    net.tickNpcs(nextTick);
+    net.tickProbe(nextTick);
+
+    // Drift stock prices slightly every 30 ticks.
+    if (nextTick % 30 === 0) {
+      const next = player.stocks.map((s) => {
+        const delta = (Math.random() - 0.5) * 0.01;
+        const price = Math.max(0.5, +(s.price * (1 + delta)).toFixed(2));
+        const change = +((delta * 100).toFixed(2));
+        return { id: s.companyId, price, change };
+      });
+      player.setStockPrices(next);
+    }
+
+    // Broker spike pruning is cheap — run every tick.
+    BrokerMarket.prune(nextTick);
+
+    // Slow world breathe — every ~1500 ticks every reinforced server
+    // drifts one notch back toward its baseline. The world doesn't ratchet
+    // up forever just because the player completed missions.
+    if (nextTick % 1500 === 0 && nextTick > 0) {
+      net.decayHardening();
+    }
+
+    // World events every 60 ticks.
+    if (nextTick % 60 === 0) {
+      maybeFireWorldEvent();
+
+      // Procgen sector expansion — check rating tier thresholds. New
+      // clusters appear in the outer bands of the netmap; the player
+      // notices via toast + ticker headline.
+      const expansion = NetworkEngine.expandWorld({
+        rating: player.rating,
+        seedKey: get().identity.gatewayId,
+        existing: net.servers,
+      });
+      if (expansion.spawnedClusters.length > 0) {
+        net.applyWorldExpansion({
+          newServers: expansion.newServers,
+          anchorPatches: expansion.anchorPatches,
+        });
+        expansion.spawnedClusters.forEach((c) => {
+          get().addNews(
+            `Network mapping detects new ${c.name} surface`,
+            null,
+            false,
+          );
+        });
+        ui.pushToast({
+          kind: 'info',
+          title: 'NETWORK EXPANDED',
+          body: expansion.spawnedClusters
+            .map((c) => `+ ${c.bannerLabel}`)
+            .join('\n'),
+          ttl: 5000,
+        });
+      }
+    }
+
+    // Refresh procedural missions every 300 ticks — but only when the open
+    // procgen pool is low, so the contracts board never becomes overwhelming.
+    if (nextTick > 0 && nextTick % 300 === 0) {
+      const open = get().missions.filter(
+        (m) => !m.completed && !m.failed && !m.accepted,
+      );
+      const procgen = open.filter((m) => m.id.startsWith('mp-'));
+      if (procgen.length < 4) {
+        const excludeIds = new Set(
+          get()
+            .missions.filter((m) => !m.completed && !m.failed)
+            .map((m) => m.targetServerId),
+        );
+        const newOnes: typeof state.missions = [];
+        // Bias procgen toward already-discovered targets so the player can
+        // plan a route immediately. Fall back to the full world if the
+        // discovered pool is exhausted — those briefings will reveal the
+        // target on accept anyway, so the worst case is "go scan first".
+        const discoveredSet = new Set(net.discoveredServerIds);
+        const discoveredWorld = net.servers.filter((s) =>
+          discoveredSet.has(s.id),
+        );
+        for (let i = 0; i < 3; i++) {
+          const m =
+            MissionEngine.generateProcgen({
+              rating: player.rating,
+              world: discoveredWorld,
+              excludeIds,
+              tick: nextTick,
+            }) ??
+            MissionEngine.generateProcgen({
+              rating: player.rating,
+              world: net.servers,
+              excludeIds,
+              tick: nextTick,
+            });
+          if (m) {
+            newOnes.push(m);
+            excludeIds.add(m.targetServerId);
+          }
+        }
+        if (newOnes.length > 0) {
+          set((s) => ({ missions: [...s.missions, ...newOnes] }));
+          ui.pushToast({
+            kind: 'info',
+            title: 'NEW CONTRACTS',
+            body: `${newOnes.length} fresh job${newOnes.length === 1 ? '' : 's'} on the board.`,
+            ttl: 3500,
+          });
+        }
+      }
+    }
+
+    // Nemesis cooldown tick.
+    tickNemesis(nextTick);
+
+    // Achievement checks every 10 ticks.
+    if (nextTick % 10 === 0) {
+      checkAchievements();
+    }
+
+    // Auto-save every 200 ticks (~100s real time).
+    if (nextTick > 0 && nextTick % 200 === 0) {
+      Persistence.save();
+    }
+
+    // Tick toast TTLs.
+    ui.tickToasts(500 * state.clock.speed);
+
+    // Apply any completed hack.
+    const completion = net.consumeCompletion();
+    if (completion) {
+      get().completeMissionFromHack(completion);
+    }
+  },
+
+  setSpeed: (speed) => set((s) => ({ clock: { ...s.clock, speed } })),
+
+  togglePause: () =>
+    set((s) => ({ clock: { ...s.clock, paused: !s.clock.paused } })),
+
+  openWindow: (app, title, opts) => {
+    const id = opts?.id ?? nextId(app);
+    const existing = get().windows.find((w) => w.id === id);
+    if (existing) {
+      get().focusWindow(id);
+      return id;
+    }
+    const defaults = APP_DEFAULT_SIZE[app];
+    const newWin: WindowState = {
+      id,
+      title,
+      app,
+      x: opts?.x ?? 120,
+      y: opts?.y ?? 80,
+      width: opts?.width ?? defaults.width,
+      height: opts?.height ?? defaults.height,
+      zIndex: ++Z_SEQ,
+      minimized: false,
+    };
+    set((s) => ({ windows: [...s.windows, newWin], activeApp: id }));
+    return id;
+  },
+
+  closeWindow: (id) =>
+    set((s) => ({
+      windows: s.windows.filter((w) => w.id !== id),
+      activeApp: s.activeApp === id ? null : s.activeApp,
+    })),
+
+  focusWindow: (id) =>
+    set((s) => {
+      const target = s.windows.find((w) => w.id === id);
+      if (!target) return s;
+      const nextZ = ++Z_SEQ;
+      return {
+        windows: s.windows.map((w) =>
+          w.id === id ? { ...w, zIndex: nextZ, minimized: false } : w,
+        ),
+        activeApp: id,
+      };
+    }),
+
+  minimizeWindow: (id) =>
+    set((s) => ({
+      windows: s.windows.map((w) =>
+        w.id === id ? { ...w, minimized: true } : w,
+      ),
+      activeApp: s.activeApp === id ? null : s.activeApp,
+    })),
+
+  toggleMinimize: (id) => {
+    const win = get().windows.find((w) => w.id === id);
+    if (!win) return;
+    if (win.minimized) get().focusWindow(id);
+    else get().minimizeWindow(id);
+  },
+
+  moveWindow: (id, x, y) =>
+    set((s) => ({
+      windows: s.windows.map((w) => (w.id === id ? { ...w, x, y } : w)),
+    })),
+
+  resizeWindow: (id, width, height) =>
+    set((s) => ({
+      windows: s.windows.map((w) =>
+        w.id === id
+          ? {
+              ...w,
+              width: Math.max(280, width),
+              height: Math.max(160, height),
+            }
+          : w,
+      ),
+    })),
+
+  isAppOpen: (app) =>
+    get().windows.some((w) => w.app === app && !w.minimized),
+
+  openOrFocusApp: (app) => {
+    const existing = get().windows.find((w) => w.app === app);
+    if (existing) {
+      get().focusWindow(existing.id);
+      return;
+    }
+    get().openWindow(app, APP_TITLE[app]);
+  },
+
+  toggleAppFromLauncher: (app) => {
+    const existing = get().windows.find((w) => w.app === app);
+    if (!existing) {
+      get().openWindow(app, APP_TITLE[app]);
+      return;
+    }
+    if (existing.minimized || get().activeApp !== existing.id) {
+      get().focusWindow(existing.id);
+      return;
+    }
+    get().minimizeWindow(existing.id);
+  },
+
+  addCredits: (n) => set((s) => ({ credits: s.credits + n })),
+  deductCredits: (n) => {
+    const { credits } = get();
+    if (credits < n) return false;
+    set({ credits: credits - n });
+    return true;
+  },
+
+  acceptMission: (id) => {
+    const mission = get().missions.find((m) => m.id === id);
+    if (!mission || mission.accepted || mission.completed) return;
+    set((s) => ({
+      missions: s.missions.map((m) =>
+        m.id === id ? { ...m, accepted: true } : m,
+      ),
+      activeMission: { ...mission, accepted: true },
+    }));
+    useNetworkStore.getState().setActiveMissionTarget(mission.targetServerId);
+    // Contract briefings include the target IP — they auto-reveal the node.
+    // Hops between gateway and target are still up to the player to scan.
+    useNetworkStore.getState().discoverServer(mission.targetServerId);
+    // GHOST_7 reacts when the player accepts the S1 finale.
+    if (mission.id === 'm-S1-finale') {
+      nemesisOnFinaleAccept();
+    }
+    // Accepting a faction contract auto-aligns the player if still neutral.
+    const player = usePlayerStore.getState();
+    if (
+      player.faction === 'neutral' &&
+      (mission.faction === 'helix' || mission.faction === 'vance')
+    ) {
+      player.setFaction(mission.faction);
+    }
+    const targetForMail = getServerById(mission.targetServerId);
+    const targetLine = targetForMail
+      ? `${targetForMail.name} (${targetForMail.ip})`
+      : mission.targetServerId;
+    get().addMail({
+      from: mission.employer,
+      subject: `[CONTRACT ACCEPTED] ${mission.title}`,
+      body: `Your acceptance is logged. Deliverable: ${mission.title}.\n\nTarget: ${targetLine}\nReward: ¢${mission.reward.toLocaleString()}\nReputation: +${mission.reputationGain}\n\nDo not get caught.`,
+      read: false,
+      faction: mission.faction,
+    });
+  },
+
+  completeMission: (id, elapsedTicks) => {
+    const mission = get().missions.find((m) => m.id === id);
+    if (!mission) return;
+    const bonus = MissionEngine.getSpeedBonus(elapsedTicks);
+    const reward = Math.round(mission.reward * bonus);
+    set((s) => ({
+      missions: s.missions.map((m) =>
+        m.id === id ? { ...m, completed: true } : m,
+      ),
+      activeMission: null,
+      credits: s.credits + reward,
+    }));
+    usePlayerStore.getState().gainRating(mission.reputationGain);
+    usePlayerStore.getState().markMissionCompleted(id);
+    usePlayerStore.getState().recordHack();
+    useNetworkStore.getState().setActiveMissionTarget(null);
+
+    const targetServer = getServerById(mission.targetServerId);
+    if (targetServer && targetServer.type !== 'gateway') {
+      // Crash the target's stock.
+      const drop = 8 + Math.floor(Math.random() * 15);
+      usePlayerStore.getState().shockStock(mission.targetServerId, drop);
+      // World hardens after a breach — the target tightens security so the
+      // same path is harder next time. Stack to a cap of 5.
+      useNetworkStore.getState().hardenServer(mission.targetServerId);
+    }
+    const headline = MissionEngine.generateNewsHeadline(mission.type, targetServer);
+    get().addNews(headline, mission.targetServerId, true);
+    get().addMail({
+      from: mission.employer,
+      subject: `[PAYMENT] ${mission.title}`,
+      body: `Job done. ¢${reward.toLocaleString()} delivered.${bonus > 1 ? `\n\nSpeed bonus applied: ×${bonus.toFixed(1)}` : ''}\n\nReputation +${mission.reputationGain}.`,
+      read: false,
+      faction: mission.faction,
+    });
+
+    // Story beats.
+    const newRating = usePlayerStore.getState().rating;
+    if (newRating >= 20 && newRating - mission.reputationGain < 20) {
+      get().addMail({
+        from: 'HELIX Industries',
+        subject: 'A proposal',
+        body: 'We have noticed your work. HELIX always has need of independent operators with discretion. The next contract we send you will be off-board. Accept it, and you are on retainer.',
+        read: false,
+        faction: 'helix',
+      });
+    }
+    if (newRating >= 40 && newRating - mission.reputationGain < 40) {
+      get().addMail({
+        from: 'VANCE Corporation',
+        subject: 'Counter-offer',
+        body: 'Whatever HELIX offered, we double. We file taxes. We pay on time. We protect our operators. Choose wisely.',
+        read: false,
+        faction: 'vance',
+      });
+    }
+    if (newRating >= 60 && newRating - mission.reputationGain < 60) {
+      get().addMail({
+        from: '[REDACTED]',
+        subject: 're: a deeper conspiracy',
+        body: 'You are getting noticed. That is bad. The merger is a cover — HELIX and VANCE share more shareholders than is publicly known. The infrastructure jobs are not what they seem. Stay sharp.',
+        read: false,
+        faction: 'neutral',
+      });
+    }
+  },
+
+  failMission: (id) =>
+    set((s) => ({
+      missions: s.missions.map((m) =>
+        m.id === id ? { ...m, failed: true, accepted: false } : m,
+      ),
+      activeMission: s.activeMission?.id === id ? null : s.activeMission,
+    })),
+
+  setActiveMission: (m) => set({ activeMission: m }),
+
+  addNews: (headline, relatedCompany, playerCaused) =>
+    set((s) => ({
+      news: [
+        {
+          id: `n-${Date.now()}`,
+          timestamp: s.clock.tick,
+          headline,
+          relatedCompany,
+          playerCaused,
+        },
+        ...s.news,
+      ].slice(0, 30),
+    })),
+
+  addMail: (m) =>
+    set((s) => ({
+      mail: [
+        {
+          ...m,
+          id: `mail-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          timestamp: s.clock.tick,
+        },
+        ...s.mail,
+      ].slice(0, 60),
+    })),
+
+  markMailRead: (id) =>
+    set((s) => ({
+      mail: s.mail.map((m) => (m.id === id ? { ...m, read: true } : m)),
+    })),
+
+  archiveMail: (id) =>
+    set((s) => ({
+      mail: s.mail.map((m) =>
+        m.id === id ? { ...m, archived: true, read: true } : m,
+      ),
+    })),
+
+  unarchiveMail: (id) =>
+    set((s) => ({
+      mail: s.mail.map((m) =>
+        m.id === id ? { ...m, archived: false } : m,
+      ),
+    })),
+
+  deleteMail: (id) =>
+    set((s) => ({
+      mail: s.mail.filter((m) => m.id !== id),
+    })),
+
+  setBooted: () => set({ booted: true }),
+
+  initGameClock: () => {
+    if (get()._clockIntervalId !== null) return;
+    const intervalId = window.setInterval(() => get().tick(), 500);
+    set({ _clockIntervalId: intervalId });
+  },
+
+  stopGameClock: () => {
+    const id = get()._clockIntervalId;
+    if (id !== null) {
+      window.clearInterval(id);
+      set({ _clockIntervalId: null });
+    }
+  },
+
+  hardReset: () => {
+    useNetworkStore.getState().resetSession();
+    usePlayerStore.getState().resetAll();
+    // GHOST_7's hostility, hop histogram, and ladder flags are per-identity.
+    // Without this reset a fresh agent inherited the previous run's pattern.
+    useNemesisStore.getState().reset();
+    // BrokerMarket spikes live in module state — same per-run guarantee.
+    BrokerMarket.reset();
+    set({
+      clock: { tick: 0, speed: 1, paused: false },
+      credits: 5000,
+      identity: { ...DEFAULT_IDENTITY },
+      windows: [],
+      activeApp: null,
+      missions: MISSIONS.map((m) => ({ ...m })),
+      activeMission: null,
+      news: SEED_NEWS.map((n) => ({ ...n })),
+      mail: SEED_MAIL.map((m) => ({ ...m })),
+      booted: false,
+    });
+  },
+
+  sendReply: (requestMailId, attachmentAssetId) => {
+    const requestMail = get().mail.find((m) => m.id === requestMailId);
+    if (!requestMail || !requestMail.expectsDelivery || requestMail.delivered) {
+      return { ok: false, reason: 'no_mail' };
+    }
+    const asset = usePlayerStore
+      .getState()
+      .vault.find((a) => a.id === attachmentAssetId);
+    if (!asset || asset.sold || asset.delivered) {
+      return { ok: false, reason: 'no_asset' };
+    }
+
+    const missionId = requestMail.missionId ?? asset.forMissionId ?? null;
+    const mission = missionId
+      ? get().missions.find((m) => m.id === missionId)
+      : null;
+
+    // SENT-folder record lands in the inbox regardless of outcome so the
+    // player can see exactly what they shipped.
+    const handle = get().identity.handle;
+    get().addMail({
+      from: handle,
+      to: requestMail.from,
+      subject: `RE: ${requestMail.subject.replace(/^\[AWAITING PAYLOAD\] /, '')}`,
+      body: `> ${requestMail.subject}\n\nPayload attached: ${asset.filename}\nSource: ${asset.sourceServerName}\nAcquired tick: ${asset.acquiredTick}\n\n— ${handle}`,
+      read: true,
+      faction: requestMail.faction,
+      outgoing: true,
+      missionId: requestMail.missionId,
+      attachmentAssetId: asset.id,
+      attachmentFilename: asset.filename,
+    });
+
+    // Valid payload = same source host as the mission target AND not earmarked
+    // for a different mission. Mission-tag check stops a player from delivering
+    // mission A's file in response to mission B's request even if the host
+    // happens to match.
+    const isCorrect =
+      !!mission &&
+      asset.sourceServerId === mission.targetServerId &&
+      (asset.forMissionId == null || asset.forMissionId === mission.id);
+
+    if (!isCorrect) {
+      const attempts = (mission?.deliveryAttempts ?? 0) + 1;
+      if (mission) {
+        set((s) => ({
+          missions: s.missions.map((m) =>
+            m.id === mission.id ? { ...m, deliveryAttempts: attempts } : m,
+          ),
+        }));
+      }
+      usePlayerStore.getState().gainRating(-2);
+      get().addMail({
+        from: requestMail.from,
+        subject: `RE: ${requestMail.subject} — WRONG PAYLOAD`,
+        body: `This is not what we asked for.\n\nYou sent: ${asset.filename}\nfrom: ${asset.sourceServerName}\n\nWe contracted you to breach a specific host. Get back in there. Whoever this file belongs to is now on a list — and so are you, if you waste our time again.\n\n— ${requestMail.from}`,
+        read: false,
+        faction: requestMail.faction,
+        missionId: requestMail.missionId,
+      });
+      useUIStore.getState().pushToast({
+        kind: 'warning',
+        title: 'WRONG PAYLOAD',
+        body: `${requestMail.from} rejected the file. -2 REP.`,
+        ttl: 5000,
+      });
+      return { ok: false, reason: 'wrong_payload' };
+    }
+
+    // Correct payload — burn the asset, close the request, run normal
+    // completion. `completeMission` fires the [PAYMENT] mail, awards rep,
+    // crashes stock, hardens the target, triggers story beats.
+    usePlayerStore.getState().markAssetDelivered(asset.id);
+    set((s) => ({
+      mail: s.mail.map((m) =>
+        m.id === requestMail.id
+          ? { ...m, delivered: true, expectsDelivery: false, read: true }
+          : m,
+      ),
+      missions: mission
+        ? s.missions.map((m) =>
+            m.id === mission.id ? { ...m, awaitingDelivery: false } : m,
+          )
+        : s.missions,
+    }));
+    if (mission) {
+      // Speed bonus is skipped on mail delivery — the player already got
+      // through the hack quickly; we don't double-dip on response latency.
+      get().completeMission(mission.id, 999);
+    }
+    return { ok: true };
+  },
+
+  completeMissionFromHack: (c) => {
+    const mission = c.missionId
+      ? get().missions.find((m) => m.id === c.missionId)
+      : null;
+    // Feed nemesis system the bounce route used.
+    const session =
+      useNetworkStore.getState().session ?? null;
+    if (session?.bounceRoute.length) {
+      notifyNemesis(session.bounceRoute);
+    }
+    if (mission && mission.targetServerId === c.targetServerId) {
+      // Deliverable missions don't auto-pay — the employer wants the file
+      // attached to a reply mail before they wire credits.
+      if (DELIVERABLE_TYPES.has(mission.type)) {
+        const target = getServerById(mission.targetServerId);
+        const targetLine = target
+          ? `${target.name} (${target.ip})`
+          : mission.targetServerId;
+        set((s) => ({
+          missions: s.missions.map((m) =>
+            m.id === mission.id ? { ...m, awaitingDelivery: true } : m,
+          ),
+          activeMission: null,
+        }));
+        const requestBody =
+          mission.type === 'steal_file'
+            ? `Confirmed breach on ${targetLine}. Now send us the file.\n\nReply to this mail with the payload attached from your vault. We do not pay until the file is in our hands.\n\nDo not improvise — the wrong file on the wire is worse than no file.`
+            : mission.type === 'trace_hacker'
+              ? `Confirmed access on ${targetLine}. Reply with the trace dossier attached.\n\nIf you sell it to the broker first we are done. We do not pay until we hold the dossier.`
+              : `Plant confirmed on ${targetLine}. Reply with the proof-of-plant payload attached from your vault.\n\nNo payload, no payment.`;
+        get().addMail({
+          from: mission.employer,
+          subject: `[AWAITING PAYLOAD] ${mission.title}`,
+          body: requestBody,
+          read: false,
+          faction: mission.faction,
+          expectsDelivery: true,
+          missionId: mission.id,
+        });
+        useUIStore.getState().pushToast({
+          kind: 'info',
+          title: 'AWAITING DELIVERY',
+          body: `${mission.employer} wants the payload via mail reply.`,
+          ttl: 5000,
+        });
+        usePlayerStore.getState().recordHack();
+        useNetworkStore.getState().setActiveMissionTarget(null);
+        return;
+      }
+      get().completeMission(mission.id, c.elapsedTicks);
+    } else {
+      get().addCredits(400);
+      usePlayerStore.getState().gainRating(2);
+      usePlayerStore.getState().recordHack();
+    }
+  },
+}));
+
+// Nemesis state is intentionally per-run — not persisted, reset on hardReset.
+// See Persistence.ts and gameStore.hardReset above.
