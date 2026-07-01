@@ -5,16 +5,17 @@ import { useUIStore } from '../../store/uiStore';
 import { getServerById } from '../../data/servers';
 import { SoundEngine } from '../../engine/SoundEngine';
 import { MasteryEngine } from '../../engine/MasteryEngine';
+import { PhishingEngine } from '../../engine/PhishingEngine';
 import { disabledToolId } from '../../engine/Nemesis';
 import { HackOverlay } from './HackOverlay';
 import { AutopilotButton } from './AutopilotButton';
 
 const TRACK_WIDTH = 480;
 const CURSOR_TICK_MS = 16; // ~60fps
-const WRONG_TRACE_BUMP = 5;
-const MAX_SWEET_WIDTH = 48; // even v5 can't trivialise this
-const MIN_CURSOR_SPEED = 2.4; // even v5 still feels brisk
-const MISS_LIMIT = 3; // 3 misses on a single slot = phase abort
+const WRONG_TRACE_BUMP = 4;
+const MAX_SWEET_WIDTH = 56; // even v5 can't trivialise this
+const MIN_CURSOR_SPEED = 2.0; // even v5 still feels brisk
+const MISS_LIMIT = 4; // misses on a single slot before the lock hardens
 
 /**
  * Lockpick-style PasswordCracker.
@@ -35,9 +36,7 @@ export function PasswordCracker() {
   const setPhase = useNetworkStore((s) => s.setPhase);
   const setPhaseProgress = useNetworkStore((s) => s.setPhaseProgress);
   const cracker = usePlayerStore((s) => {
-    const ordered = [...s.software]
-      .filter((x) => x.category === 'password_cracker')
-      .sort((a, b) => b.version - a.version);
+    const ordered = s.usableSoftware('password_cracker');
     const sabotaged = disabledToolId();
     // If GHOST_7 disabled the player's top cracker, drop to the next-best.
     return ordered.find((x) => x.id !== sabotaged) ?? ordered[0];
@@ -48,6 +47,17 @@ export function PasswordCracker() {
   const slotCount = Math.max(3, strength * 2);
   const version = cracker?.version ?? 1;
 
+  // Phished credentials pre-solve part (or all) of the key. Read once,
+  // non-consuming, so the StrictMode double-mount can't drop it; the credential
+  // is only *consumed* when the phase actually resolves (see the allDone effect).
+  const [cred] = useState(() =>
+    target ? usePlayerStore.getState().credentialFor(target.id) : undefined,
+  );
+  const credPreSolved = cred
+    ? PhishingEngine.authPreSolve(cred.quality, slotCount)
+    : 0;
+  const fullyPhished = credPreSolved >= slotCount;
+
   /**
    * Lockout mode — entered after MISS_LIMIT misses on a single slot. The
    * cursor doubles speed and the sweet spot halves. No escape, no abort.
@@ -56,8 +66,8 @@ export function PasswordCracker() {
   const [lockout, setLockout] = useState(false);
 
   const cursorSpeed = useMemo(() => {
-    const base = Math.max(MIN_CURSOR_SPEED, 5.6 - version * 0.55 + strength * 0.4);
-    return lockout ? base * 2 : base;
+    const base = Math.max(MIN_CURSOR_SPEED, 4.4 - version * 0.5 + strength * 0.35);
+    return lockout ? base * 1.6 : base;
   }, [version, strength, lockout]);
 
   const masteryForWidth = usePlayerStore((s) => s.mastery.password_cracker);
@@ -66,15 +76,16 @@ export function PasswordCracker() {
     // — you get better at *playing*, you never skip. Lockout still halves it.
     const base = Math.min(
       MAX_SWEET_WIDTH,
-      Math.max(26, 20 + version * 8 - strength * 4),
+      Math.max(32, 26 + version * 8 - strength * 4),
     );
     const withPerk = base + MasteryEngine.sweetSpotBonus(masteryForWidth);
-    return lockout ? Math.max(16, withPerk / 2) : withPerk;
+    return lockout ? Math.max(20, withPerk * 0.7) : withPerk;
   }, [version, strength, lockout, masteryForWidth]);
 
-  const [activeSlot, setActiveSlot] = useState(0);
+  const [activeSlot, setActiveSlot] = useState(credPreSolved);
   const [autopilot, setAutopilot] = useState(false);
   const totalMissesRef = useRef(0);
+  const credConsumedRef = useRef(false);
 
   const [cursorX, setCursorX] = useState(0);
   const cursorXRef = useRef(0);
@@ -89,7 +100,7 @@ export function PasswordCracker() {
   const [hitFlash, setHitFlash] = useState<'hit' | 'miss' | null>(null);
   const [misses, setMisses] = useState(0);
   const lockedRef = useRef<boolean[]>(
-    Array.from({ length: slotCount }, () => false),
+    Array.from({ length: slotCount }, (_, i) => i < credPreSolved),
   );
 
   const mastery = usePlayerStore((s) => s.mastery.password_cracker);
@@ -169,7 +180,7 @@ export function PasswordCracker() {
         useUIStore.getState().pushToast({
           kind: 'warning',
           title: 'LOCK HARDENED',
-          body: 'sweet spot halved · cursor doubled. finish the job.',
+          body: 'narrower band · faster cursor. finish the job.',
           ttl: 4000,
         });
       }
@@ -192,10 +203,12 @@ export function PasswordCracker() {
   }, [attemptLock]);
 
   // Auto-advance phase when done. Awards mastery if hand-played (perfect =
-  // no missed clicks anywhere in the lockpick).
+  // no missed clicks) — but not when phished credentials solved the whole key
+  // (you didn't play it). The phished credential is *consumed* here, at genuine
+  // completion, so a StrictMode throwaway mount can't spend it early.
   useEffect(() => {
     if (!allDone) return;
-    if (!autopilot && target) {
+    if (!autopilot && !fullyPhished && target) {
       usePlayerStore
         .getState()
         .gainMastery(
@@ -204,9 +217,15 @@ export function PasswordCracker() {
           totalMissesRef.current === 0,
         );
     }
-    const t = setTimeout(() => setPhase('access'), 500);
+    const t = setTimeout(() => {
+      if (cred && target && !credConsumedRef.current) {
+        credConsumedRef.current = true;
+        usePlayerStore.getState().consumeCredential(target.id);
+      }
+      setPhase('access');
+    }, fullyPhished ? 700 : 500);
     return () => clearTimeout(t);
-  }, [allDone, autopilot, setPhase, target]);
+  }, [allDone, autopilot, fullyPhished, cred, setPhase, target]);
 
   // Lockout = harder play, not an abort. Earlier code branched to
   // disconnect() — that was a free exit and removed all tension. Keep going.
@@ -227,6 +246,12 @@ export function PasswordCracker() {
             <span className="text-primary">
               {' '}
               · muscle memory +{MasteryEngine.sweetSpotBonus(masteryForWidth)}px
+            </span>
+          )}
+          {credPreSolved > 0 && (
+            <span className="text-accent">
+              {' '}
+              · phished creds pre-solved {credPreSolved}/{slotCount}
             </span>
           )}
         </>
@@ -251,7 +276,7 @@ export function PasswordCracker() {
                   : 'text-muted'
             }
           >
-            {lockout ? 'LOCK HARDENED · 2× SPEED · ½ MARGIN' : `MISS ${misses}/${MISS_LIMIT}`}
+            {lockout ? 'LOCK HARDENED · FASTER · NARROWER' : `MISS ${misses}/${MISS_LIMIT}`}
           </span>
         </div>
       }

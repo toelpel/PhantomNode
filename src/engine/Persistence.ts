@@ -65,6 +65,9 @@ interface SaveBlob {
     achievements: string[];
     mastery?: ReturnType<typeof usePlayerStore.getState>['mastery'];
     heat?: number;
+    credentials?: ReturnType<typeof usePlayerStore.getState>['credentials'];
+    giftedSoftwareIds?: string[];
+    pretextFlags?: ReturnType<typeof usePlayerStore.getState>['pretextFlags'];
   };
   network: {
     servers: ReturnType<typeof useNetworkStore.getState>['servers'];
@@ -119,6 +122,9 @@ function snapshot(): SaveBlob {
       achievements: (player as { achievements?: string[] }).achievements ?? [],
       mastery: player.mastery,
       heat: player.heat,
+      credentials: player.credentials,
+      giftedSoftwareIds: player.giftedSoftwareIds,
+      pretextFlags: player.pretextFlags,
     },
     network: {
       servers: network.servers,
@@ -148,6 +154,8 @@ function restore(blob: AnyBlob): void {
     hardware: {
       ...blob.player.hardware,
       scanner: blob.player.hardware.scanner ?? 1,
+      // Old saves predate the GPU axis — default to "no discrete GPU".
+      gpu: blob.player.hardware.gpu ?? 0,
     },
     software: blob.player.software,
     rating: blob.player.rating,
@@ -157,14 +165,21 @@ function restore(blob: AnyBlob): void {
     vault: blob.player.vault ?? [],
     totalHacks: blob.player.totalHacks,
     totalTraceEscapes: blob.player.totalTraceEscapes,
-    mastery: blob.player.mastery ?? {
+    // Spread over a full default so old saves missing a newer category
+    // (e.g. social_engineering) are backfilled rather than left undefined.
+    mastery: {
       proxy_bypass: 0,
       password_cracker: 0,
       log_deleter: 0,
       access_terminal: 0,
       bank_wash: 0,
+      social_engineering: 0,
+      ...(blob.player.mastery ?? {}),
     },
     heat: blob.player.heat ?? 0,
+    credentials: blob.player.credentials ?? [],
+    giftedSoftwareIds: blob.player.giftedSoftwareIds ?? [],
+    pretextFlags: blob.player.pretextFlags ?? [],
   });
   useNetworkStore.setState({
     servers: blob.network.servers,

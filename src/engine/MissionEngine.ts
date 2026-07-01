@@ -69,6 +69,10 @@ export class MissionEngine {
         `Anonymous hacker identified and reported`,
         `Cyber-criminal turned in to authorities`,
       ],
+      phish: [
+        `${owner} warns staff of targeted phishing`,
+        `Credential-theft campaign hits ${owner}`,
+      ],
     };
     const options = templates[type];
     return options[Math.floor(Math.random() * options.length)] ?? `Incident at ${owner}`;
@@ -85,6 +89,9 @@ export class MissionEngine {
       bank_transfer: 'TRANSFER FUNDS',
       sabotage: 'SABOTAGE',
       trace_hacker: 'TRACE SOURCE',
+      // Phishing never runs through the AccessTerminal — resolved in the
+      // social-engineering overlay — but the mapping stays exhaustive.
+      phish: 'PHISH STAFF',
     }[type];
   }
 
@@ -173,26 +180,26 @@ function TYPES_BY_SECTOR_KEY(sector: string): MissionType[] {
   switch (sector) {
     case 'finance':
     case 'crypto':
-      return ['steal_file', 'bank_transfer', 'plant_evidence', 'delete_record'];
+      return ['steal_file', 'bank_transfer', 'plant_evidence', 'delete_record', 'phish'];
     case 'biotech':
     case 'research':
-      return ['steal_file', 'plant_evidence', 'sabotage'];
+      return ['steal_file', 'plant_evidence', 'sabotage', 'phish'];
     case 'insurance':
-      return ['steal_file', 'plant_evidence', 'delete_record'];
+      return ['steal_file', 'plant_evidence', 'delete_record', 'phish'];
     case 'energy':
     case 'defense':
       return ['sabotage', 'steal_file', 'plant_evidence'];
     case 'logistics':
-      return ['steal_file', 'sabotage', 'delete_record'];
+      return ['steal_file', 'sabotage', 'delete_record', 'phish'];
     case 'media':
-      return ['plant_evidence', 'delete_record', 'steal_file'];
+      return ['plant_evidence', 'delete_record', 'steal_file', 'phish'];
     case 'civic':
-      return ['delete_record', 'plant_evidence', 'steal_file'];
+      return ['delete_record', 'plant_evidence', 'steal_file', 'phish'];
     case 'underground':
       return ['trace_hacker', 'steal_file'];
     case 'core':
     default:
-      return ['steal_file', 'delete_record'];
+      return ['steal_file', 'delete_record', 'phish'];
   }
 }
 
@@ -211,6 +218,8 @@ function buildTitle(type: MissionType, server: WorldServer): string {
       return `Crash ${server.owner} ${sectorLabel} systems`;
     case 'trace_hacker':
       return `Trace anonymous handle via ${server.owner}`;
+    case 'phish':
+      return `Phish ${server.owner} staff for ${sectorLabel} credentials`;
   }
 }
 
@@ -229,5 +238,7 @@ function buildDesc(type: MissionType, server: WorldServer): string {
       return `Crash a service on ${server.name}. Cover story: hardware failure. Expected downtime measured in days.`;
     case 'trace_hacker':
       return `Backtrace a rival hacker's bounce route through ${server.name}. Drop the trail anonymously.`;
+    case 'phish':
+      return `Social-engineer a staffer at ${server.name} (${server.ip}). Read the mark, land a lure, walk away with credentials — no packets, no trace.`;
   }
 }

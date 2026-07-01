@@ -1,0 +1,168 @@
+import { describe, it, expect } from 'vitest';
+import { PhishingEngine } from './PhishingEngine';
+import type { SecurityLevel, WorldServer } from '../types/network';
+import type { Sector } from '../types/sector';
+
+function makeServer(over: Partial<WorldServer> = {}): WorldServer {
+  return {
+    id: 'srv-phish',
+    name: 'Phish Node',
+    ip: '10.4.4.4',
+    type: 'corporate',
+    sector: 'finance' as Sector,
+    securityLevel: 3 as SecurityLevel,
+    proxies: 1,
+    passwordStrength: 1,
+    logs: [],
+    x: 0,
+    y: 0,
+    owner: 'ACME',
+    connections: [],
+    hacked: false,
+    owned: false,
+    ...over,
+  };
+}
+
+describe('PhishingEngine.profileFor', () => {
+  it('is deterministic per (server, seed)', () => {
+    const s = makeServer({ id: 'p-1' });
+    expect(PhishingEngine.profileFor(s, 'm-1')).toEqual(
+      PhishingEngine.profileFor(s, 'm-1'),
+    );
+  });
+
+  it('varies across servers / seeds', () => {
+    const a = PhishingEngine.profileFor(makeServer({ id: 'p-a' }), 'm');
+    const b = PhishingEngine.profileFor(makeServer({ id: 'p-b' }), 'm');
+    expect(a.mark + a.role).not.toBe(b.mark + b.role);
+  });
+
+  it('derives bestPretext from the (shown) role and scales wariness with security', () => {
+    const low = PhishingEngine.profileFor(makeServer({ securityLevel: 1 }), 's');
+    const high = PhishingEngine.profileFor(makeServer({ securityLevel: 5 }), 's');
+    expect(low.wariness).toBeLessThan(high.wariness);
+    expect(low.bestPretext).toBeTruthy();
+  });
+});
+
+describe('PhishingEngine.evaluateLure', () => {
+  const profile = PhishingEngine.profileFor(makeServer({ id: 'ev', securityLevel: 2 }), 's');
+
+  it('rewards the matching pretext over a mismatch', () => {
+    const good = PhishingEngine.evaluateLure(profile, { pretext: profile.bestPretext });
+    const bad = PhishingEngine.evaluateLure(profile, {
+      pretext: profile.bestPretext === 'it_support' ? 'recruiter' : 'it_support',
+    });
+    expect(good).toBeGreaterThan(bad);
+  });
+
+  it('scores lower against a warier mark', () => {
+    const easy = PhishingEngine.profileFor(makeServer({ id: 'ez', securityLevel: 1 }), 's');
+    const hard = PhishingEngine.profileFor(makeServer({ id: 'ez', securityLevel: 5 }), 's');
+    // same seed+id → same role/bestPretext, only wariness differs
+    const l = { pretext: easy.bestPretext };
+    expect(PhishingEngine.evaluateLure(easy, l)).toBeGreaterThan(
+      PhishingEngine.evaluateLure(hard, l),
+    );
+  });
+
+  it('stays within 0..1', () => {
+    const v = PhishingEngine.evaluateLure(profile, { pretext: profile.bestPretext, urgency: 'high' });
+    expect(v).toBeGreaterThanOrEqual(0);
+    expect(v).toBeLessThanOrEqual(1);
+  });
+
+  it('a full, matching lure beats pretext alone', () => {
+    const p = PhishingEngine.profileFor(makeServer({ id: 'full', securityLevel: 3 }), 's');
+    const partial = PhishingEngine.evaluateLure(p, { pretext: p.bestPretext });
+    const full = PhishingEngine.evaluateLure(p, {
+      pretext: p.bestPretext,
+      channel: p.bestChannel,
+      urgency: p.bestUrgency,
+      impersonate: p.bestImpersonate,
+    });
+    expect(full).toBeGreaterThan(partial);
+  });
+
+  it('a fully-correct coherent lure clears even a mil-grade mark; pretext alone does not', () => {
+    const p = PhishingEngine.profileFor(makeServer({ id: 'mil', securityLevel: 5 }), 's');
+    const full = PhishingEngine.evaluateLure(p, {
+      pretext: p.bestPretext,
+      channel: p.bestChannel,
+      urgency: p.bestUrgency,
+      impersonate: p.bestImpersonate,
+    });
+    const alone = PhishingEngine.evaluateLure(p, { pretext: p.bestPretext });
+    expect(PhishingEngine.outcomeFor(full).tier).toBe('full');
+    expect(PhishingEngine.outcomeFor(alone).tier).toBe('fail');
+  });
+
+  it('an incoherent impersonated sender scores worse than the coherent one', () => {
+    const p = PhishingEngine.profileFor(makeServer({ id: 'coh', securityLevel: 2 }), 's');
+    const coherent = PhishingEngine.coherentImpersonate(p.bestPretext);
+    const wrong: typeof coherent =
+      coherent === 'internal_it' ? 'vendor' : 'internal_it';
+    const base = { pretext: p.bestPretext, channel: p.bestChannel, urgency: p.bestUrgency };
+    expect(
+      PhishingEngine.evaluateLure(p, { ...base, impersonate: coherent }),
+    ).toBeGreaterThan(
+      PhishingEngine.evaluateLure(p, { ...base, impersonate: wrong }),
+    );
+  });
+
+  it('penalises a flagged (burned) pretext', () => {
+    const p = PhishingEngine.profileFor(makeServer({ id: 'burn', securityLevel: 2 }), 's');
+    const lure = {
+      pretext: p.bestPretext,
+      channel: p.bestChannel,
+      urgency: p.bestUrgency,
+      impersonate: p.bestImpersonate,
+    };
+    expect(PhishingEngine.evaluateLure(p, lure, true)).toBeLessThan(
+      PhishingEngine.evaluateLure(p, lure, false),
+    );
+  });
+
+  it('profiles expose tells and a coherent bestImpersonate', () => {
+    const p = PhishingEngine.profileFor(makeServer({ id: 'tells' }), 's');
+    expect(p.tells.length).toBeGreaterThan(0);
+    expect(p.bestImpersonate).toBe(PhishingEngine.coherentImpersonate(p.bestPretext));
+  });
+});
+
+describe('PhishingEngine.outcomeFor', () => {
+  it('tiers by score — strong → full, middling → partial, weak → fail', () => {
+    expect(PhishingEngine.outcomeFor(0.9).tier).toBe('full');
+    expect(PhishingEngine.outcomeFor(0.5).tier).toBe('partial');
+    expect(PhishingEngine.outcomeFor(0.1).tier).toBe('fail');
+  });
+
+  it('grants a usable quality for partial and full, zero for fail', () => {
+    expect(PhishingEngine.outcomeFor(0.9).quality).toBe(1);
+    expect(PhishingEngine.outcomeFor(0.5).quality).toBeGreaterThan(0);
+    expect(PhishingEngine.outcomeFor(0.5).quality).toBeLessThan(1);
+    expect(PhishingEngine.outcomeFor(0.1).quality).toBe(0);
+  });
+
+  it('mastery widens the bands but never rescues a hopeless lure', () => {
+    // A borderline score climbs a tier with mastery...
+    expect(PhishingEngine.outcomeFor(0.35).tier).toBe('fail');
+    expect(PhishingEngine.outcomeFor(0.35, 100).tier).not.toBe('fail');
+    // ...but a floor score still fails at max mastery.
+    expect(PhishingEngine.outcomeFor(0.0, 100).tier).toBe('fail');
+  });
+});
+
+describe('PhishingEngine.authPreSolve', () => {
+  it('full quality pre-solves all slots, zero pre-solves none', () => {
+    expect(PhishingEngine.authPreSolve(1, 6)).toBe(6);
+    expect(PhishingEngine.authPreSolve(0, 6)).toBe(0);
+  });
+
+  it('is clamped and rounded for in-between quality', () => {
+    expect(PhishingEngine.authPreSolve(0.5, 6)).toBe(3);
+    expect(PhishingEngine.authPreSolve(2, 6)).toBe(6);
+    expect(PhishingEngine.authPreSolve(-1, 6)).toBe(0);
+  });
+});

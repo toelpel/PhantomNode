@@ -95,6 +95,16 @@ interface GameState {
     attachmentAssetId: string,
   ) => { ok: boolean; reason?: 'wrong_payload' | 'no_mail' | 'no_asset' };
 
+  /**
+   * World reaction to a resolved phishing attempt: a blown lure raises news +
+   * an org warning mail; a landed one is quiet and completes any matching
+   * accepted `phish` contract. Credentials + heat are applied by the overlay.
+   */
+  resolvePhish: (
+    serverId: string,
+    tier: 'partial' | 'full' | 'fail',
+  ) => void;
+
   setBooted: () => void;
   setAppScreen: (screen: 'boot' | 'menu' | 'playing') => void;
   initGameClock: () => void;
@@ -485,6 +495,53 @@ export const useGameStore = create<GameState>((set, get) => ({
     trainerOnAccept(get().clock.tick);
   },
 
+  resolvePhish: (serverId, tier) => {
+    const server = getServerById(serverId);
+    const owner = server?.owner ?? 'the target';
+
+    if (tier === 'fail') {
+      get().addNews(`${owner} staff flag a phishing attempt`, serverId, true);
+      get().addMail({
+        from: owner,
+        subject: 'security advisory: phishing attempt',
+        body: `Our staff reported a social-engineering attempt referencing ${owner} systems. Credentials are being rotated and the incident has been logged with our security provider.`,
+        read: false,
+        faction: 'neutral',
+      });
+      return;
+    }
+
+    // Landed — phishing is meant to be quiet, so this is a subtle beat.
+    get().addNews(`Credential anomaly quietly flagged at ${owner}`, serverId, true);
+
+    // Complete an accepted phish contract for this server, if any.
+    const m = get().activeMission;
+    if (m && !m.completed && m.type === 'phish' && m.targetServerId === serverId) {
+      const reward = m.reward;
+      set((s) => ({
+        missions: s.missions.map((x) =>
+          x.id === m.id ? { ...x, completed: true } : x,
+        ),
+        activeMission: null,
+        credits: s.credits + reward,
+      }));
+      usePlayerStore.getState().gainRating(m.reputationGain);
+      usePlayerStore.getState().markMissionCompleted(m.id);
+      useNetworkStore.getState().setActiveMissionTarget(null);
+      trainerOnComplete(
+        usePlayerStore.getState().completedMissions.length,
+        get().clock.tick,
+      );
+      get().addMail({
+        from: m.employer,
+        subject: `[PAYMENT] ${m.title}`,
+        body: `Clean social job — credentials in hand, no packets on the wire. ¢${reward.toLocaleString()} delivered. Reputation +${m.reputationGain}.`,
+        read: false,
+        faction: m.faction,
+      });
+    }
+  },
+
   completeMission: (id, elapsedTicks) => {
     const mission = get().missions.find((m) => m.id === id);
     if (!mission) return;
@@ -530,6 +587,10 @@ export const useGameStore = create<GameState>((set, get) => ({
       }
       // World hardens after a breach — the target tightens security so the
       // same path is harder next time. Stack to a cap of 5.
+      // (The foothold that lets you skip the front door next time is planted the
+      // moment access is granted — see networkStore.setPhase — so it's left even
+      // on jobs you bail before finishing. Hardening raises the FRONT door; the
+      // foothold is the BACK door, only pulled once they detect you.)
       useNetworkStore.getState().hardenServer(mission.targetServerId);
     }
     const headline = MissionEngine.generateNewsHeadline(mission.type, targetServer);

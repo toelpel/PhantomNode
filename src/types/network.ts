@@ -35,6 +35,21 @@ export interface LogEntry {
 
 import type { Sector } from './sector';
 
+/**
+ * A persistent foothold left behind after a successful breach — you were
+ * already inside, so the front-door bypass (proxies + password) can be skipped
+ * on re-entry while it lives. It coexists with `hardenServer`: hardening raises
+ * the FRONT door (proxies/passwordStrength); this is the BACK door. They only
+ * pull the implant once they *detect* the intrusion — i.e. when your access
+ * logs are noticed (LogEngine) — or it simply times out. See BackdoorEngine.
+ */
+export interface Backdoor {
+  /** Game-tick the foothold was planted (last successful breach). */
+  plantedTick: number;
+  /** Game-tick it goes cold on its own if never detected first. */
+  expiresTick: number;
+}
+
 export interface WorldServer {
   id: string;
   name: string;
@@ -53,6 +68,9 @@ export interface WorldServer {
   owned: boolean;
   /** Cooldown tick — sector side-channels are throttled per server. */
   sideChannelLockedUntil?: number;
+  /** A live foothold from a prior breach — lets re-entry skip the front-door
+   *  bypass phases until it's detected (logs noticed) or times out. */
+  backdoor?: Backdoor;
 }
 
 export type HackPhase =
@@ -82,6 +100,9 @@ export interface HackSession {
   accessGranted: boolean;
   /** Per-phase progress 0..100 for UI animations driven by the orchestrator */
   phaseProgress: number;
+  /** True when a live foothold let this session skip the proxy + password
+   *  bypass phases (Connecting jumps straight to `access`). */
+  skipBypass: boolean;
 }
 
 export interface TraceState {

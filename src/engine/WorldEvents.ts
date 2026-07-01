@@ -2,13 +2,42 @@ import { useGameStore } from '../store/gameStore';
 import { usePlayerStore } from '../store/playerStore';
 import { useUIStore } from '../store/uiStore';
 import { NPC_HANDLES } from '../data/npc';
+import { SOFTWARE_CATALOG } from '../data/software';
 import { BrokerMarket } from './BrokerMarket';
 import type { Sector } from '../types/sector';
+import type { Software } from '../types/player';
 
 interface EventDef {
   id: string;
   weight: number;
   fire: () => void;
+}
+
+/**
+ * Choose what an anonymous darknet drop hands the player. Always something they
+ * don't own yet (that's the whole joy), but never a leap: it's exactly the
+ * *next tier up* from their current best tool in a category — or the v1 of a
+ * category they own nothing in. Proxy-Bypass stays the signature drop; failing
+ * that, the cheapest next-step tool. Returns undefined when every next step is
+ * already owned (a fully-kitted agent falls back to a cash drop).
+ */
+function pickDarknetGift(): Software | undefined {
+  const owned = usePlayerStore.getState().software;
+  const bestVersion = (category: Software['category']): number =>
+    owned.reduce(
+      (max, s) => (s.category === category ? Math.max(max, s.version) : max),
+      0,
+    );
+
+  const nextSteps = SOFTWARE_CATALOG.filter(
+    (s) =>
+      !owned.some((o) => o.id === s.id) &&
+      s.version === bestVersion(s.category) + 1,
+  );
+  if (nextSteps.length === 0) return undefined;
+
+  const proxy = nextSteps.find((s) => s.category === 'proxy_bypass');
+  return proxy ?? nextSteps.sort((a, b) => a.price - b.price)[0];
 }
 
 const POOL: EventDef[] = [
@@ -114,20 +143,44 @@ clean files only. don't insult me with the ones the FSB already has.
   },
   {
     id: 'darknet_drop',
-    weight: 3,
+    weight: 2,
     fire: () => {
+      const player = usePlayerStore.getState();
+      // One pending gift at a time — a drop should feel like a rare favour,
+      // not a stockpile. Skip while an unclaimed gift is still sitting there.
+      if (player.giftedSoftwareIds.length > 0) return;
+
+      const gift = pickDarknetGift();
+      if (!gift) {
+        // Player already owns everything giftable — fall back to a cash drop.
+        useGameStore.getState().addCredits(800);
+        useGameStore.getState().addMail({
+          from: 'darknet://anonymous',
+          subject: 'Asset drop',
+          body: 'Your gateway is already fully kitted, so an unknown patron wired ¢800 to your wallet instead. No strings.',
+          read: false,
+          faction: 'independent',
+        });
+        useUIStore.getState().pushToast({
+          kind: 'success',
+          title: 'DROP',
+          body: 'Anonymous patron wired ¢800 to your gateway.',
+        });
+        return;
+      }
+
+      usePlayerStore.getState().grantGift(gift.id);
       useGameStore.getState().addMail({
         from: 'darknet://anonymous',
         subject: 'Asset drop',
-        body: 'A free Proxy-Bypass payload was air-dropped to your gateway by an unknown patron. Check Darknet Market.',
+        body: `A free ${gift.name} payload was air-dropped to your gateway by an unknown patron. Claim it from the GIFTED shelf in the Darknet Market.`,
         read: false,
         faction: 'independent',
       });
-      useGameStore.getState().addCredits(600);
       useUIStore.getState().pushToast({
         kind: 'success',
         title: 'DROP',
-        body: 'Anonymous patron wired ¢600 to your gateway.',
+        body: `${gift.name} is waiting on the GIFTED shelf — Darknet Market.`,
       });
     },
   },

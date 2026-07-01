@@ -263,6 +263,16 @@ Player feedback: the symbol/cipher minigame was too hard for the early time budg
 
 Test suite now at **182 tests** (adds `LogEngine`).
 
+### Phase 5.7 — Footholds (re-hack a box you already own) ✅ DONE (2026-07-01)
+Player feedback: *"hacking a server you already breached should — at least for a while — skip the minigame; you were already inside."* Shipped as a third, distinct skip axis alongside OUTCLASS (software ≫ target) and Mastery (play the minigame better):
+- **Reaching access plants a foothold — even on jobs you bail.** Planted the moment `setPhase('access')` fires (a hacker's first move once inside), so it's left whether you finish, scrub-and-leave, or `abandonHack` mid-job. Guarded by the prior `accessGranted` so re-entering the phase doesn't keep bumping the expiry. Stored as `server.backdoor = { plantedTick, expiresTick }` (persists with `network.servers`). Pure math in `engine/BackdoorEngine.ts` (`PERSIST_TICKS = 500`, `isLive`, `remainingTicks`), unit-tested. `setPhase('access')` is the universal chokepoint — hand-play, OUTCLASS autopilot, and the foothold-skip path all pass through it.
+- **Re-entry skips the front-door bypass only.** `startHack` sets `session.skipBypass = BackdoorEngine.isLive(...)`; `Connecting.tsx` then jumps `connecting → access` instead of `→ proxies`, skipping BOTH the ProxyBreaker and PasswordCracker. The AccessTerminal (the actual deed / record-puzzle) still runs — you were inside, but you still do the job. Skipping the hot mid-breach phases IS the trace discount; no extra math applied.
+- **Front door vs back door — resolves the `hardenServer` conflict.** Hardening raises `proxies`/`passwordStrength` (the front door); the foothold is the back door and bypasses exactly those. So they coexist by design — hardening does NOT close a foothold.
+- **What DOES close it (locked with the user, decided "in the spirit of the game"):** (1) time — `PERSIST_TICKS`; (2) **detection** — the moment your access logs are noticed (`tickLogNotices`) the host pulls the implant (`backdoor: undefined`), which makes the Phase-5.6 scrub loop matter more: *scrub your logs and the door stays warm*; (3) **GHOST_7** — her counter-strike (`Nemesis.firstStrike`) calls `net.closeAllBackdoors()` and burns every implant at once.
+- **Telegraphed:** NetMap tags warm hosts `⌂ FOOTHOLD` (green, with T-minus tooltip); `startHack` fires a `FOOTHOLD ACTIVE` toast noting the remaining ticks + the "scrub to keep it" hint.
+
+Test suite now at **204 tests** (adds `BackdoorEngine`).
+
 ### Phase 6+ — Polish & Live
 Save/load: **localStorage persistence is live** (`engine/Persistence.ts`, `Persistence.load()` on boot) — IndexedDB migration still pending. Remaining: multiple agent slots, async ghost data, Steam/itch deploy, mobile/touch. (Achievements already exist, see Phase 5.)
 

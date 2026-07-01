@@ -7,6 +7,7 @@ import type {
 } from '../types/player';
 import type { Faction, StockTicker } from '../types/game';
 import type { StolenAsset } from '../types/loot';
+import type { Credential, PhishPretext } from '../types/phishing';
 import { SOFTWARE_CATALOG, STARTER_SOFTWARE_IDS, getSoftwareById } from '../data/software';
 import {
   STOCK_TICKERS,
@@ -15,6 +16,7 @@ import {
   shortPnl,
 } from '../data/stocks';
 import { MasteryEngine } from '../engine/MasteryEngine';
+import { RequirementsEngine } from '../engine/RequirementsEngine';
 import { useUIStore } from './uiStore';
 
 interface PlayerState {
@@ -35,20 +37,43 @@ interface PlayerState {
    * penalty on future hacks (see TraceEngine.heatMultiplier).
    */
   heat: number;
+  /**
+   * Credentials obtained by phishing a server's staff. Each pre-solves part (or
+   * all) of that server's auth phase and is consumed on use. Persisted.
+   */
+  credentials: Credential[];
+  /**
+   * Software ids air-dropped by an anonymous patron (the `darknet_drop` world
+   * event) that are waiting to be claimed for free in the Darknet Market's
+   * GIFTED section. Kept separate from `software` so the player has to go pick
+   * the gift up — the drop is a reason to open the store, not an auto-grant.
+   * Persisted.
+   */
+  giftedSoftwareIds: string[];
 
   hasSoftware: (category: Software['category']) => Software | undefined;
+  /**
+   * Owned tools of a category the CURRENT gateway can actually run, best
+   * version first. A tool whose hardware demands exceed the gateway is
+   * installed-but-unrunnable and is excluded here, so a hack never picks it.
+   */
+  usableSoftware: (category: Software['category']) => Software[];
   gainMastery: (
     category: MasteryCategory,
     targetSecurity: number,
     perfect: boolean,
   ) => void;
   upgradeHardware: (
-    slot: 'cpuSlots' | 'cpuLevel' | 'ramGb' | 'modemSpeed' | 'encryption' | 'scanner',
+    slot: 'cpuSlots' | 'cpuLevel' | 'ramGb' | 'modemSpeed' | 'encryption' | 'scanner' | 'gpu',
   ) => { ok: boolean; cost: number };
   hardwareUpgradeCost: (
-    slot: 'cpuSlots' | 'cpuLevel' | 'ramGb' | 'modemSpeed' | 'encryption' | 'scanner',
+    slot: 'cpuSlots' | 'cpuLevel' | 'ramGb' | 'modemSpeed' | 'encryption' | 'scanner' | 'gpu',
   ) => number;
   buySoftware: (id: string) => { ok: boolean; cost: number };
+  /** Queue a free software gift for the player to claim (skips owned/dupes). */
+  grantGift: (id: string) => boolean;
+  /** Claim a queued gift into the owned toolset. Returns the added Software. */
+  claimGift: (id: string) => Software | undefined;
   buyStock: (id: string, shares: number) => { ok: boolean; cost: number };
   sellStock: (id: string, shares: number) => { ok: boolean; revenue: number };
   /** Open a short position (a bet the price will fall — e.g. before you hack it). */
@@ -72,6 +97,24 @@ interface PlayerState {
   decayHeat: () => void;
   /** Lose the single best (highest-version) tool as a "burned identity" cost. */
   burnBestSoftware: () => string | null;
+  /** Store a phished credential (replaces any existing one for that server). */
+  addCredential: (c: Credential) => void;
+  /** Non-consuming lookup of a held credential for a server. */
+  credentialFor: (serverId: string) => Credential | undefined;
+  /** Take + remove the credential for a server (used at the auth phase). */
+  consumeCredential: (serverId: string) => Credential | undefined;
+  /**
+   * Approach-burn: a failed pretext is flagged for a server until `untilTick`,
+   * so re-using it there scores worse until the flag decays (see
+   * PhishingEngine.evaluateLure). Persisted.
+   */
+  pretextFlags: Array<{ serverId: string; pretext: PhishPretext; untilTick: number }>;
+  flagPretext: (serverId: string, pretext: PhishPretext, untilTick: number) => void;
+  isPretextFlagged: (
+    serverId: string,
+    pretext: PhishPretext,
+    currentTick: number,
+  ) => boolean;
   resetAll: () => void;
 }
 
@@ -82,7 +125,26 @@ const DEFAULT_HARDWARE: PlayerHardware = {
   modemSpeed: 1,
   encryption: 1,
   scanner: 1,
+  gpu: 0,
 };
+
+// Ceiling per axis. Deeper than the old 5/8 tiers so a flush wallet can't buy
+// the whole tree in an evening — late upgrades are a long-tail credit sink.
+export const HARDWARE_CAPS: Record<
+  'cpuSlots' | 'cpuLevel' | 'ramGb' | 'modemSpeed' | 'encryption' | 'scanner' | 'gpu',
+  number
+> = {
+  cpuSlots: 12,
+  cpuLevel: 8,
+  ramGb: 256,
+  modemSpeed: 8,
+  encryption: 8,
+  scanner: 5,
+  gpu: 6,
+};
+
+/** Curve exponent — each level roughly doubles the last (was 1.8). */
+const HARDWARE_COST_GROWTH = 2.0;
 
 const DEFAULT_MASTERY: MasteryState = {
   proxy_bypass: 0,
@@ -90,6 +152,7 @@ const DEFAULT_MASTERY: MasteryState = {
   log_deleter: 0,
   access_terminal: 0,
   bank_wash: 0,
+  social_engineering: 0,
 };
 
 const MASTERY_LABELS: Record<MasteryCategory, string> = {
@@ -98,6 +161,7 @@ const MASTERY_LABELS: Record<MasteryCategory, string> = {
   log_deleter: 'LOG SCRUB',
   access_terminal: 'ACCESS TERMINAL',
   bank_wash: 'BANK WASH',
+  social_engineering: 'SOCIAL ENGINEERING',
 };
 
 const STARTER_SOFTWARE = STARTER_SOFTWARE_IDS
@@ -105,15 +169,16 @@ const STARTER_SOFTWARE = STARTER_SOFTWARE_IDS
   .filter((s): s is Software => Boolean(s));
 
 const HARDWARE_BASE_COST: Record<
-  'cpuSlots' | 'cpuLevel' | 'ramGb' | 'modemSpeed' | 'encryption' | 'scanner',
+  'cpuSlots' | 'cpuLevel' | 'ramGb' | 'modemSpeed' | 'encryption' | 'scanner' | 'gpu',
   number
 > = {
-  cpuSlots: 1200,
-  cpuLevel: 2800,
-  ramGb: 1600,
-  modemSpeed: 900,
-  encryption: 3400,
-  scanner: 1100,
+  cpuSlots: 1800,
+  cpuLevel: 4200,
+  ramGb: 2400,
+  modemSpeed: 1400,
+  encryption: 5000,
+  scanner: 1600,
+  gpu: 4500,
 };
 
 export const usePlayerStore = create<PlayerState>((set, get) => ({
@@ -128,6 +193,9 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
   totalTraceEscapes: 0,
   mastery: { ...DEFAULT_MASTERY },
   heat: 0,
+  credentials: [],
+  giftedSoftwareIds: [],
+  pretextFlags: [],
 
   gainMastery: (category, targetSecurity, perfect) => {
     const prev = get().mastery[category];
@@ -150,9 +218,18 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
       .sort((a, b) => b.version - a.version)
       .find((s) => s.category === category),
 
+  usableSoftware: (category) => {
+    const hw = get().hardware;
+    return [...get().software]
+      .filter((s) => s.category === category && RequirementsEngine.canRun(s, hw))
+      .sort((a, b) => b.version - a.version);
+  },
+
   hardwareUpgradeCost: (slot) => {
     const hw = get().hardware;
     const base = HARDWARE_BASE_COST[slot];
+    // Effective "level" driving the curve. ram doubles per tier so we count
+    // doublings; gpu starts at 0 so shift by 1 to keep the first buy at `base`.
     const levels: Record<typeof slot, number> = {
       cpuSlots: hw.cpuSlots,
       cpuLevel: hw.cpuLevel,
@@ -160,25 +237,18 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
       modemSpeed: hw.modemSpeed,
       encryption: hw.encryption,
       scanner: hw.scanner,
+      gpu: hw.gpu + 1,
     };
-    return Math.round(base * Math.pow(1.8, levels[slot] - 1));
+    return Math.round(base * Math.pow(HARDWARE_COST_GROWTH, levels[slot] - 1));
   },
 
   upgradeHardware: (slot) => {
     const cost = get().hardwareUpgradeCost(slot);
     const hw = get().hardware;
-    const cap: Record<typeof slot, number> = {
-      cpuSlots: 8,
-      cpuLevel: 5,
-      ramGb: 64,
-      modemSpeed: 5,
-      encryption: 5,
-      scanner: 5,
-    };
     const currentValue = hw[slot];
-    if (currentValue >= cap[slot]) return { ok: false, cost };
+    if (currentValue >= HARDWARE_CAPS[slot]) return { ok: false, cost };
     const next = { ...hw };
-    if (slot === 'ramGb') next.ramGb = Math.min(64, hw.ramGb * 2);
+    if (slot === 'ramGb') next.ramGb = Math.min(HARDWARE_CAPS.ramGb, hw.ramGb * 2);
     else next[slot] = (currentValue as number) + 1;
     set({ hardware: next });
     return { ok: true, cost };
@@ -191,6 +261,27 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
     if (owned) return { ok: false, cost: 0 };
     set({ software: [...get().software, def] });
     return { ok: true, cost: def.price };
+  },
+
+  grantGift: (id) => {
+    const def = SOFTWARE_CATALOG.find((s) => s.id === id);
+    if (!def) return false;
+    if (get().software.some((s) => s.id === id)) return false;
+    if (get().giftedSoftwareIds.includes(id)) return false;
+    set((s) => ({ giftedSoftwareIds: [...s.giftedSoftwareIds, id] }));
+    return true;
+  },
+
+  claimGift: (id) => {
+    if (!get().giftedSoftwareIds.includes(id)) return undefined;
+    const def = SOFTWARE_CATALOG.find((s) => s.id === id);
+    set((s) => ({
+      giftedSoftwareIds: s.giftedSoftwareIds.filter((g) => g !== id),
+      software: def && !s.software.some((x) => x.id === id)
+        ? [...s.software, def]
+        : s.software,
+    }));
+    return def;
   },
 
   buyStock: (id, shares) => {
@@ -332,6 +423,44 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
 
   decayHeat: () => set((s) => (s.heat > 0 ? { heat: s.heat - 1 } : s)),
 
+  addCredential: (c) =>
+    set((s) => ({
+      credentials: [
+        ...s.credentials.filter((x) => x.serverId !== c.serverId),
+        c,
+      ],
+    })),
+
+  credentialFor: (serverId) =>
+    get().credentials.find((c) => c.serverId === serverId),
+
+  consumeCredential: (serverId) => {
+    const cred = get().credentials.find((c) => c.serverId === serverId);
+    if (!cred) return undefined;
+    set((s) => ({
+      credentials: s.credentials.filter((c) => c.serverId !== serverId),
+    }));
+    return cred;
+  },
+
+  flagPretext: (serverId, pretext, untilTick) =>
+    set((s) => ({
+      pretextFlags: [
+        ...s.pretextFlags.filter(
+          (f) => !(f.serverId === serverId && f.pretext === pretext),
+        ),
+        { serverId, pretext, untilTick },
+      ].slice(-50),
+    })),
+
+  isPretextFlagged: (serverId, pretext, currentTick) =>
+    get().pretextFlags.some(
+      (f) =>
+        f.serverId === serverId &&
+        f.pretext === pretext &&
+        f.untilTick > currentTick,
+    ),
+
   burnBestSoftware: () => {
     const sw = get().software;
     // Keep at least one tool per starter category so the player is crippled,
@@ -365,5 +494,8 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
       totalTraceEscapes: 0,
       mastery: { ...DEFAULT_MASTERY },
       heat: 0,
+      credentials: [],
+      giftedSoftwareIds: [],
+      pretextFlags: [],
     }),
 }));

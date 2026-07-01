@@ -271,7 +271,11 @@ body,
 .ticker-track {
   display: inline-flex;
   white-space: nowrap;
-  animation: scroll-left 60s linear infinite;
+  animation: scroll-left 180s linear infinite;
+  /* animation-duration is overridden inline in NewsTicker.tsx, scaled by item count. */
+}
+.ticker-track:hover {
+  animation-play-state: paused;
 }
 
 /* Soft fade-in for overlays */

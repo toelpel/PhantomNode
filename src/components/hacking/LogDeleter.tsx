@@ -15,15 +15,9 @@ export function LogDeleter() {
   const session = useNetworkStore((s) => s.session);
   const cleanLog = useNetworkStore((s) => s.cleanLog);
   const disconnect = useNetworkStore((s) => s.disconnect);
-  const logSoftware = usePlayerStore((s) =>
-    [...s.software]
-      .filter((x) => x.category === 'log_deleter')
-      .sort((a, b) => b.version - a.version)[0],
-  );
-  const aiDisrupter = usePlayerStore((s) =>
-    [...s.software]
-      .filter((x) => x.category === 'ai_disrupter')
-      .sort((a, b) => b.version - a.version)[0],
+  const logSoftware = usePlayerStore((s) => s.usableSoftware('log_deleter')[0]);
+  const aiDisrupter = usePlayerStore(
+    (s) => s.usableSoftware('ai_disrupter')[0],
   );
 
   // Lock the bounce route at session start so we have a stable array reference

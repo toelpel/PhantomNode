@@ -25,6 +25,7 @@ import { Vault } from '../apps/Vault';
 import { LogViewer } from '../apps/LogViewer';
 import { IRC } from '../apps/IRC';
 import { HackSession } from '../hacking/HackSession';
+import { Phishing } from '../hacking/Phishing';
 import type { AppType } from '../../types/game';
 
 const APP_REGISTRY: Record<AppType, () => ReactElement> = {
@@ -48,6 +49,7 @@ export function Desktop() {
   const traceActive = useNetworkStore((s) => s.trace.active);
   const traceProgress = useNetworkStore((s) => s.trace.progress);
   const crtEnabled = useUIStore((s) => s.crtEnabled);
+  const phishingTargetId = useUIStore((s) => s.phishingTargetId);
   const setAppScreen = useGameStore((s) => s.setAppScreen);
   const hackActive =
     !!sessionPhase &&
@@ -82,6 +84,8 @@ export function Desktop() {
       // Don't hijack Esc during a live hack minigame — those overlays own the
       // keyboard while a session is in flight.
       if (hackActive) return;
+      // The phishing overlay owns Esc while open (it closes itself).
+      if (useUIStore.getState().phishingTargetId) return;
       e.preventDefault();
       if (pauseMenuOpen) closePauseMenu();
       else openPauseMenu();
@@ -142,6 +146,8 @@ export function Desktop() {
       <Taskbar />
 
       {hackActive && <HackSession />}
+      {/* Keyed by target so each open starts with a fresh lure. */}
+      <Phishing key={phishingTargetId ?? 'closed'} />
       {traceActive && <TraceEscalationOverlay />}
       <HotkeysOverlay />
       <WindowSwitcher />

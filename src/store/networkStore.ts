@@ -12,6 +12,7 @@ import { WORLD_SERVERS, getServerById } from '../data/servers';
 import { NPC_COLORS, NPC_HANDLES } from '../data/npc';
 import { TraceEngine } from '../engine/TraceEngine';
 import { LogEngine } from '../engine/LogEngine';
+import { BackdoorEngine } from '../engine/BackdoorEngine';
 import { SoundEngine } from '../engine/SoundEngine';
 import {
   useNemesisStore,
@@ -123,6 +124,10 @@ interface NetworkState {
   /** Wipe the player's footprints from a host (LogViewer reconnect). Cancels
    *  any pending notice and clears its trace preload. */
   scrubServerLogs: (serverId: string) => void;
+
+  /** Burn every live foothold at once — GHOST_7 rips your implants on a
+   *  counter-hack. Returns how many were live so the caller can flavour it. */
+  closeAllBackdoors: () => number;
 
   consumeCompletion: () => {
     targetServerId: string;
@@ -404,6 +409,11 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
     // saves and clears the moment you scrub via the LogViewer.
     const preload = LogEngine.preloadFor(target.logs);
 
+    // You were already inside: a live foothold from a prior breach lets you
+    // skip the front-door bypass (proxies + password) and drop straight to
+    // access. Skipping the hot mid-breach phases is its own trace discount.
+    const skipBypass = BackdoorEngine.isLive(target.backdoor, currentTick);
+
     const session: HackSession = {
       id: `sess-${Date.now()}`,
       missionId,
@@ -418,6 +428,7 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
       logsCleaned: [],
       accessGranted: false,
       phaseProgress: 0,
+      skipBypass,
     };
     set({
       session,
@@ -426,6 +437,15 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
       warnedAt70: false,
     });
     SoundEngine.startAmbient();
+    if (skipBypass) {
+      const left = BackdoorEngine.remainingTicks(target.backdoor, currentTick);
+      useUIStore.getState().pushToast({
+        kind: 'info',
+        title: 'FOOTHOLD ACTIVE',
+        body: `You're still inside ${target.name} — front-door bypass skipped. Door stays warm ~${left}t (scrub your logs to keep it).`,
+        ttl: 5000,
+      });
+    }
     if (preload > 0) {
       useUIStore.getState().pushToast({
         kind: 'warning',
@@ -446,18 +466,31 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
   },
 
   setPhase: (phase) =>
-    set((s) =>
-      s.session
-        ? {
-            session: {
-              ...s.session,
-              phase,
-              phaseProgress: 0,
-              accessGranted: phase === 'access' || s.session.accessGranted,
-            },
-          }
-        : s,
-    ),
+    set((s) => {
+      if (!s.session) return s;
+      // The moment you're granted access you drop an implant — it's a hacker's
+      // first move, so a foothold is planted here regardless of whether the job
+      // is ever finished. Only on the FRESH transition into access (guarded by
+      // the prior accessGranted) so re-entering the phase doesn't keep bumping
+      // the expiry. Detection (logs noticed) or GHOST_7 still close it.
+      const freshAccess = phase === 'access' && !s.session.accessGranted;
+      const servers = freshAccess
+        ? s.servers.map((srv) =>
+            srv.id === s.session!.targetServerId
+              ? { ...srv, backdoor: BackdoorEngine.plant(s.currentTick) }
+              : srv,
+          )
+        : s.servers;
+      return {
+        servers,
+        session: {
+          ...s.session,
+          phase,
+          phaseProgress: 0,
+          accessGranted: phase === 'access' || s.session.accessGranted,
+        },
+      };
+    }),
 
   setPhaseProgress: (p) =>
     set((s) =>
@@ -736,9 +769,15 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
         return l;
       });
       if (hostNoticed) noticedHosts.push(s.name);
-      // A host that catches you hardens itself — the world reacts.
+      // A host that catches you hardens itself AND pulls any foothold you left —
+      // detecting the intrusion is exactly how they find and close the back door.
       return hostNoticed
-        ? { ...s, logs, securityLevel: bumpSecurity(s.securityLevel) }
+        ? {
+            ...s,
+            logs,
+            securityLevel: bumpSecurity(s.securityLevel),
+            backdoor: undefined,
+          }
         : { ...s, logs };
     });
 
@@ -768,6 +807,18 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
           : srv,
       ),
     })),
+
+  closeAllBackdoors: () => {
+    const live = get().servers.filter((srv) => srv.backdoor).length;
+    if (live > 0) {
+      set((s) => ({
+        servers: s.servers.map((srv) =>
+          srv.backdoor ? { ...srv, backdoor: undefined } : srv,
+        ),
+      }));
+    }
+    return live;
+  },
 
   consumeCompletion: () => {
     const c = get().lastCompletion;

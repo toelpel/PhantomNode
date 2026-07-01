@@ -11,6 +11,12 @@ export interface PlayerHardware {
    * The previous gateway owner left a basic L1 scanner installed.
    */
   scanner: number;
+  /**
+   * Discrete GPU tier, 0..GPU_MAX. 0 = no discrete GPU (starter gateway).
+   * Only a handful of high-end tools (GPU-accelerated crackers, adaptive
+   * AI-Disrupters) demand it — see `Software.gpuCost` and RequirementsEngine.
+   */
+  gpu: number;
 }
 
 export type SoftwareCategory =
@@ -28,7 +34,17 @@ export interface Software {
   name: string;
   version: number;
   category: SoftwareCategory;
+  /**
+   * Hardware demands. The gateway must SUPPLY at least this much on each axis
+   * or the tool is installed-but-unrunnable (a hack silently skips it). Only
+   * `cpuCost` is mandatory; the rest are omitted (treated as 0) for light
+   * tools. Capacities: cpu = cpuSlots×cpuLevel, ram = ramGb, bandwidth =
+   * modemSpeed, gpu = gpu. See RequirementsEngine.
+   */
   cpuCost: number;
+  ramCost?: number;
+  bwCost?: number;
+  gpuCost?: number;
   price: number;
   description: string;
 }
@@ -53,7 +69,8 @@ export type MasteryCategory =
   | 'password_cracker'
   | 'log_deleter'
   | 'access_terminal'
-  | 'bank_wash';
+  | 'bank_wash'
+  | 'social_engineering';
 
 export interface MasteryState {
   proxy_bypass: number;
@@ -61,4 +78,5 @@ export interface MasteryState {
   log_deleter: number;
   access_terminal: number;
   bank_wash: number;
+  social_engineering: number;
 }
