@@ -59,6 +59,11 @@ export function Connecting() {
           </>
         ) : null
       }
+      footer={
+        <div className="mt-2 text-[10px] tracking-widest text-muted">
+          no logs touched yet · disconnecting now is clean
+        </div>
+      }
     >
       <div className="border border-border bg-background p-3 min-h-[140px] text-[11px] font-mono">
         {LINES.slice(0, n).map((l, i) => (

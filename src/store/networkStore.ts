@@ -99,6 +99,16 @@ interface NetworkState {
   setPhaseProgress: (p: number) => void;
   cleanLog: (serverId: string) => void;
   disconnect: (clean: boolean) => void;
+  /**
+   * Player-initiated bail-out, valid in ANY phase and never fatal. You can
+   * always cut the line to try something else. Pre-breach (still handshaking)
+   * it's a clean exit; once you're in, it leaves an unscrubbed access log on
+   * the target that an admin may notice later — but there's no instant
+   * escalation, heat, or gateway seizure. The reckoning is deferred to the
+   * logs system, not the disconnect itself. (Getting *caught* — active trace
+   * hitting 100% while connected — still routes through disconnect(false).)
+   */
+  abandonHack: () => void;
   resetSession: () => void;
 
   setCurrentTick: (tick: number) => void;
@@ -498,6 +508,55 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
         },
       });
     }
+  },
+
+  abandonHack: () => {
+    const { session } = get();
+    if (!session) return;
+    SoundEngine.stopAmbient();
+
+    // Pre-breach: nothing was touched — clean bail straight back to desktop.
+    if (session.phase === 'connecting') {
+      set({
+        session: null,
+        trace: { ...INITIAL_TRACE },
+        warnedAt40: false,
+        warnedAt70: false,
+      });
+      return;
+    }
+
+    // Breached, then bailed. Stamp an access log on the target unless it was
+    // already scrubbed this session. The source the admin sees is the last
+    // bounce hop before the target. No escalation here — the log is the
+    // consequence, and it only bites once it's noticed (deferred).
+    const { servers, currentTick } = get();
+    const alreadyScrubbed = session.logsCleaned.includes(session.targetServerId);
+    if (!alreadyScrubbed) {
+      const hopBeforeTarget =
+        session.bounceRoute[session.bounceRoute.length - 2];
+      const sourceIp =
+        servers.find((s) => s.id === hopBeforeTarget)?.ip ?? 'unknown';
+      const entry: LogEntry = {
+        id: `log-${session.id}`,
+        timestamp: currentTick,
+        sourceIp,
+        action: session.accessGranted
+          ? 'root shell — session abandoned, logs left'
+          : 'unauthorised connection — dropped',
+        deleted: false,
+      };
+      set({
+        servers: appendServerLog(servers, session.targetServerId, entry),
+      });
+    }
+
+    set({
+      session: { ...session, connected: false, phase: 'complete' },
+      trace: { ...INITIAL_TRACE },
+      warnedAt40: false,
+      warnedAt70: false,
+    });
   },
 
   resetSession: () =>

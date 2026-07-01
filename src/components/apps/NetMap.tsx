@@ -179,19 +179,36 @@ export function NetMap() {
     if (!svgRef.current) return;
     e.preventDefault();
     const rect = svgRef.current.getBoundingClientRect();
-    const cx = e.clientX - rect.left;
-    const cy = e.clientY - rect.top;
-    const factor = e.deltaY < 0 ? 1 / 1.18 : 1.18;
-    setCam((prev) => {
-      const newW = Math.max(MIN_W, Math.min(MAX_W, prev.w * factor));
-      const newH = newW * (prev.h / prev.w);
-      // Anchor zoom under the cursor so the point under the mouse stays put.
-      const mouseSvgX = prev.x + (cx / rect.width) * prev.w;
-      const mouseSvgY = prev.y + (cy / rect.height) * prev.h;
-      const newX = mouseSvgX - (cx / rect.width) * newW;
-      const newY = mouseSvgY - (cy / rect.height) * newH;
-      return { x: newX, y: newY, w: newW, h: newH };
-    });
+
+    // Pinch-to-zoom on a trackpad, and Ctrl/Cmd + wheel on a mouse, arrive as
+    // a wheel event with ctrlKey set. Everything else (plain wheel, two-finger
+    // scroll) pans — the map convention touchpad users expect (Figma/Maps).
+    if (e.ctrlKey || e.metaKey) {
+      const cx = e.clientX - rect.left;
+      const cy = e.clientY - rect.top;
+      // Gentle, magnitude-aware zoom. A light pinch nudges; the clamp keeps a
+      // single mouse notch (deltaY≈100) from jumping more than ~1.3×.
+      const d = Math.max(-40, Math.min(40, e.deltaY));
+      const factor = Math.exp(d * 0.006);
+      setCam((prev) => {
+        const newW = Math.max(MIN_W, Math.min(MAX_W, prev.w * factor));
+        const newH = newW * (prev.h / prev.w);
+        // Anchor zoom under the cursor so the point under it stays put.
+        const mouseSvgX = prev.x + (cx / rect.width) * prev.w;
+        const mouseSvgY = prev.y + (cy / rect.height) * prev.h;
+        const newX = mouseSvgX - (cx / rect.width) * newW;
+        const newY = mouseSvgY - (cy / rect.height) * newH;
+        return { x: newX, y: newY, w: newW, h: newH };
+      });
+      return;
+    }
+
+    // Two-finger scroll → pan in both axes. Map delta pixels to world units.
+    setCam((prev) => ({
+      ...prev,
+      x: prev.x + (e.deltaX / rect.width) * prev.w,
+      y: prev.y + (e.deltaY / rect.height) * prev.h,
+    }));
   };
 
   // Native wheel listener (passive: false so we can preventDefault) — React's
@@ -204,9 +221,21 @@ export function NetMap() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // A node is a clickable <g> with its own onClick; the empty canvas is the
+  // grid rect (tagged) or the bare <svg>. Left-drag pans only over the canvas
+  // so it never fights node selection.
+  const isCanvasTarget = (t: EventTarget | null) =>
+    t === svgRef.current ||
+    (t instanceof Element && t.classList.contains('netmap-bg'));
+
   const handleMouseDown = (e: React.MouseEvent<SVGSVGElement>) => {
-    // Middle button or shift+left starts a pan.
-    if (e.button !== 1 && !(e.button === 0 && e.shiftKey)) return;
+    // Pan on: middle button, shift+left (anywhere), or plain left on empty
+    // canvas — the last one is the touchpad-friendly path (no middle button).
+    const wantsPan =
+      e.button === 1 ||
+      (e.button === 0 && e.shiftKey) ||
+      (e.button === 0 && isCanvasTarget(e.target));
+    if (!wantsPan) return;
     e.preventDefault();
     dragRef.current = {
       startX: e.clientX,
@@ -307,7 +336,7 @@ export function NetMap() {
           preserveAspectRatio="xMidYMid meet"
           className="absolute inset-0 w-full h-full"
           style={{
-            cursor: dragRef.current ? 'grabbing' : 'default',
+            cursor: dragRef.current ? 'grabbing' : 'grab',
             touchAction: 'none',
           }}
           onMouseDown={handleMouseDown}
@@ -345,6 +374,7 @@ export function NetMap() {
             </filter>
           </defs>
           <rect
+            className="netmap-bg"
             x={WORLD.x}
             y={WORLD.y}
             width={WORLD.w}
@@ -862,7 +892,8 @@ export function NetMap() {
         ) : (
           <div className="text-muted text-[11px] tracking-widest">
             click a known node to start a bounce route · click a [?] ghost to
-            probe it with the scanner · hover to inspect
+            probe it · drag empty space or two-finger scroll to pan · pinch or
+            ctrl+scroll to zoom
           </div>
         )}
       </div>

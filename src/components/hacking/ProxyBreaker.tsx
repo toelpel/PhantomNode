@@ -11,10 +11,15 @@ import { AutopilotButton } from './AutopilotButton';
 
 const FULL_POOL = ['▲', '◇', '■', '●', '◐', '✦', '◆', '⬢', '◉', '⬡'];
 const SEQUENCE_LENGTH = 4;
-const MIN_POOL = SEQUENCE_LENGTH + 2; // at least 2 decoys at v5
-const LAYER_TIME_MS = 13000;
+// Floor keeps one decoy so even the softest target stays a decode, not a
+// give-away. Cap is the full glyph set for mil-grade proxies.
+const MIN_POOL = SEQUENCE_LENGTH + 1;
+const MAX_POOL = FULL_POOL.length;
 const WRONG_TRACE_BUMP = 3;
 const TIMEOUT_TRACE_BUMP = 5;
+
+const clamp = (v: number, lo: number, hi: number) =>
+  Math.max(lo, Math.min(hi, v));
 
 function pickN<T>(arr: T[], n: number): T[] {
   const out: T[] = [];
@@ -53,16 +58,21 @@ export function ProxyBreaker() {
   const target = session ? getServerById(session.targetServerId) : null;
   const layerCount = target?.proxies ?? 0;
   const version = proxySoftware?.version ?? 1;
+  const securityLevel = target?.securityLevel ?? 1;
 
-  // Floor: keep at least 2 decoys at max version so the game stays a game.
+  // Difficulty tracks the TARGET, not just the tool. A sec-1 early job is a
+  // small, readable pool; a mil-grade sec-5 proxy fills the glyph set. A better
+  // tool eases the pool a notch. This is what fixes "too hard at the start" —
+  // rookies hit weak targets and get a 5-glyph pool, not the full 10.
   const poolSize = useMemo(
-    () => Math.max(MIN_POOL, 10 - version),
-    [version],
+    () => clamp(4 + securityLevel - Math.max(0, version - 2), MIN_POOL, MAX_POOL),
+    [securityLevel, version],
   );
-  // Better tool = *less* time, not more — better stays tense, not lazy.
+  // More wall-clock on smaller/softer pools; a better tool trims it so power
+  // play stays tense. Time scales with the visual load rather than a flat cap.
   const layerTimeMs = useMemo(
-    () => Math.max(5500, LAYER_TIME_MS - version * 900),
-    [version],
+    () => clamp(9000 + poolSize * 800 - version * 500, 8000, 18000),
+    [poolSize, version],
   );
 
   const [currentLayer, setCurrentLayer] = useState(0);

@@ -1,5 +1,7 @@
 import type { ReactNode } from 'react';
+import { useCallback, useEffect } from 'react';
 import { useNetworkStore } from '../../store/networkStore';
+import { SoundEngine } from '../../engine/SoundEngine';
 import { TraceEngine } from '../../engine/TraceEngine';
 import { TraceFrame, traceColor } from '../os/TraceFrame';
 
@@ -26,6 +28,24 @@ export function HackOverlay({
 }: HackOverlayProps) {
   const session = useNetworkStore((s) => s.session);
   const currentTick = useNetworkStore((s) => s.currentTick);
+  const abandonHack = useNetworkStore((s) => s.abandonHack);
+
+  // Bail is available in every phase and never fatal — Esc or the button below.
+  const bail = useCallback(() => {
+    SoundEngine.uiClick();
+    abandonHack();
+  }, [abandonHack]);
+
+  useEffect(() => {
+    const handler = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      bail();
+    };
+    window.addEventListener('keydown', handler);
+    return () => window.removeEventListener('keydown', handler);
+  }, [bail]);
+
   const trace = session?.traceProgress ?? 0;
   const fraction = trace / 100;
   const danger = trace >= 75;
@@ -98,7 +118,18 @@ export function HackOverlay({
               </div>
             )}
           </div>
-          {autopilot && <div className="shrink-0">{autopilot}</div>}
+          <div className="shrink-0 flex items-center gap-2">
+            {autopilot}
+            <button
+              type="button"
+              onClick={bail}
+              title="Cut the connection and return to the desktop. Never a game-over."
+              className="px-2 py-1 border border-danger/70 text-danger hover:bg-danger hover:text-background text-[10px] tracking-widest"
+            >
+              ⏻ DISCONNECT
+              <span className="hidden sm:inline"> [ESC]</span>
+            </button>
+          </div>
         </div>
 
         <div className="my-3">{children}</div>

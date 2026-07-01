@@ -180,17 +180,8 @@ export function LogDeleter() {
         ) : null
       }
       footer={
-        <div className="flex items-center justify-between mt-2 text-[10px] tracking-widest">
-          <div className="text-muted">
-            [D] mark current hop as priority · {dirtyCount} hops remaining
-          </div>
-          <button
-            type="button"
-            onClick={() => disconnect(false)}
-            className="px-2 py-0.5 border border-danger text-danger hover:bg-danger hover:text-background text-[10px] tracking-widest"
-          >
-            FORCE DISCONNECT ⚠
-          </button>
+        <div className="mt-2 text-[10px] tracking-widest text-muted">
+          [D] mark current hop as priority · {dirtyCount} hops remaining
         </div>
       }
     >
@@ -285,7 +276,8 @@ export function LogDeleter() {
       </div>
 
       <div className="text-[10px] text-danger mt-3 tracking-widest">
-        ⚠ disconnecting with uncleaned logs triggers passive trace escalation.
+        ⚠ disconnecting now leaves uncleaned logs on the target — reconnect to
+        scrub them before an admin notices.
       </div>
     </HackOverlay>
   );
