@@ -27,7 +27,8 @@ export type SoftwareCategory =
   | 'trace_tracker'
   | 'ip_spoofer'
   | 'file_copier'
-  | 'bank_tool';
+  | 'bank_tool'
+  | 'lan';
 
 export interface Software {
   id: string;
@@ -70,7 +71,8 @@ export type MasteryCategory =
   | 'log_deleter'
   | 'access_terminal'
   | 'bank_wash'
-  | 'social_engineering';
+  | 'social_engineering'
+  | 'lan_infil';
 
 export interface MasteryState {
   proxy_bypass: number;
@@ -79,4 +81,5 @@ export interface MasteryState {
   access_terminal: number;
   bank_wash: number;
   social_engineering: number;
+  lan_infil: number;
 }

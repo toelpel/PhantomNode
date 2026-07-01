@@ -18,6 +18,7 @@ const CATEGORY_LABEL: Record<SoftwareCategory, string> = {
   ip_spoofer: 'SPOOF',
   file_copier: 'FILE',
   bank_tool: 'BANK',
+  lan: 'LAN',
 };
 
 /** Per-axis requirement chips: muted when the gateway meets it, red (need/have) when short. */

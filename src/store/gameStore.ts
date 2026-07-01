@@ -111,6 +111,13 @@ interface GameState {
   stopGameClock: () => void;
   hardReset: () => void;
 
+  /**
+   * Register a deliverable contract's payload request the moment the deed is
+   * done (asset acquired), so the [AWAITING PAYLOAD] reply mail exists no matter
+   * how the session ends (clean disconnect, bail, or force). Idempotent.
+   */
+  requestDelivery: (missionId: string) => void;
+
   /** internal — bridges networkStore completion into mission system */
   completeMissionFromHack: (c: {
     targetServerId: string;
@@ -859,6 +866,50 @@ export const useGameStore = create<GameState>((set, get) => ({
     return { ok: true };
   },
 
+  requestDelivery: (missionId) => {
+    const mission = get().missions.find((m) => m.id === missionId);
+    if (!mission || !DELIVERABLE_TYPES.has(mission.type)) return;
+    if (mission.completed) return;
+    // Idempotent: never post a second request for the same open contract.
+    const alreadyRequested = get().mail.some(
+      (m) => m.missionId === missionId && m.expectsDelivery && !m.delivered,
+    );
+    if (alreadyRequested) return;
+
+    const target = getServerById(mission.targetServerId);
+    const targetLine = target
+      ? `${target.name} (${target.ip})`
+      : mission.targetServerId;
+    const requestBody =
+      mission.type === 'steal_file'
+        ? `Confirmed breach on ${targetLine}. Now send us the file.\n\nReply to this mail with the payload attached from your vault. We do not pay until the file is in our hands.\n\nDo not improvise — the wrong file on the wire is worse than no file.`
+        : mission.type === 'trace_hacker'
+          ? `Confirmed access on ${targetLine}. Reply with the trace dossier attached.\n\nIf you sell it to the broker first we are done. We do not pay until we hold the dossier.`
+          : `Plant confirmed on ${targetLine}. Reply with the proof-of-plant payload attached from your vault.\n\nNo payload, no payment.`;
+    set((s) => ({
+      missions: s.missions.map((m) =>
+        m.id === mission.id ? { ...m, awaitingDelivery: true } : m,
+      ),
+      activeMission: s.activeMission?.id === mission.id ? null : s.activeMission,
+    }));
+    get().addMail({
+      from: mission.employer,
+      subject: `[AWAITING PAYLOAD] ${mission.title}`,
+      body: requestBody,
+      read: false,
+      faction: mission.faction,
+      expectsDelivery: true,
+      missionId: mission.id,
+    });
+    useUIStore.getState().pushToast({
+      kind: 'info',
+      title: 'AWAITING DELIVERY',
+      body: `${mission.employer} wants the payload — reply to their mail with it attached.`,
+      ttl: 5000,
+    });
+    useNetworkStore.getState().setActiveMissionTarget(null);
+  },
+
   completeMissionFromHack: (c) => {
     const mission = c.missionId
       ? get().missions.find((m) => m.id === c.missionId)
@@ -871,41 +922,12 @@ export const useGameStore = create<GameState>((set, get) => ({
     }
     if (mission && mission.targetServerId === c.targetServerId) {
       // Deliverable missions don't auto-pay — the employer wants the file
-      // attached to a reply mail before they wire credits.
+      // attached to a reply mail before they wire credits. The payload request
+      // is normally posted the moment the deed is done (see AccessTerminal), so
+      // this is an idempotent safety net for the clean-disconnect path.
       if (DELIVERABLE_TYPES.has(mission.type)) {
-        const target = getServerById(mission.targetServerId);
-        const targetLine = target
-          ? `${target.name} (${target.ip})`
-          : mission.targetServerId;
-        set((s) => ({
-          missions: s.missions.map((m) =>
-            m.id === mission.id ? { ...m, awaitingDelivery: true } : m,
-          ),
-          activeMission: null,
-        }));
-        const requestBody =
-          mission.type === 'steal_file'
-            ? `Confirmed breach on ${targetLine}. Now send us the file.\n\nReply to this mail with the payload attached from your vault. We do not pay until the file is in our hands.\n\nDo not improvise — the wrong file on the wire is worse than no file.`
-            : mission.type === 'trace_hacker'
-              ? `Confirmed access on ${targetLine}. Reply with the trace dossier attached.\n\nIf you sell it to the broker first we are done. We do not pay until we hold the dossier.`
-              : `Plant confirmed on ${targetLine}. Reply with the proof-of-plant payload attached from your vault.\n\nNo payload, no payment.`;
-        get().addMail({
-          from: mission.employer,
-          subject: `[AWAITING PAYLOAD] ${mission.title}`,
-          body: requestBody,
-          read: false,
-          faction: mission.faction,
-          expectsDelivery: true,
-          missionId: mission.id,
-        });
-        useUIStore.getState().pushToast({
-          kind: 'info',
-          title: 'AWAITING DELIVERY',
-          body: `${mission.employer} wants the payload via mail reply.`,
-          ttl: 5000,
-        });
+        get().requestDelivery(mission.id);
         usePlayerStore.getState().recordHack();
-        useNetworkStore.getState().setActiveMissionTarget(null);
         return;
       }
       get().completeMission(mission.id, c.elapsedTicks);

@@ -1,0 +1,255 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useNetworkStore } from '../../store/networkStore';
+import { useUIStore } from '../../store/uiStore';
+import { usePlayerStore } from '../../store/playerStore';
+import { getServerById } from '../../data/servers';
+import { SoundEngine } from '../../engine/SoundEngine';
+import { LanEngine } from '../../engine/LanEngine';
+import type { LanNode, LanState, LanVerb } from '../../types/lan';
+import { HackOverlay } from './HackOverlay';
+
+/** Stable seed so a target's internal LAN is consistent across attempts. */
+const LAN_SEED = 'lan-v1';
+
+const KIND_LABEL: Record<LanNode['kind'], string> = {
+  entry: 'UPLINK',
+  gate: 'GATE',
+  objective: 'MAINFRAME',
+  relay: 'RELAY',
+  decoy: 'NODE',
+};
+
+/**
+ * Internal-LAN infiltration view (S1). Renders as the access-phase variant for
+ * LAN-flagged targets (like BankWash for bank_transfer). Traverse the fog-of-war
+ * graph with Scan (reveal neighbours) and Force (break a gate) under the same
+ * live trace. Reaching the objective advances to log-scrub → completion; bailing
+ * drops the breached session (escalation, no completion).
+ */
+export function LanView() {
+  const session = useNetworkStore((s) => s.session);
+  const setPhase = useNetworkStore((s) => s.setPhase);
+  const disconnect = useNetworkStore((s) => s.disconnect);
+  const bumpTrace = useNetworkStore((s) => s.bumpTrace);
+  const lanTool = usePlayerStore((s) => s.hasSoftware('lan'));
+  const toolVersion = lanTool?.version;
+  const lanMastery = usePlayerStore((s) => s.mastery.lan_infil);
+  // A clean run (no spikes) counts as a "perfect" completion for mastery.
+  const cleanRef = useRef(true);
+
+  const target = session ? getServerById(session.targetServerId) : null;
+  const graph = useMemo(
+    () => (target ? LanEngine.graphFor(target, LAN_SEED) : null),
+    [target],
+  );
+  const [lan, setLan] = useState<LanState | null>(
+    graph ? LanEngine.initialState(graph) : null,
+  );
+
+  // Objective reached → drop an implant beat, then hand off to log-scrub, which
+  // flows into the normal completion path on a clean disconnect.
+  useEffect(() => {
+    if (lan?.objectiveReached && target) {
+      SoundEngine.missionComplete();
+      // Hand-flown infiltration builds LAN mastery (perfect = a clean run).
+      usePlayerStore
+        .getState()
+        .gainMastery('lan_infil', target.securityLevel, cleanRef.current);
+      const t = setTimeout(() => setPhase('cleaning'), 800);
+      return () => clearTimeout(t);
+    }
+  }, [lan?.objectiveReached, setPhase, target]);
+
+  // BFS order from entry so the map reads left→right along the path.
+  const ordered = useMemo(() => {
+    if (!graph) return [];
+    const seen = new Set([graph.entryId]);
+    const out = [graph.entryId];
+    const q = [graph.entryId];
+    while (q.length) {
+      const cur = q.shift()!;
+      for (const nb of LanEngine.neighbours(graph, cur)) {
+        if (!seen.has(nb)) {
+          seen.add(nb);
+          out.push(nb);
+          q.push(nb);
+        }
+      }
+    }
+    return out;
+  }, [graph]);
+
+  if (!target || !graph || !lan) return null;
+
+  const act = (verb: LanVerb, nodeId: string) => {
+    const r = LanEngine.applyAction(
+      lan,
+      { verb, nodeId },
+      { toolVersion, mastery: lanMastery },
+    );
+    if (!r.ok) return;
+    if (r.spiked) {
+      cleanRef.current = false;
+      SoundEngine.traceWarning();
+      useUIStore.getState().pushToast({
+        kind: 'warning',
+        title: 'WRONG APPROACH',
+        body: 'That gate rejected it (wrong verb or a honeypot) — trace spiked.',
+        ttl: 3500,
+      });
+    } else if (verb === 'scan') SoundEngine.scannerComplete();
+    else if (verb === 'probe') SoundEngine.keyThock();
+    else if (verb === 'spoof') SoundEngine.passwordChar();
+    else SoundEngine.proxyCrunch();
+    bumpTrace(r.traceCost);
+    setLan(r.state);
+  };
+
+  const nodeById = (id: string) => graph.nodes.find((n) => n.id === id)!;
+  const discoveredNodes = ordered.filter((id) => lan.discovered.includes(id));
+  const hiddenCount = graph.nodes.length - discoveredNodes.length;
+
+  return (
+    <HackOverlay
+      title="INTERNAL LAN — INFILTRATION"
+      subtitle={
+        <>
+          inside <span className="text-primary">{target.name}</span> · suite:{' '}
+          <span className={lanTool ? 'text-accent' : 'text-danger'}>
+            {lanTool ? lanTool.name : 'NONE — verbs cost more'}
+          </span>{' '}
+          · objective:{' '}
+          <span className="text-accent">
+            {lan.breached.includes(graph.objectiveId)
+              ? 'REACHED'
+              : 'find the mainframe'}
+          </span>
+          {lanMastery > 0 && (
+            <span className="text-primary">
+              {' '}
+              · infiltration instinct {Math.round(lanMastery)}/100 (quieter verbs)
+            </span>
+          )}
+        </>
+      }
+      footer={
+        <div className="flex items-center justify-between text-[10px] mt-2 tracking-widest">
+          <span className="text-muted">
+            SCAN reveal · PROBE identify the lock · SPOOF (quiet) or FORCE (loud)
+            — wrong verb / honeypot spikes the trace
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              SoundEngine.uiClick();
+              disconnect(false);
+            }}
+            className="px-2 py-0.5 border border-danger text-danger hover:bg-danger hover:text-background text-[10px] tracking-widest"
+          >
+            ABORT (no payout)
+          </button>
+        </div>
+      }
+    >
+      <div className="flex items-center justify-center gap-2 my-6 flex-wrap">
+        {discoveredNodes.map((id) => {
+          const node = nodeById(id);
+          const breached = lan.breached.includes(id);
+          const probed = lan.probed.includes(id);
+          const scannable = LanEngine.canScan(lan, id);
+          const probeable = LanEngine.canProbe(lan, id);
+          const attemptable = LanEngine.canAttempt(lan, id);
+          const isObjective = id === graph.objectiveId;
+          const lockLine = !probed
+            ? '??? probe to identify'
+            : node.honeypot
+              ? '⚠ HONEYPOT'
+              : node.lock === 'none'
+                ? 'open'
+                : node.lock === 'force'
+                  ? '🔒 force-lock'
+                  : '🔑 spoof-lock';
+          return (
+            <div
+              key={id}
+              className={[
+                'w-32 border p-2 text-center',
+                breached
+                  ? 'border-primary bg-[#0a1a0f]'
+                  : probed && node.honeypot
+                    ? 'border-danger'
+                    : isObjective && probed
+                      ? 'border-danger'
+                      : 'border-border',
+              ].join(' ')}
+            >
+              <div
+                className={[
+                  'text-[10px] tracking-[0.3em]',
+                  probed && node.honeypot
+                    ? 'text-danger'
+                    : isObjective && probed
+                      ? 'text-danger'
+                      : 'text-accent',
+                ].join(' ')}
+              >
+                {probed ? KIND_LABEL[node.kind] : 'UNIDENTIFIED'}
+              </div>
+              <div className="text-[9px] text-muted mt-0.5">
+                {breached ? '✓ owned' : lockLine}
+              </div>
+              <div className="flex items-center justify-center gap-1 mt-2 flex-wrap">
+                {scannable && (
+                  <Btn label="SCAN" onClick={() => act('scan', id)} />
+                )}
+                {probeable && (
+                  <Btn label="PROBE" onClick={() => act('probe', id)} />
+                )}
+                {attemptable && (
+                  <>
+                    <Btn label="FORCE" danger onClick={() => act('force', id)} />
+                    <Btn label="SPOOF" onClick={() => act('spoof', id)} />
+                  </>
+                )}
+              </div>
+            </div>
+          );
+        })}
+        {hiddenCount > 0 && (
+          <div className="w-32 border border-dashed border-border p-2 text-center opacity-60">
+            <div className="text-[10px] tracking-[0.3em] text-muted">???</div>
+            <div className="text-[9px] text-muted mt-0.5">
+              {hiddenCount} unmapped
+            </div>
+            <div className="text-[9px] text-muted mt-2 italic">scan to reveal</div>
+          </div>
+        )}
+      </div>
+    </HackOverlay>
+  );
+}
+
+function Btn({
+  label,
+  onClick,
+  danger,
+}: {
+  label: string;
+  onClick: () => void;
+  danger?: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={[
+        'px-2 py-0.5 border text-[9px] tracking-widest',
+        danger
+          ? 'border-border text-muted hover:border-danger hover:text-danger'
+          : 'border-border text-muted hover:border-accent hover:text-accent',
+      ].join(' ')}
+    >
+      {label}
+    </button>
+  );
+}

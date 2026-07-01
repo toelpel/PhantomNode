@@ -9,7 +9,9 @@ import { ProxyBreaker } from './ProxyBreaker';
 import { PasswordCracker } from './PasswordCracker';
 import { AccessTerminal } from './AccessTerminal';
 import { BankWash } from './BankWash';
+import { LanView } from './LanView';
 import { LogDeleter } from './LogDeleter';
+import { LanEngine } from '../../engine/LanEngine';
 
 export function HackSession() {
   const phase = useNetworkStore((s) => s.session?.phase);
@@ -50,12 +52,19 @@ export function HackSession() {
       return <ProxyBreaker />;
     case 'password':
       return <PasswordCracker />;
-    case 'access':
+    case 'access': {
+      // LAN-flagged targets open into an internal network instead of the
+      // single-target access step (same pattern as BankWash below).
+      const target = session ? getServerById(session.targetServerId) : null;
+      if (target && LanEngine.hasLan(target)) {
+        return <LanView />;
+      }
       // Bank wash replaces the AccessTerminal for bank_transfer contracts.
       if (activeMission?.type === 'bank_transfer') {
         return <BankWash onResolved={handleBankResolved} />;
       }
       return <AccessTerminal />;
+    }
     case 'cleaning':
       return <LogDeleter />;
     default:
