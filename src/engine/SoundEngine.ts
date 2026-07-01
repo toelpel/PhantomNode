@@ -1,4 +1,25 @@
 /**
+ * Timeline of the modem-dial handshake (ms), shared by the audio (SoundEngine.
+ * modemHandshake) and the visual (components/hacking/Connecting) so the two
+ * stay locked together: text lines land on the arpeggio tones and the phase
+ * advances on the carrier lock. Single source of truth — change it here only.
+ */
+export const MODEM_TIMELINE = {
+  /** Crackle burst before the handshake tones (informational). */
+  crackleMs: 280,
+  /** First arpeggio tone fires here. */
+  arpeggioStartMs: 280,
+  /** Gap between the arpeggio tones. */
+  arpeggioStepMs: 110,
+  /** Number of arpeggio tones. */
+  toneCount: 4,
+  /** Carrier-lock tone — the connection "lands" here. */
+  carrierAtMs: 900,
+  /** When the whole handshake is done (carrier fade complete). */
+  totalMs: 1500,
+} as const;
+
+/**
  * Procedural Web Audio sound engine. Zero asset files — every sound is
  * synthesised on demand. Must be init()'d after a user gesture due to
  * browser autoplay policy.
@@ -156,9 +177,13 @@ export class SoundEngine {
     src.start();
 
     // Arpeggio 220 → 440 → 660 → 880 (4 tones, square wave, telephony feel).
+    // Timings come from MODEM_TIMELINE so the Connecting text lands on each tone.
     const tones = [220, 440, 660, 880];
     tones.forEach((freq, i) => {
-      setTimeout(() => this.beep(freq, 0.12, 'square', 0.04), 280 + i * 110);
+      setTimeout(
+        () => this.beep(freq, 0.12, 'square', 0.04),
+        MODEM_TIMELINE.arpeggioStartMs + i * MODEM_TIMELINE.arpeggioStepMs,
+      );
     });
 
     // Carrier lock at end — pure tone fades in then out.
@@ -174,7 +199,7 @@ export class SoundEngine {
       gg.gain.exponentialRampToValueAtTime(0.0001, now + 0.5);
       osc.start(now);
       osc.stop(now + 0.6);
-    }, 900);
+    }, MODEM_TIMELINE.carrierAtMs);
   }
 
   static proxyCrunch() {
