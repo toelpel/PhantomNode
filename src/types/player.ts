@@ -71,7 +71,8 @@ export type MasteryCategory =
   | 'log_deleter'
   | 'access_terminal'
   | 'bank_wash'
-  | 'social_engineering';
+  | 'social_engineering'
+  | 'lan_infil';
 
 export interface MasteryState {
   proxy_bypass: number;
@@ -80,4 +81,5 @@ export interface MasteryState {
   access_terminal: number;
   bank_wash: number;
   social_engineering: number;
+  lan_infil: number;
 }

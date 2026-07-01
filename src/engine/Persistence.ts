@@ -174,6 +174,7 @@ function restore(blob: AnyBlob): void {
       access_terminal: 0,
       bank_wash: 0,
       social_engineering: 0,
+      lan_infil: 0,
       ...(blob.player.mastery ?? {}),
     },
     heat: blob.player.heat ?? 0,

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNetworkStore } from '../../store/networkStore';
 import { useUIStore } from '../../store/uiStore';
 import { usePlayerStore } from '../../store/playerStore';
@@ -33,6 +33,9 @@ export function LanView() {
   const bumpTrace = useNetworkStore((s) => s.bumpTrace);
   const lanTool = usePlayerStore((s) => s.hasSoftware('lan'));
   const toolVersion = lanTool?.version;
+  const lanMastery = usePlayerStore((s) => s.mastery.lan_infil);
+  // A clean run (no spikes) counts as a "perfect" completion for mastery.
+  const cleanRef = useRef(true);
 
   const target = session ? getServerById(session.targetServerId) : null;
   const graph = useMemo(
@@ -46,12 +49,16 @@ export function LanView() {
   // Objective reached → drop an implant beat, then hand off to log-scrub, which
   // flows into the normal completion path on a clean disconnect.
   useEffect(() => {
-    if (lan?.objectiveReached) {
+    if (lan?.objectiveReached && target) {
       SoundEngine.missionComplete();
+      // Hand-flown infiltration builds LAN mastery (perfect = a clean run).
+      usePlayerStore
+        .getState()
+        .gainMastery('lan_infil', target.securityLevel, cleanRef.current);
       const t = setTimeout(() => setPhase('cleaning'), 800);
       return () => clearTimeout(t);
     }
-  }, [lan?.objectiveReached, setPhase]);
+  }, [lan?.objectiveReached, setPhase, target]);
 
   // BFS order from entry so the map reads left→right along the path.
   const ordered = useMemo(() => {
@@ -75,9 +82,14 @@ export function LanView() {
   if (!target || !graph || !lan) return null;
 
   const act = (verb: LanVerb, nodeId: string) => {
-    const r = LanEngine.applyAction(lan, { verb, nodeId }, { toolVersion });
+    const r = LanEngine.applyAction(
+      lan,
+      { verb, nodeId },
+      { toolVersion, mastery: lanMastery },
+    );
     if (!r.ok) return;
     if (r.spiked) {
+      cleanRef.current = false;
       SoundEngine.traceWarning();
       useUIStore.getState().pushToast({
         kind: 'warning',
@@ -112,6 +124,12 @@ export function LanView() {
               ? 'REACHED'
               : 'find the mainframe'}
           </span>
+          {lanMastery > 0 && (
+            <span className="text-primary">
+              {' '}
+              · infiltration instinct {Math.round(lanMastery)}/100 (quieter verbs)
+            </span>
+          )}
         </>
       }
       footer={

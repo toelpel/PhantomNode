@@ -127,6 +127,15 @@ describe('LanEngine tool scaling', () => {
     const dear = LanEngine.applyAction(s, { verb: 'force', nodeId: 'g1' }, { toolVersion: 1 });
     expect(cheap.traceCost).toBeLessThan(dear.traceCost);
   });
+
+  it('mastery makes verbs quieter but never zero (help, not skip)', () => {
+    expect(LanEngine.masteryFactor(0)).toBe(1);
+    expect(LanEngine.masteryFactor(100)).toBeCloseTo(0.8, 5);
+    const none = LanEngine.verbCost('force', 2, 0);
+    const skilled = LanEngine.verbCost('force', 2, 100);
+    expect(skilled).toBeLessThan(none);
+    expect(skilled).toBeGreaterThan(0);
+  });
 });
 
 describe('LanEngine.applyAction (fixed graph)', () => {
