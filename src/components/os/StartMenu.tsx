@@ -4,6 +4,7 @@ import { useGameStore } from '../../store/gameStore';
 import { useUIStore } from '../../store/uiStore';
 import { Persistence, type SlotMeta } from '../../engine/Persistence';
 import { SoundEngine } from '../../engine/SoundEngine';
+import { getDefaultSpeed } from '../../store/settings';
 
 /**
  * Gateway power-on screen. Rendered when `appScreen === 'menu'`. All session
@@ -51,6 +52,8 @@ export function StartMenu() {
     const name = (window.prompt('New identity handle:', suggested) || suggested).trim();
     // Fresh in-memory game state, then persist it as a brand-new slot.
     hardReset();
+    // Honor the player's preferred starting pace (hardReset resets speed to 1).
+    useGameStore.getState().setSpeed(getDefaultSpeed());
     Persistence.createSlot(name || suggested);
     setSlotsNonce((n) => n + 1);
     setAppScreen('playing');
