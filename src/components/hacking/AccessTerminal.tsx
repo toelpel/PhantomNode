@@ -153,15 +153,23 @@ export function AccessTerminal() {
     usePlayerStore.getState().addAsset(asset);
     const deliverableForMission =
       activeMission &&
+      isRightTarget &&
       asset.forMissionId === activeMission.id &&
       (activeMission.type === 'steal_file' ||
         activeMission.type === 'trace_hacker' ||
         activeMission.type === 'plant_evidence');
+    // Deliverables: the deed is done and the loot is in the vault, so register
+    // the payload request NOW. The [AWAITING PAYLOAD] reply mail then exists
+    // however the player leaves the session — clean disconnect OR a bail via the
+    // ⏻ DISCONNECT button — so a deliverable contract can never dead-end.
+    if (deliverableForMission) {
+      useGameStore.getState().requestDelivery(activeMission.id);
+    }
     useUIStore.getState().pushToast({
       kind: 'success',
       title: 'ASSET ACQUIRED',
       body: deliverableForMission
-        ? `${asset.filename} → vault. Mail it to ${activeMission.employer} to get paid.`
+        ? `${asset.filename} → vault. Reply to ${activeMission.employer}'s mail with it attached to get paid.`
         : `${asset.filename} → vault (resale ¢${asset.saleValue.toLocaleString()})`,
       ttl: 4500,
     });
