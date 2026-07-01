@@ -230,7 +230,7 @@ export function Window({
           />
         </div>
         <span
-          className={`${titleColor} text-[10px] tracking-[0.2em] uppercase pointer-events-none`}
+          className={`${titleColor} font-display text-[11px] font-semibold tracking-[0.18em] uppercase pointer-events-none`}
         >
           {windowState.title}
         </span>

@@ -14,20 +14,36 @@ interface UIState {
   toasts: Toast[];
   achievements: string[];
   showHotkeys: boolean;
+  crtEnabled: boolean;
   pushToast: (t: Omit<Toast, 'id' | 'ttl'> & { ttl?: number }) => void;
   removeToast: (id: string) => void;
   tickToasts: (deltaMs: number) => void;
   unlockAchievement: (id: string, title: string, body?: string) => boolean;
   toggleHotkeys: () => void;
+  toggleCrt: () => void;
   resetUI: () => void;
 }
 
 let SEQ = 0;
 
+/**
+ * CRT scanline defaults OFF when the user asked for reduced motion, else ON.
+ * Guarded for non-browser (test / SSR) environments where matchMedia is absent.
+ */
+function prefersReducedMotion(): boolean {
+  if (typeof window === 'undefined' || !window.matchMedia) return false;
+  try {
+    return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  } catch {
+    return false;
+  }
+}
+
 export const useUIStore = create<UIState>((set, get) => ({
   toasts: [],
   achievements: [],
   showHotkeys: false,
+  crtEnabled: !prefersReducedMotion(),
 
   pushToast: (t) => {
     const id = `toast-${++SEQ}`;
@@ -63,5 +79,15 @@ export const useUIStore = create<UIState>((set, get) => ({
 
   toggleHotkeys: () => set((s) => ({ showHotkeys: !s.showHotkeys })),
 
-  resetUI: () => set({ toasts: [], achievements: [], showHotkeys: false }),
+  toggleCrt: () => set((s) => ({ crtEnabled: !s.crtEnabled })),
+
+  resetUI: () =>
+    set((s) => ({
+      toasts: [],
+      achievements: [],
+      showHotkeys: false,
+      // Keep the CRT preference across identity resets — it's an accessibility
+      // setting, not game state.
+      crtEnabled: s.crtEnabled,
+    })),
 }));

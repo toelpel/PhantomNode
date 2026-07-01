@@ -4,6 +4,7 @@ import { usePlayerStore } from '../../store/playerStore';
 import { useUIStore } from '../../store/uiStore';
 import { SoundEngine } from '../../engine/SoundEngine';
 import { Persistence } from '../../engine/Persistence';
+import { Icon, type IconName } from '../ui/Icon';
 
 function formatClock(tick: number): string {
   const totalSeconds = tick * 60;
@@ -14,16 +15,16 @@ function formatClock(tick: number): string {
 }
 const pad = (n: number) => n.toString().padStart(2, '0');
 
-const APP_ICONS: Array<{ app: AppType; icon: string; label: string }> = [
-  { app: 'mail', icon: '✉', label: 'Mail' },
-  { app: 'missions', icon: '◉', label: 'Contracts' },
-  { app: 'netmap', icon: '◈', label: 'NetMap' },
-  { app: 'vault', icon: '⛁', label: 'Vault' },
-  { app: 'store', icon: '▣', label: 'Darknet Store' },
-  { app: 'hardware', icon: '⬡', label: 'Gateway' },
-  { app: 'stocks', icon: '▲', label: 'Market' },
-  { app: 'irc', icon: '#', label: 'IRC Relay' },
-  { app: 'terminal', icon: '_', label: 'Console' },
+const APP_ICONS: Array<{ app: AppType; icon: IconName; label: string }> = [
+  { app: 'mail', icon: 'mail', label: 'Mail' },
+  { app: 'missions', icon: 'mission', label: 'Contracts' },
+  { app: 'netmap', icon: 'netmap', label: 'NetMap' },
+  { app: 'vault', icon: 'wallet', label: 'Vault' },
+  { app: 'store', icon: 'store', label: 'Darknet Store' },
+  { app: 'hardware', icon: 'hardware', label: 'Gateway' },
+  { app: 'stocks', icon: 'trace', label: 'Market' },
+  { app: 'irc', icon: 'irc', label: 'IRC Relay' },
+  { app: 'terminal', icon: 'terminal', label: 'Console' },
 ];
 
 const SPEEDS = [1, 2, 4] as const;
@@ -44,6 +45,8 @@ export function Taskbar() {
   const heat = usePlayerStore((s) => s.heat);
   const toggleHotkeys = useUIStore((s) => s.toggleHotkeys);
   const pushToast = useUIStore((s) => s.pushToast);
+  const crtEnabled = useUIStore((s) => s.crtEnabled);
+  const toggleCrt = useUIStore((s) => s.toggleCrt);
 
   const doSave = () => {
     SoundEngine.uiClick();
@@ -98,7 +101,7 @@ export function Taskbar() {
                 toggleAppFromLauncher(app);
               }}
               className={[
-                'w-7 h-7 flex items-center justify-center text-sm border transition-colors',
+                'w-7 h-7 flex items-center justify-center border transition-colors',
                 isActive
                   ? 'border-primary text-primary bg-background'
                   : isMinimized
@@ -108,7 +111,7 @@ export function Taskbar() {
                       : 'border-border text-muted hover:text-primary hover:border-primary',
               ].join(' ')}
             >
-              {icon}
+              <Icon name={icon} size={15} />
             </button>
           );
         })}
@@ -193,6 +196,23 @@ export function Taskbar() {
         </button>
         <button
           type="button"
+          title={crtEnabled ? 'CRT scanline: ON' : 'CRT scanline: OFF'}
+          aria-pressed={crtEnabled}
+          onClick={() => {
+            SoundEngine.uiClick();
+            toggleCrt();
+          }}
+          className={[
+            'w-7 h-6 flex items-center justify-center text-[10px] border tracking-widest',
+            crtEnabled
+              ? 'border-primary text-primary'
+              : 'border-border text-muted hover:text-accent hover:border-accent',
+          ].join(' ')}
+        >
+          CRT
+        </button>
+        <button
+          type="button"
           title="Help / hotkeys"
           onClick={() => {
             SoundEngine.uiClick();
@@ -221,9 +241,10 @@ export function Taskbar() {
         <span className="text-accent">¢ {credits.toLocaleString()}</span>
         <span
           className={[
-            'text-primary tabular-nums',
-            paused ? 'opacity-50' : 'glow-text-green',
+            'font-display text-[15px] font-semibold leading-none tabular-nums',
+            paused ? 'text-primary opacity-50' : 'text-primary glow-text-green',
           ].join(' ')}
+          title="Gateway clock — 1 tick = 1 in-game minute"
         >
           {formatClock(tick)}
         </span>

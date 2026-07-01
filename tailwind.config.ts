@@ -25,6 +25,7 @@ export default {
       },
       fontFamily: {
         mono: ['JetBrains Mono', 'Fira Code', 'monospace'],
+        display: ['Space Grotesk', 'sans-serif'],
       },
       borderRadius: {
         none: '0',

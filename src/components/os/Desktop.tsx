@@ -1,6 +1,7 @@
 import type { ReactElement } from 'react';
 import { useGameStore } from '../../store/gameStore';
 import { useNetworkStore } from '../../store/networkStore';
+import { useUIStore } from '../../store/uiStore';
 import { Taskbar } from './Taskbar';
 import { TraceHUD } from './TraceHUD';
 import { NewsTicker } from './NewsTicker';
@@ -40,6 +41,7 @@ export function Desktop() {
   const focusWindow = useGameStore((s) => s.focusWindow);
   const sessionPhase = useNetworkStore((s) => s.session?.phase);
   const traceActive = useNetworkStore((s) => s.trace.active);
+  const crtEnabled = useUIStore((s) => s.crtEnabled);
   const hackActive =
     !!sessionPhase &&
     sessionPhase !== 'idle' &&
@@ -77,7 +79,9 @@ export function Desktop() {
       <WindowSwitcher />
       {!hackActive && <GhostInterrupt />}
       <GameOver />
-      <div className="scanline" />
+      {/* Scanline honours the CRT toggle and stays out of the way during a
+          hack so the minigames read clean. */}
+      {crtEnabled && !hackActive && <div className="scanline" />}
     </div>
   );
 }
