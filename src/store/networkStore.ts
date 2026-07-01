@@ -70,6 +70,12 @@ interface NetworkState {
 
   hoverServer: (id: string | null) => void;
   selectServer: (id: string) => void;
+  /**
+   * Remove a hop and everything downstream of it from the selected route (the
+   * mobile RouteBar's tap-to-remove). A no-op mid-session — you can't rewire a
+   * live bounce. Removing 'gateway' clears the whole route.
+   */
+  removeHop: (id: string) => void;
   clearRoute: () => void;
   setActiveMissionTarget: (id: string | null) => void;
   setHackedServer: (id: string) => void;
@@ -195,6 +201,19 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
     let next = route.length === 0 ? ['gateway', id] : [...route, id];
     if (next.length > MAX_ROUTE_LENGTH) next = next.slice(0, MAX_ROUTE_LENGTH);
     set({ selectedRoute: next });
+  },
+
+  removeHop: (id) => {
+    if (get().session?.connected) return;
+    const route = get().selectedRoute;
+    const idx = route.indexOf(id);
+    if (idx <= 0) {
+      // Removing the gateway (or an id not in the route) clears everything.
+      if (id === 'gateway') set({ selectedRoute: [] });
+      return;
+    }
+    // Drop this hop and all hops after it; the preceding chain stays intact.
+    set({ selectedRoute: route.slice(0, idx) });
   },
 
   clearRoute: () => set({ selectedRoute: [] }),

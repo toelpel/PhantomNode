@@ -102,11 +102,14 @@ function PreferencesTab() {
   const muted = useUIStore((s) => s.muted);
   const defaultSpeed = useUIStore((s) => s.defaultSpeed);
 
+  const hapticsEnabled = useUIStore((s) => s.hapticsEnabled);
+
   const toggleCrt = useUIStore((s) => s.toggleCrt);
   const setReducedMotion = useUIStore((s) => s.setReducedMotion);
   const setMasterVolume = useUIStore((s) => s.setMasterVolume);
   const setMuted = useUIStore((s) => s.setMuted);
   const setDefaultSpeed = useUIStore((s) => s.setDefaultSpeed);
+  const setHapticsEnabled = useUIStore((s) => s.setHapticsEnabled);
 
   return (
     <>
@@ -129,6 +132,17 @@ function PreferencesTab() {
             onChange={() => {
               SoundEngine.uiClick();
               setReducedMotion(!reducedMotion);
+            }}
+          />
+        </Row>
+
+        {/* Haptics */}
+        <Row label="HAPTICS" hint="vibration on key beats · touch devices">
+          <Toggle
+            on={hapticsEnabled}
+            onChange={() => {
+              SoundEngine.uiClick();
+              setHapticsEnabled(!hapticsEnabled);
             }}
           />
         </Row>

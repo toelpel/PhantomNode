@@ -312,6 +312,80 @@ body,
   }
 }
 
+/* ── Mobile Shell (PRD #21) ──────────────────────────────────────────────────
+   Everything under `html.mobile` is scoped to the touch layout — the desktop
+   shell never sees these rules. */
+html.mobile,
+html.mobile body,
+html.mobile #root {
+  /* Kill page-level rubber-band / pull-to-refresh; the shell owns scrolling. */
+  overscroll-behavior: none;
+  -webkit-overflow-scrolling: touch;
+  touch-action: manipulation;
+}
+
+.mobile-shell {
+  /* Faster taps: suppress the 300ms double-tap-zoom delay on controls. */
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Toasts move off the desktop's top-right corner to a full-width strip that
+   sits clear above the bottom nav + home indicator. */
+html.mobile .toast-stack {
+  top: auto !important;
+  bottom: calc(3.5rem + env(safe-area-inset-bottom) + 8px) !important;
+  right: 8px !important;
+  left: 8px !important;
+  width: auto !important;
+}
+
+/* Touch feedback for controls that only had `:hover` states on desktop — on a
+   coarse pointer hover never fires, so give every `.tap` control a pressed
+   state, and a generic fallback for every button inside the mobile shell (this
+   covers the reused desktop app components that only have `hover:` styles). */
+@media (hover: none) {
+  .tap:active {
+    filter: brightness(1.25);
+  }
+  html.mobile button:active,
+  html.mobile a:active,
+  html.mobile [role='button']:active {
+    filter: brightness(1.2);
+  }
+}
+
+/* Legibility — bump the mono type roles up a notch on mobile so the desktop's
+   10–11px density stays readable on a phone, without touching the sharp neon
+   identity. */
+html.mobile .type-micro {
+  font-size: 12px;
+}
+html.mobile .type-body {
+  font-size: 15px;
+}
+html.mobile .type-data {
+  font-size: 14px;
+}
+
+/* Perf + comfort on mobile: drop the ambient phosphor flicker (cheap but
+   pointless on a phone) and soften the CRT scanline so text stays crisp. The
+   CRT toggle still works — this only lightens it when it is on. */
+html.mobile .phosphor {
+  animation: none;
+}
+html.mobile .scanline {
+  opacity: 0.1;
+}
+
+/* Honour reduced-motion for the mobile shell's own decorative motion. */
+@media (prefers-reduced-motion: reduce) {
+  html.mobile .phosphor,
+  html.mobile .border-pulse {
+    animation: none;
+  }
+}
+
 ::selection {
   background: var(--color-primary);
   color: var(--color-background);

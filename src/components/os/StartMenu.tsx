@@ -143,10 +143,10 @@ function MenuButton({
       disabled={disabled}
       onClick={onClick}
       className={[
-        'group flex items-center justify-between px-4 py-3 bg-surface text-left transition-colors',
+        'group flex items-center justify-between px-4 py-3 min-h-[52px] bg-surface text-left transition-colors',
         disabled
           ? 'text-muted cursor-not-allowed opacity-50'
-          : 'text-primary hover:bg-primary hover:text-background',
+          : 'text-primary hover:bg-primary hover:text-background active:bg-primary active:text-background',
         active && !disabled ? 'bg-primary-ghost' : '',
       ].join(' ')}
     >
@@ -179,7 +179,7 @@ function SlotRow({
     <button
       type="button"
       onClick={() => onLoad(slot.id)}
-      className="w-full flex items-center justify-between px-4 py-2.5 text-left border-b border-border last:border-b-0 hover:bg-primary-ghost transition-colors"
+      className="w-full flex items-center justify-between px-4 py-3 min-h-[48px] text-left border-b border-border last:border-b-0 hover:bg-primary-ghost active:bg-primary-ghost transition-colors"
     >
       <div className="min-w-0">
         <div className="type-data text-primary truncate">{slot.name}</div>

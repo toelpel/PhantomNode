@@ -83,12 +83,12 @@ export function AutopilotButton({ eligibility, onEngage }: AutopilotButtonProps)
           : `Press [A] · ${eligibility.reason}`
       }
       className={[
-        'flex flex-col items-end gap-0.5 px-2 py-1 border text-right transition-colors',
+        'tap flex flex-col items-end gap-0.5 px-3 py-2 min-h-[40px] border text-right transition-colors',
         locked
           ? 'border-border text-muted opacity-50 cursor-not-allowed'
           : outclass
-            ? 'border-[#e0a020] text-[#e0a020] hover:bg-[#e0a020] hover:text-background animate-pulse'
-            : 'border-accent text-accent hover:bg-accent hover:text-background',
+            ? 'border-[#e0a020] text-[#e0a020] hover:bg-[#e0a020] hover:text-background active:bg-[#e0a020] active:text-background animate-pulse'
+            : 'border-accent text-accent hover:bg-accent hover:text-background active:bg-accent active:text-background',
       ].join(' ')}
       style={
         outclass && !locked

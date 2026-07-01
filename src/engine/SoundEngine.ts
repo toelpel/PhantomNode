@@ -1,3 +1,5 @@
+import { Haptics } from './Haptics';
+
 /**
  * Timeline of the modem-dial handshake (ms), shared by the audio (SoundEngine.
  * modemHandshake) and the visual (components/hacking/Connecting) so the two
@@ -144,6 +146,7 @@ export class SoundEngine {
 
   static keyThock() {
     // Low-passed click — used for password lockpicking lock-ins.
+    Haptics.tick();
     if (!this.enabled) return;
     this.init();
     const ctx = this.ctx;
@@ -263,6 +266,7 @@ export class SoundEngine {
   }
 
   static missionComplete() {
+    Haptics.success();
     this.beep(660, 0.08, 'sine', 0.06);
     setTimeout(() => this.beep(990, 0.12, 'sine', 0.06), 90);
     setTimeout(() => this.beep(1320, 0.2, 'sine', 0.05), 220);
@@ -283,6 +287,7 @@ export class SoundEngine {
   }
 
   static traceWarning() {
+    Haptics.warning();
     if (!this.enabled) return;
     this.beep(220, 0.18, 'square', 0.06);
     setTimeout(() => this.beep(220, 0.18, 'square', 0.06), 220);
@@ -290,6 +295,7 @@ export class SoundEngine {
   }
 
   static gatewaySeized() {
+    Haptics.heavy();
     if (!this.enabled) return;
     this.init();
     const ctx = this.ctx;

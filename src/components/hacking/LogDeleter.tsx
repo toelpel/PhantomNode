@@ -175,7 +175,7 @@ export function LogDeleter() {
       }
       footer={
         <div className="mt-2 text-[10px] tracking-widest text-muted">
-          [D] mark current hop as priority · {dirtyCount} hops remaining
+          tap a hop or press [D] to prioritise · {dirtyCount} hops remaining
         </div>
       }
     >
@@ -214,13 +214,17 @@ export function LogDeleter() {
             <motion.div
               key={id}
               animate={dissolve}
+              onClick={() => {
+                if (done) return;
+                setPriority(id);
+                SoundEngine.keystroke();
+              }}
               className={[
                 'flex items-center justify-between gap-3 p-2 border bg-background',
                 done
                   ? 'border-primary/40'
-                  : isWorkingOnIt
-                    ? 'border-accent glow-cyan'
-                    : 'border-border',
+                  : 'tap cursor-pointer active:bg-surface ' +
+                    (isWorkingOnIt ? 'border-accent glow-cyan' : 'border-border'),
               ].join(' ')}
             >
               <div className="w-6 text-[11px] tracking-widest">
@@ -273,6 +277,19 @@ export function LogDeleter() {
         ⚠ disconnecting now leaves uncleaned logs on the target — reconnect to
         scrub them before an admin notices.
       </div>
+
+      {!allClean && (
+        <button
+          type="button"
+          onClick={() => {
+            SoundEngine.uiClick();
+            disconnect(true);
+          }}
+          className="tap mt-3 w-full h-11 border border-danger/70 text-danger text-[10px] tracking-[0.2em] hover:bg-danger hover:text-background active:bg-danger active:text-background"
+        >
+          ⏻ DISCONNECT NOW — LEAVE UNCLEANED LOGS
+        </button>
+      )}
     </HackOverlay>
   );
 }
