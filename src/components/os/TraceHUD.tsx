@@ -4,8 +4,8 @@ import { useNetworkStore } from '../../store/networkStore';
 import { getServerById } from '../../data/servers';
 
 const POS_KEY = 'phantomnode_tracehud_pos_v1';
-const HUD_WIDTH = 288; // matches w-72
-const HUD_HEIGHT = 96; // approx, only used for viewport clamping
+const HUD_WIDTH = 200;
+const HUD_HEIGHT = 64; // approx, only used for viewport clamping
 const NEWS_TICKER_HEIGHT = 22;
 
 function getZoom(): number {
@@ -167,34 +167,38 @@ export function TraceHUD() {
         cursor: 'move',
         touchAction: 'none',
       }}
-      className="font-mono text-[10px] select-none phosphor"
+      className="select-none phosphor"
     >
+      {/* Demoted HUD: the screen-edge TraceFrame now carries the "feeling";
+          this readout is just the number. Compact numeric block, no bars. */}
       <div
-        className="border bg-surface/90 backdrop-blur-sm p-2.5"
+        className="border bg-surface/90 backdrop-blur-sm px-2.5 py-2"
         style={{
-          borderColor: danger ? '#ff3355' : '#1e2430',
-          boxShadow: danger
-            ? '0 0 12px rgba(255,51,85,0.4)'
-            : '0 0 0 1px rgba(0,255,136,0.08)',
+          borderColor: danger ? '#ff2d55' : '#232b38',
+          boxShadow: danger ? '0 0 12px rgba(255,45,85,0.4)' : undefined,
         }}
       >
         <div className="flex items-center justify-between mb-1.5">
           <span
             className={
               danger
-                ? 'text-danger glow-text-red glitch tracking-[0.3em] font-bold'
-                : 'text-primary tracking-[0.3em] font-bold'
+                ? 'type-micro text-danger glow-text-red glitch tracking-[0.3em] font-bold'
+                : 'type-micro text-primary tracking-[0.3em] font-bold'
             }
           >
             TRACE
           </span>
-          <span className="text-muted tracking-wider">target: {targetIp}</span>
+          <span className="type-micro text-muted tracking-wider">
+            {targetIp}
+          </span>
         </div>
 
-        <Row label="ACTIVE" value={active} danger={active >= 70} />
-        <Row label="PASSIV" value={passive} danger={passive >= 40} />
+        <div className="flex items-center gap-4">
+          <Readout label="ACTIVE" value={active} danger={active >= 70} />
+          <Readout label="PASSIV" value={passive} danger={passive >= 40} />
+        </div>
 
-        <div className="flex items-center justify-between mt-1.5 text-muted tracking-wider">
+        <div className="flex items-center justify-between mt-1.5 type-micro text-muted tracking-wider">
           <span>HOPS {route.length}/8</span>
           <span>HEAT {heat.toString().padStart(2, '0')}</span>
         </div>
@@ -203,7 +207,7 @@ export function TraceHUD() {
   );
 }
 
-function Row({
+function Readout({
   label,
   value,
   danger = false,
@@ -214,19 +218,15 @@ function Row({
 }) {
   const pct = Math.round(value);
   return (
-    <div className="mb-1">
-      <div className="flex items-center justify-between mb-0.5">
-        <span className="text-muted">{label}</span>
-        <span className={danger ? 'text-danger' : 'text-accent'}>
-          {pct.toString().padStart(2, '0')}%
-        </span>
-      </div>
-      <div className="h-1 bg-background border border-border overflow-hidden">
-        <div
-          className={danger ? 'h-full bg-danger' : 'h-full bg-primary'}
-          style={{ width: `${pct}%`, transition: 'width 0.5s linear' }}
-        />
-      </div>
+    <div className="flex items-baseline gap-1.5">
+      <span className="type-micro text-muted">{label}</span>
+      <span
+        className={
+          danger ? 'type-data text-danger' : 'type-data text-accent'
+        }
+      >
+        {pct.toString().padStart(2, '0')}%
+      </span>
     </div>
   );
 }

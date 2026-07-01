@@ -4,6 +4,7 @@ import { useNetworkStore } from '../../store/networkStore';
 import { useUIStore } from '../../store/uiStore';
 import { Taskbar } from './Taskbar';
 import { TraceHUD } from './TraceHUD';
+import { TraceFrame } from './TraceFrame';
 import { NewsTicker } from './NewsTicker';
 import { GameOver } from './GameOver';
 import { ToastStack } from './ToastStack';
@@ -41,6 +42,7 @@ export function Desktop() {
   const focusWindow = useGameStore((s) => s.focusWindow);
   const sessionPhase = useNetworkStore((s) => s.session?.phase);
   const traceActive = useNetworkStore((s) => s.trace.active);
+  const traceProgress = useNetworkStore((s) => s.trace.progress);
   const crtEnabled = useUIStore((s) => s.crtEnabled);
   const hackActive =
     !!sessionPhase &&
@@ -68,6 +70,13 @@ export function Desktop() {
           </Window>
         );
       })}
+
+      {/* Ambient screen-edge trace frame — idle mode carries the passive
+          trace on the bottom edge. The hack overlay mounts its own hack-mode
+          frame, so suppress this one while a hack is live. */}
+      {!hackActive && (
+        <TraceFrame fraction={traceProgress / 100} mode="idle" />
+      )}
 
       <TraceHUD />
       <ToastStack />
