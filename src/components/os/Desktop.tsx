@@ -1,7 +1,9 @@
-import type { ReactElement } from 'react';
+import { useEffect, useRef, useState, type ReactElement } from 'react';
 import { useGameStore } from '../../store/gameStore';
 import { useNetworkStore } from '../../store/networkStore';
 import { useUIStore } from '../../store/uiStore';
+import { Persistence } from '../../engine/Persistence';
+import { PauseMenu } from './PauseMenu';
 import { Taskbar } from './Taskbar';
 import { TraceHUD } from './TraceHUD';
 import { TraceFrame } from './TraceFrame';
@@ -44,11 +46,66 @@ export function Desktop() {
   const traceActive = useNetworkStore((s) => s.trace.active);
   const traceProgress = useNetworkStore((s) => s.trace.progress);
   const crtEnabled = useUIStore((s) => s.crtEnabled);
+  const setAppScreen = useGameStore((s) => s.setAppScreen);
   const hackActive =
     !!sessionPhase &&
     sessionPhase !== 'idle' &&
     sessionPhase !== 'routing' &&
     sessionPhase !== 'complete';
+
+  // ── Pause menu (GS-Slice 3, issue #17) ────────────────────────────────────
+  // Esc handling and open state stay LOCAL to Desktop — Desktop only mounts
+  // while `appScreen === 'playing'`, so this scopes Esc to gameplay without
+  // touching App.tsx. When the menu opens we pause the clock; on close we
+  // restore the exact run/pause state that was live beforehand.
+  const [pauseMenuOpen, setPauseMenuOpen] = useState(false);
+  const priorPausedRef = useRef(false);
+
+  const openPauseMenu = () => {
+    priorPausedRef.current = useGameStore.getState().clock.paused;
+    useGameStore.setState((s) => ({ clock: { ...s.clock, paused: true } }));
+    setPauseMenuOpen(true);
+  };
+
+  const closePauseMenu = () => {
+    // Restore whatever pause state was live before opening the menu.
+    const prior = priorPausedRef.current;
+    useGameStore.setState((s) => ({ clock: { ...s.clock, paused: prior } }));
+    setPauseMenuOpen(false);
+  };
+
+  useEffect(() => {
+    const handler = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      // Don't hijack Esc during a live hack minigame — those overlays own the
+      // keyboard while a session is in flight.
+      if (hackActive) return;
+      e.preventDefault();
+      if (pauseMenuOpen) closePauseMenu();
+      else openPauseMenu();
+    };
+    window.addEventListener('keydown', handler);
+    return () => window.removeEventListener('keydown', handler);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pauseMenuOpen, hackActive]);
+
+  const handlePauseLoad = (slotId: string) => {
+    // restore() clears the network session and resets discovered defaults; the
+    // freshly-loaded clock state becomes the live run state.
+    if (Persistence.load(slotId)) {
+      setPauseMenuOpen(false);
+    }
+  };
+
+  const handleQuitToMenu = () => {
+    // Tear down in-game state so the next session starts clean: drop every
+    // window, clear any active hack session + trace, then hand back to the
+    // gateway menu. No page reload.
+    useGameStore.setState({ windows: [], activeApp: null });
+    useNetworkStore.getState().resetSession();
+    setPauseMenuOpen(false);
+    setAppScreen('menu');
+  };
 
   return (
     <div className="relative w-full h-full bg-background overflow-hidden pt-[22px]">
@@ -87,6 +144,13 @@ export function Desktop() {
       <HotkeysOverlay />
       <WindowSwitcher />
       {!hackActive && <GhostInterrupt />}
+      {pauseMenuOpen && (
+        <PauseMenu
+          onResume={closePauseMenu}
+          onLoad={handlePauseLoad}
+          onQuit={handleQuitToMenu}
+        />
+      )}
       <GameOver />
       {/* Scanline honours the CRT toggle and stays out of the way during a
           hack so the minigames read clean. */}
