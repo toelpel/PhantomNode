@@ -148,12 +148,13 @@ describe('MissionEngine.generateProcgen', () => {
     expect(mission!.reputationGain).toBeGreaterThanOrEqual(2);
     // rating < 10 → always independent
     expect(mission!.faction).toBe('independent');
-    // finance whitelist
+    // finance whitelist (includes phish since S4)
     expect([
       'steal_file',
       'bank_transfer',
       'plant_evidence',
       'delete_record',
+      'phish',
     ]).toContain(mission!.type);
   });
 
