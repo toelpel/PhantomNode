@@ -60,13 +60,17 @@ export function PasswordCracker() {
     return lockout ? base * 2 : base;
   }, [version, strength, lockout]);
 
+  const masteryForWidth = usePlayerStore((s) => s.mastery.password_cracker);
   const sweetWidth = useMemo(() => {
+    // Software sets the base margin; mastery ("muscle memory") widens it on top
+    // — you get better at *playing*, you never skip. Lockout still halves it.
     const base = Math.min(
       MAX_SWEET_WIDTH,
       Math.max(26, 20 + version * 8 - strength * 4),
     );
-    return lockout ? Math.max(16, base / 2) : base;
-  }, [version, strength, lockout]);
+    const withPerk = base + MasteryEngine.sweetSpotBonus(masteryForWidth);
+    return lockout ? Math.max(16, withPerk / 2) : withPerk;
+  }, [version, strength, lockout, masteryForWidth]);
 
   const [activeSlot, setActiveSlot] = useState(0);
   const [autopilot, setAutopilot] = useState(false);
@@ -219,6 +223,12 @@ export function PasswordCracker() {
           <span className="text-accent">
             {cracker?.name ?? 'NONE — install Password-Cracker'}
           </span>
+          {MasteryEngine.sweetSpotBonus(masteryForWidth) > 0 && (
+            <span className="text-primary">
+              {' '}
+              · muscle memory +{MasteryEngine.sweetSpotBonus(masteryForWidth)}px
+            </span>
+          )}
         </>
       }
       autopilot={

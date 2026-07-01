@@ -1,33 +1,34 @@
 import type { MasteryCategory } from '../types/player';
 
 /**
- * Mastery-based AUTOPILOT system. Two paths to skipping a minigame:
+ * Skipping a minigame has exactly ONE path now:
  *
- *   1. OUTCLASS — your relevant software version is well beyond the target's
- *      security tier. Diegetic: "this target is below your capability floor."
- *      Zero penalty. Only applies to minigames that have a paired tool.
+ *   OUTCLASS — your relevant software version is well beyond the target's
+ *   security tier ("this target is below your capability floor"). Zero penalty.
+ *   Respects the player's time on trivially outclassed boxes.
  *
- *   2. MASTERY — you've completed enough of this minigame at this difficulty
- *      to qualify for muscle-memory bypass. +5% trace penalty per use.
- *      Earned by hand-playing the minigame, not by autopiloting it.
+ * The old "MASTERY" path let you skip a minigame *because you got good at it* —
+ * a design that argued its own minigames were chores. That's gone. Mastery now
+ * makes you better *at playing* the minigame (see sweetSpotBonus) instead of
+ * letting you not play it. You earn it by hand-playing; it buys a bigger margin,
+ * never a skip.
  *
  * Security 5 (mil-grade) NEVER auto-resolves. Those moments stay hand-played.
  */
 
-const MASTERY_UNLOCK = [
-  { minMastery: 25, maxSec: 1 },
-  { minMastery: 50, maxSec: 2 },
-  { minMastery: 75, maxSec: 3 },
-  { minMastery: 95, maxSec: 4 },
-] as const;
+/**
+ * Mastery milestones — crossing one widens your timing margin a little more and
+ * fires a "muscle memory" toast. Not tied to autopilot anymore.
+ */
+const MASTERY_MILESTONES = [25, 50, 75, 95] as const;
 
 const HARD_SECURITY_CAP = 4;
 const OUTCLASS_DELTA = 2;
-const MASTERY_TRACE_PENALTY = 5;
 const OUTCLASS_TRACE_PENALTY = 0;
 const MASTERY_CAP = 100;
+const MAX_SWEET_BONUS = 14; // px of extra sweet-spot width at full mastery
 
-export type AutoMode = 'mastery' | 'outclass';
+export type AutoMode = 'outclass';
 
 export interface AutoEligibility {
   mode: AutoMode | null;
@@ -44,11 +45,12 @@ export interface AutoEligibility {
 export class MasteryEngine {
   static canAutopilot(opts: {
     category: MasteryCategory;
-    mastery: number;
+    /** Kept for call-site compatibility; no longer gates autopilot. */
+    mastery?: number;
     targetSecurity: number;
     softwareVersion?: number;
   }): AutoEligibility {
-    const { mastery, targetSecurity, softwareVersion } = opts;
+    const { targetSecurity, softwareVersion } = opts;
 
     if (targetSecurity > HARD_SECURITY_CAP) {
       return {
@@ -72,37 +74,25 @@ export class MasteryEngine {
       };
     }
 
-    const unlock = [...MASTERY_UNLOCK]
-      .reverse()
-      .find((t) => mastery >= t.minMastery);
-    if (unlock && targetSecurity <= unlock.maxSec) {
-      return {
-        mode: 'mastery',
-        label: 'AUTOPILOT',
-        reason: `mastery ${Math.round(mastery)}/100 · +${MASTERY_TRACE_PENALTY}% trace`,
-        tracePenalty: MASTERY_TRACE_PENALTY,
-      };
-    }
-
-    const nextTier = MASTERY_UNLOCK.find((t) => t.maxSec >= targetSecurity);
-    if (nextTier) {
-      const remaining = nextTier.minMastery - Math.floor(mastery);
-      return {
-        mode: null,
-        label: 'AUTOPILOT',
-        reason: `LOCKED · sec-${targetSecurity}`,
-        tracePenalty: 0,
-        unlockHint: `mastery ${Math.floor(mastery)}/${nextTier.minMastery} — ${remaining} pts to unlock`,
-      };
-    }
-
+    // No mastery-skip anymore — the only way to skip is to outclass the target.
+    const need = targetSecurity + OUTCLASS_DELTA;
     return {
       mode: null,
       label: 'AUTOPILOT',
-      reason: 'LOCKED',
+      reason: `LOCKED · sec-${targetSecurity}`,
       tracePenalty: 0,
-      unlockHint: 'play more sessions to build mastery',
+      unlockHint: `hand-fly this — or outclass it with software v${need}+ (you have v${softwareVersion ?? 1})`,
     };
+  }
+
+  /**
+   * Extra sweet-spot width (px) earned through mastery. Mastery makes the
+   * minigame more forgiving *to play* — it never removes it. 0 at zero mastery,
+   * up to MAX_SWEET_BONUS at full.
+   */
+  static sweetSpotBonus(mastery: number): number {
+    const m = Math.max(0, Math.min(MASTERY_CAP, mastery));
+    return Math.round((m / MASTERY_CAP) * MAX_SWEET_BONUS);
   }
 
   /**
@@ -128,26 +118,20 @@ export class MasteryEngine {
   }
 
   /**
-   * Returns the new mastery value (clamped) plus the thresholds that were
-   * newly crossed by this update. Used by the playerStore action to fire
-   * unlock toasts.
+   * Returns the new mastery value (clamped) plus the milestone thresholds newly
+   * crossed by this update. Used by the playerStore action to fire "muscle
+   * memory improved" toasts.
    */
   static applyGain(prev: number, gain: number): {
     next: number;
     crossed: number[];
   } {
     const next = Math.min(MASTERY_CAP, prev + gain);
-    const crossed = MASTERY_UNLOCK.filter(
-      (t) => prev < t.minMastery && next >= t.minMastery,
-    ).map((t) => t.maxSec);
-    return { next, crossed };
+    const crossed = MASTERY_MILESTONES.filter((m) => prev < m && next >= m);
+    return { next, crossed: [...crossed] };
   }
 
   static get MAX_MASTERY(): number {
     return MASTERY_CAP;
-  }
-
-  static get UNLOCK_TIERS(): ReadonlyArray<{ minMastery: number; maxSec: number }> {
-    return MASTERY_UNLOCK;
   }
 }

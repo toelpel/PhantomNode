@@ -112,11 +112,11 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
     const { next, crossed } = MasteryEngine.applyGain(prev, gain);
     if (next === prev) return;
     set((s) => ({ mastery: { ...s.mastery, [category]: next } }));
-    crossed.forEach((maxSec) => {
+    crossed.forEach((milestone) => {
       useUIStore.getState().pushToast({
         kind: 'achievement',
-        title: `AUTOPILOT UNLOCKED · ${MASTERY_LABELS[category]}`,
-        body: `routine bypass enabled for sec-${maxSec} and below`,
+        title: `MUSCLE MEMORY · ${MASTERY_LABELS[category]}`,
+        body: `mastery ${milestone}/100 — your timing margin just got wider`,
         ttl: 6500,
       });
     });
