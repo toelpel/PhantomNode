@@ -3,6 +3,7 @@ import type {
   LanAction,
   LanActionResult,
   LanGraph,
+  LanLock,
   LanNode,
   LanState,
 } from '../types/lan';
@@ -29,39 +30,56 @@ const SPOOF_COST = 3; // quiet
 const FORCE_COST = 7; // loud
 const WRONG_COST = 10; // wrong verb / honeypot — a real spike
 
-/** Targets that open into an internal LAN. S1/S2: exactly one (see #36). */
-const LAN_TARGET_IDS = new Set<string>(['corp-vantage']);
+/** High-value targets (sec ≥ this) open into an internal LAN. */
+const LAN_MIN_SECURITY = 4;
 
 const edgeKey = (a: string, b: string): [string, string] =>
   a < b ? [a, b] : [b, a];
 
 export const LanEngine = {
   hasLan(server: WorldServer): boolean {
-    return LAN_TARGET_IDS.has(server.id);
+    return server.securityLevel >= LAN_MIN_SECURITY;
   },
 
   /**
-   * Deterministic internal graph. S2 is a fixed branchy shape that exercises
-   * both locks + a honeypot; the seed is threaded so S3 can vary it.
-   *
-   *   entry ─ g1(force) ─ g2(spoof) ─ core(force, objective)
-   *     └─ trap(honeypot)
+   * Deterministic procedural internal graph, scaled by securityLevel. A
+   * guaranteed entry→objective spine (so the objective is always reachable),
+   * plus dead-end branches and honeypots. Higher security = longer spine, more
+   * branches, more locks. Deterministic per (server.id, seed).
    */
   graphFor(server: WorldServer, seed: string): LanGraph {
-    void mulberry32(hashString(`${server.id}:${seed}`));
-    const nodes: LanNode[] = [
-      { id: 'entry', kind: 'entry', lock: 'none' },
-      { id: 'g1', kind: 'gate', lock: 'force' },
-      { id: 'g2', kind: 'gate', lock: 'spoof' },
-      { id: 'core', kind: 'objective', lock: 'force' },
-      { id: 'trap', kind: 'decoy', lock: 'force', honeypot: true },
-    ];
-    const edges: Array<[string, string]> = [
-      edgeKey('entry', 'g1'),
-      edgeKey('g1', 'g2'),
-      edgeKey('g2', 'core'),
-      edgeKey('entry', 'trap'),
-    ];
+    const rng = mulberry32(hashString(`${server.id}:${seed}`));
+    const sec = Math.max(1, Math.min(5, server.securityLevel));
+    const lock = (): LanLock => (rng() < 0.5 ? 'force' : 'spoof');
+
+    const nodes: LanNode[] = [{ id: 'entry', kind: 'entry', lock: 'none' }];
+    const edges: Array<[string, string]> = [];
+    const placed: string[] = ['entry'];
+
+    // Spine: entry → g1 … g(spineLen) → core. Length grows with security.
+    const spineLen = 2 + sec;
+    let prev = 'entry';
+    for (let i = 1; i <= spineLen; i++) {
+      const id = `g${i}`;
+      nodes.push({ id, kind: 'gate', lock: lock() });
+      edges.push(edgeKey(prev, id));
+      placed.push(id);
+      prev = id;
+    }
+    nodes.push({ id: 'core', kind: 'objective', lock: lock() });
+    edges.push(edgeKey(prev, 'core'));
+
+    // Dead-end branches + honeypots hang off the spine (never off the core).
+    const branchCount = sec;
+    for (let i = 1; i <= branchCount; i++) {
+      const id = `b${i}`;
+      const honeypot = rng() < 0.4;
+      nodes.push({ id, kind: 'decoy', lock: lock(), honeypot });
+      const anchor = placed[Math.floor(rng() * placed.length)]!;
+      edges.push(edgeKey(anchor, id));
+      placed.push(id);
+    }
+
     return { nodes, edges, entryId: 'entry', objectiveId: 'core' };
   },
 
