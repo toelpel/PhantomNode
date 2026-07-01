@@ -25,6 +25,7 @@ export type AppType =
   | 'hardware'
   | 'stocks'
   | 'vault'
+  | 'logs'
   | 'irc';
 
 export interface WindowState {

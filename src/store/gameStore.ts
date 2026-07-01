@@ -124,6 +124,7 @@ const APP_TITLE: Record<AppType, string> = {
   hardware: 'gateway.exe',
   stocks: 'market.exe',
   vault: 'vault.exe',
+  logs: 'logscrub.exe',
   irc: 'irc.exe',
 };
 
@@ -136,6 +137,7 @@ const APP_DEFAULT_SIZE: Record<AppType, { width: number; height: number }> = {
   hardware: { width: 560, height: 440 },
   stocks: { width: 560, height: 380 },
   vault: { width: 680, height: 460 },
+  logs: { width: 620, height: 440 },
   irc: { width: 600, height: 420 },
 };
 
@@ -186,6 +188,8 @@ export const useGameStore = create<GameState>((set, get) => ({
     if (net.trace.active) net.tickTraceEscalation();
     net.tickNpcs(nextTick);
     net.tickProbe(nextTick);
+    // Deferred access-log fallout — admins notice unscrubbed footprints.
+    net.tickLogNotices(nextTick);
 
     // Drift stock prices slightly every 30 ticks.
     if (nextTick % 30 === 0) {

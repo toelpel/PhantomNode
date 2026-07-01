@@ -4,12 +4,14 @@ import type {
   HackSession,
   LogEntry,
   NpcAgent,
+  SecurityLevel,
   TraceState,
   WorldServer,
 } from '../types/network';
 import { WORLD_SERVERS, getServerById } from '../data/servers';
 import { NPC_COLORS, NPC_HANDLES } from '../data/npc';
 import { TraceEngine } from '../engine/TraceEngine';
+import { LogEngine } from '../engine/LogEngine';
 import { SoundEngine } from '../engine/SoundEngine';
 import {
   useNemesisStore,
@@ -115,6 +117,12 @@ interface NetworkState {
   tickTrace: (delta: number) => void;
   tickTraceEscalation: () => void;
   tickNpcs: (currentTick: number) => void;
+  /** Fire the consequence for any unscrubbed player footprints whose notice
+   *  window has elapsed: persistent heat + host goes on alert. */
+  tickLogNotices: (currentTick: number) => void;
+  /** Wipe the player's footprints from a host (LogViewer reconnect). Cancels
+   *  any pending notice and clears its trace preload. */
+  scrubServerLogs: (serverId: string) => void;
 
   consumeCompletion: () => {
     targetServerId: string;
@@ -391,6 +399,11 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
       familiarity *
       TraceEngine.heatMultiplier(heat);
 
+    // A host that has noticed your past footprints starts you hot — it's on
+    // alert until you scrub those logs. Derived from server.logs so it survives
+    // saves and clears the moment you scrub via the LogViewer.
+    const preload = LogEngine.preloadFor(target.logs);
+
     const session: HackSession = {
       id: `sess-${Date.now()}`,
       missionId,
@@ -399,7 +412,7 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
       startedAt: Date.now(),
       startedAtTick: currentTick,
       phase: 'connecting',
-      traceProgress: 0,
+      traceProgress: preload,
       traceSpeed: speed,
       connected: true,
       logsCleaned: [],
@@ -413,6 +426,14 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
       warnedAt70: false,
     });
     SoundEngine.startAmbient();
+    if (preload > 0) {
+      useUIStore.getState().pushToast({
+        kind: 'warning',
+        title: 'HOST ON ALERT',
+        body: `${target.name} noticed your old logs — breach starts at ${Math.round(preload)}% trace. Scrub them next time.`,
+        ttl: 5000,
+      });
+    }
     if (monitoredHops.length > 0) {
       const pct = Math.round((familiarity - 1) * 100);
       useUIStore.getState().pushToast({
@@ -529,14 +550,20 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
     // Breached, then bailed. Stamp an access log on the target unless it was
     // already scrubbed this session. The source the admin sees is the last
     // bounce hop before the target. No escalation here — the log is the
-    // consequence, and it only bites once it's noticed (deferred).
+    // consequence, and it only bites once it's noticed (deferred). Come back
+    // via the LogViewer and scrub it before then and there's no cost at all.
     const { servers, currentTick } = get();
+    const target = servers.find((s) => s.id === session.targetServerId);
     const alreadyScrubbed = session.logsCleaned.includes(session.targetServerId);
-    if (!alreadyScrubbed) {
+    if (target && !alreadyScrubbed) {
       const hopBeforeTarget =
         session.bounceRoute[session.bounceRoute.length - 2];
       const sourceIp =
         servers.find((s) => s.id === hopBeforeTarget)?.ip ?? 'unknown';
+      const severity = LogEngine.severityFor({
+        accessGranted: session.accessGranted,
+        securityLevel: target.securityLevel,
+      });
       const entry: LogEntry = {
         id: `log-${session.id}`,
         timestamp: currentTick,
@@ -545,9 +572,22 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
           ? 'root shell — session abandoned, logs left'
           : 'unauthorised connection — dropped',
         deleted: false,
+        player: true,
+        severity,
+        noticeAtTick: LogEngine.noticeAtTick({
+          writtenTick: currentTick,
+          severity,
+          securityLevel: target.securityLevel,
+        }),
       };
       set({
         servers: appendServerLog(servers, session.targetServerId, entry),
+      });
+      useUIStore.getState().pushToast({
+        kind: 'warning',
+        title: 'ACCESS LOG LEFT',
+        body: `Unscrubbed footprint on ${target.name}. Reconnect via LogViewer to wipe it before an admin notices.`,
+        ttl: 5000,
       });
     }
 
@@ -662,12 +702,84 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
     }));
   },
 
+  tickLogNotices: (currentTick) => {
+    const { servers } = get();
+    // Cheap early-out: only touch state if something is actually due.
+    const due = servers.some((s) =>
+      s.logs.some(
+        (l) =>
+          l.player &&
+          !l.deleted &&
+          !l.noticed &&
+          l.noticeAtTick !== undefined &&
+          currentTick >= l.noticeAtTick,
+      ),
+    );
+    if (!due) return;
+
+    let heatGained = 0;
+    const noticedHosts: string[] = [];
+    const nextServers = servers.map((s) => {
+      let hostNoticed = false;
+      const logs = s.logs.map((l) => {
+        if (
+          l.player &&
+          !l.deleted &&
+          !l.noticed &&
+          l.noticeAtTick !== undefined &&
+          currentTick >= l.noticeAtTick
+        ) {
+          heatGained += LogEngine.heatFor(l.severity ?? 0);
+          hostNoticed = true;
+          return { ...l, noticed: true };
+        }
+        return l;
+      });
+      if (hostNoticed) noticedHosts.push(s.name);
+      // A host that catches you hardens itself — the world reacts.
+      return hostNoticed
+        ? { ...s, logs, securityLevel: bumpSecurity(s.securityLevel) }
+        : { ...s, logs };
+    });
+
+    set({ servers: nextServers });
+    if (heatGained > 0) usePlayerStore.getState().addHeat(heatGained);
+    if (noticedHosts.length > 0) {
+      SoundEngine.traceWarning();
+      useUIStore.getState().pushToast({
+        kind: 'warning',
+        title: 'FOOTPRINT NOTICED',
+        body: `${noticedHosts.join(', ')} flagged your old access logs — heat +${heatGained}. That host is on alert now.`,
+        ttl: 6000,
+      });
+    }
+  },
+
+  scrubServerLogs: (serverId) =>
+    set((s) => ({
+      servers: s.servers.map((srv) =>
+        srv.id === serverId
+          ? {
+              ...srv,
+              logs: srv.logs.map((l) =>
+                l.player && !l.deleted ? { ...l, deleted: true } : l,
+              ),
+            }
+          : srv,
+      ),
+    })),
+
   consumeCompletion: () => {
     const c = get().lastCompletion;
     if (c) set({ lastCompletion: null });
     return c;
   },
 }));
+
+/** Nudge a host one security notch tighter, capped at mil-grade. */
+function bumpSecurity(level: SecurityLevel): SecurityLevel {
+  return Math.min(5, level + 1) as SecurityLevel;
+}
 
 // Helpers used by other slices
 export function appendServerLog(

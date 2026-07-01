@@ -23,6 +23,7 @@ const APP_ICONS: Array<{ app: AppType; icon: IconName; label: string }> = [
   { app: 'store', icon: 'store', label: 'Darknet Store' },
   { app: 'hardware', icon: 'hardware', label: 'Gateway' },
   { app: 'stocks', icon: 'trace', label: 'Market' },
+  { app: 'logs', icon: 'log', label: 'LogViewer' },
   { app: 'irc', icon: 'irc', label: 'IRC Relay' },
   { app: 'terminal', icon: 'terminal', label: 'Console' },
 ];

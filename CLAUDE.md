@@ -253,11 +253,21 @@ Test suite now at **170 tests** (adds `proxyCipher`, `LootForge`, and more `Mast
 
 **Still deferred:** In-hack minigame UIs (Connecting/ProxyBreaker/PasswordCracker/AccessTerminal) are unit-verified, not screenshot-verified — reaching a live hack phase needs playing the timed minigames, which don't script reliably.
 
+### Phase 5.6 — Freedom to experiment + deferred log fallout ✅ DONE (2026-07-01)
+Player feedback: the symbol/cipher minigame was too hard for the early time budget, and you couldn't bail a connection without a game-over. Fixed as a coherent set:
+- **ProxyBreaker rebalanced to the TARGET, not just the tool.** Pool size + layer time now scale with `securityLevel` (`clamp(4 + sec − max(0,ver−2), 5, 10)` glyphs; more wall-clock on smaller pools). A rookie hitting a sec-1 proxy sees a 5-glyph pool, not the old flat 10. Deduction (≥2 hand-decoded positions, substitution key) is unchanged. (`components/hacking/ProxyBreaker.tsx`)
+- **Disconnect in EVERY phase, never fatal.** New `networkStore.abandonHack()` — valid in any phase, bails straight to the desktop with no escalation/heat/tool-burn. Central `⏻ DISCONNECT [ESC]` control lives in `HackOverlay` (shared by all phases); LogDeleter's old penalised FORCE DISCONNECT is gone. **Game-over now happens only if the active trace hits 100% while you're still connected** — getting caught, never choosing to leave.
+- **Deferred access-log consequences (activates the dormant `server.logs` system).** Bailing after a breach stamps a `player` `LogEntry` on the target (source = last bounce hop). It sits unnoticed for a while — `LogEngine.noticeAtTick` (harder hosts + nastier intrusions notice sooner). Once noticed: persistent heat (`LogEngine.heatFor`) + the host hardens + it **preloads trace on every future breach** (`LogEngine.preloadFor`, derived from `server.logs` so it survives saves) until scrubbed. `gameStore.tick → net.tickLogNotices`.
+- **Reconnect-to-scrub via a new LogViewer app** (`components/apps/LogViewer.tsx`, `logscrub.exe`, taskbar `log` icon). Lists every host holding your prints, the T-minus until each is noticed, and the on-alert trace preload; `scrubServerLogs(id)` wipes them. Scrub before the notice fires = zero cost; after = heat's spent but the alert clears. The in-shell `logs`/`last` command now shows real footprints too (easter-egg/competition hook).
+- Design choices locked with the user: consequence = **heat + trace-preload** (not a raid timer); scrub UX = **lightweight LogViewer reconnect** (no full re-breach). Pure math in `engine/LogEngine.ts`, unit-tested.
+
+Test suite now at **182 tests** (adds `LogEngine`).
+
 ### Phase 6+ — Polish & Live
 Save/load: **localStorage persistence is live** (`engine/Persistence.ts`, `Persistence.load()` on boot) — IndexedDB migration still pending. Remaining: multiple agent slots, async ghost data, Steam/itch deploy, mobile/touch. (Achievements already exist, see Phase 5.)
 
 ### Known gaps / debt (updated 2026-07-01)
-- **Test coverage is growing but partial.** Vitest (`npm test`, `vitest.config.ts`, node env) now has **89 tests** across `rng`, `TraceEngine`, `MissionEngine`, `IrcEngine`, `FileSystemEngine`, `ShellEngine`, `MasteryEngine`, `nemesisStore` (pure helpers), and `stocks`. Still uncovered: NetworkEngine, the Nemesis ladder, BrokerMarket rotation, WorldEvents, store reducers, and all components. Store-mutating engines need a store-reset harness before they're testable.
+- **Test coverage is growing but partial.** Vitest (`npm test`, `vitest.config.ts`, node env) now has **182 tests** across `rng`, `TraceEngine`, `MissionEngine`, `IrcEngine`, `FileSystemEngine`, `ShellEngine`, `MasteryEngine`, `nemesisStore` (pure helpers), `stocks`, `proxyCipher`, `LootForge`, and `LogEngine`. Still uncovered: NetworkEngine, the Nemesis ladder, BrokerMarket rotation, WorldEvents, store reducers (incl. `abandonHack`/`tickLogNotices`), and all components. Store-mutating engines need a store-reset harness before they're testable.
 - **In-hack UI is not screenshot-verifiable** — reaching the access/trace phases needs playing the timed proxy/password minigames, which don't script reliably. M1–M4 are unit-verified; M5 (Taskbar HEAT) and the stock market ARE screenshot-verified from the desktop.
 - **Modem-dial audio (Phase 4.5) not synced** to the Connecting text LINES.
 - **Lint debt (pre-existing):** PasswordCracker/BankWash have exhaustive-deps warnings; WorldEvents has a useless-escape warning. (The AccessTerminal rules-of-hooks error was fixed during M1.)

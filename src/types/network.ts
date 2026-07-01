@@ -21,6 +21,16 @@ export interface LogEntry {
   sourceIp: string;
   action: string;
   deleted: boolean;
+  /** True for the player's own footprint — the deferred-consequence system
+   *  only ever acts on these. Seeded lore/easter-egg logs omit it. */
+  player?: boolean;
+  /** 0..1 weight of the intrusion — drives notice speed, heat, and the
+   *  trace an unscrubbed log preloads onto the next breach of this host. */
+  severity?: number;
+  /** Tick an admin will notice this footprint if it isn't scrubbed first. */
+  noticeAtTick?: number;
+  /** Set once the notice has fired (heat applied, host on alert). */
+  noticed?: boolean;
 }
 
 import type { Sector } from './sector';

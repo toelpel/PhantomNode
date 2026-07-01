@@ -1,0 +1,157 @@
+import { useNetworkStore } from '../../store/networkStore';
+import { useGameStore } from '../../store/gameStore';
+import { useUIStore } from '../../store/uiStore';
+import { SoundEngine } from '../../engine/SoundEngine';
+import { LogEngine } from '../../engine/LogEngine';
+
+/** tick → HH:MM:SS, matching the Taskbar clock (1 tick = 1 in-game minute). */
+function stamp(tick: number): string {
+  const total = tick * 60;
+  const hh = Math.floor(total / 3600) % 24;
+  const mm = Math.floor(total / 60) % 60;
+  const pad = (n: number) => n.toString().padStart(2, '0');
+  return `${pad(hh)}:${pad(mm)}`;
+}
+
+/**
+ * Reconnect-to-scrub console for the deferred access-log system. Lists every
+ * host that still carries your unscrubbed footprints, whether each has been
+ * noticed yet (and how long until it is), and the trace it will preload onto
+ * your next breach. SCRUB wipes your prints from that host — do it before the
+ * notice fires and there's no cost at all.
+ */
+export function LogViewer() {
+  const servers = useNetworkStore((s) => s.servers);
+  const scrubServerLogs = useNetworkStore((s) => s.scrubServerLogs);
+  const tick = useGameStore((s) => s.clock.tick);
+  const pushToast = useUIStore((s) => s.pushToast);
+
+  // Hosts with at least one non-deleted log (player prints or seeded lore).
+  const hosts = servers
+    .map((s) => ({
+      server: s,
+      logs: s.logs.filter((l) => !l.deleted),
+    }))
+    .filter((h) => h.logs.length > 0);
+
+  const dirtyCount = hosts.filter((h) =>
+    h.logs.some((l) => l.player),
+  ).length;
+
+  const handleScrub = (serverId: string, name: string) => {
+    SoundEngine.uiClick();
+    scrubServerLogs(serverId);
+    pushToast({
+      kind: 'success',
+      title: 'LOGS SCRUBBED',
+      body: `Your footprints on ${name} are gone. Host no longer on alert.`,
+      ttl: 3000,
+    });
+  };
+
+  return (
+    <div className="font-mono text-xs h-full flex flex-col">
+      <div className="border-b border-border pb-1.5 mb-2 flex items-center justify-between">
+        <span className="text-primary tracking-[0.2em]">
+          ACCESS-LOG SCRUBBER
+        </span>
+        <span className="text-muted text-[10px]">
+          {dirtyCount} host{dirtyCount === 1 ? '' : 's'} with your prints
+        </span>
+      </div>
+
+      <div className="flex-1 overflow-y-auto space-y-2">
+        {hosts.length === 0 ? (
+          <div className="text-muted italic mt-2 text-[11px]">
+            No logs on record. You're a ghost — for now.
+          </div>
+        ) : (
+          hosts.map(({ server, logs }) => {
+            const preload = LogEngine.preloadFor(server.logs);
+            const hasPrints = logs.some((l) => l.player);
+            const noticed = logs.some((l) => l.player && l.noticed);
+            return (
+              <div
+                key={server.id}
+                className={[
+                  'border p-2 bg-background',
+                  noticed ? 'border-danger/60' : 'border-border',
+                ].join(' ')}
+              >
+                <div className="flex items-center justify-between gap-2 mb-1">
+                  <div className="min-w-0">
+                    <div className="text-primary truncate">{server.name}</div>
+                    <div className="text-[10px] text-muted">
+                      {server.ip} · sec {server.securityLevel}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    {noticed && (
+                      <span
+                        className="px-1.5 py-0.5 border border-danger text-danger text-[9px] tracking-widest"
+                        title="This host noticed your logs and preloads trace on every breach until you scrub."
+                      >
+                        ON ALERT · +{Math.round(preload)}% TRACE
+                      </span>
+                    )}
+                    {hasPrints && (
+                      <button
+                        type="button"
+                        onClick={() => handleScrub(server.id, server.name)}
+                        className="px-2 py-0.5 border border-accent text-accent hover:bg-accent hover:text-background text-[10px] tracking-widest"
+                      >
+                        SCRUB
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                <div className="space-y-0.5">
+                  {logs.map((l) => {
+                    const pending =
+                      l.player &&
+                      !l.noticed &&
+                      l.noticeAtTick !== undefined;
+                    const untilNotice = pending
+                      ? Math.max(0, (l.noticeAtTick ?? 0) - tick)
+                      : 0;
+                    return (
+                      <div
+                        key={l.id}
+                        className="flex items-center justify-between gap-2 text-[10px]"
+                      >
+                        <span className="text-muted truncate">
+                          <span className="text-muted/70">{stamp(l.timestamp)}</span>{' '}
+                          <span className={l.player ? 'text-accent' : 'text-muted'}>
+                            {l.sourceIp}
+                          </span>{' '}
+                          {l.action}
+                        </span>
+                        <span className="shrink-0 tracking-widest">
+                          {!l.player ? (
+                            <span className="text-muted/60">foreign</span>
+                          ) : l.noticed ? (
+                            <span className="text-danger">NOTICED</span>
+                          ) : (
+                            <span className="text-muted">
+                              T-{untilNotice}t
+                            </span>
+                          )}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })
+        )}
+      </div>
+
+      <div className="border-t border-border pt-2 mt-2 text-[10px] text-muted tracking-widest">
+        Scrub before a print is NOTICED → no cost. After → heat's already spent,
+        but scrubbing still clears the host's alert.
+      </div>
+    </div>
+  );
+}
