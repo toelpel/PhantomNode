@@ -73,6 +73,10 @@ export class MissionEngine {
         `${owner} warns staff of targeted phishing`,
         `Credential-theft campaign hits ${owner}`,
       ],
+      lan_infil: [
+        `${owner} internal network breached — mainframe compromised`,
+        `${owner} confirms deep intrusion into core systems`,
+      ],
     };
     const options = templates[type];
     return options[Math.floor(Math.random() * options.length)] ?? `Incident at ${owner}`;
@@ -92,6 +96,8 @@ export class MissionEngine {
       // Phishing never runs through the AccessTerminal — resolved in the
       // social-engineering overlay — but the mapping stays exhaustive.
       phish: 'PHISH STAFF',
+      // LAN infiltration resolves in the LanView (internal-network overlay).
+      lan_infil: 'REACH MAINFRAME',
     }[type];
   }
 
@@ -118,14 +124,19 @@ export class MissionEngine {
     const target =
       candidates[Math.floor(Math.random() * candidates.length)]!;
 
-    const typesBySector = TYPES_BY_SECTOR_KEY(target.sector);
+    // LAN infiltration only makes sense on a target that opens into a LAN
+    // (high-security). Drop it from the pool for softer targets.
+    const typesBySector = TYPES_BY_SECTOR_KEY(target.sector).filter(
+      (t) => t !== 'lan_infil' || target.securityLevel >= 4,
+    );
     const type = typesBySector[Math.floor(Math.random() * typesBySector.length)]!;
 
     const baseReward =
       400 + target.securityLevel * 1800 + Math.round(Math.random() * 600);
-    const reward = type === 'bank_transfer' || type === 'sabotage'
-      ? Math.round(baseReward * 1.4)
-      : baseReward;
+    const reward =
+      type === 'bank_transfer' || type === 'sabotage' || type === 'lan_infil'
+        ? Math.round(baseReward * 1.4)
+        : baseReward;
 
     const repGain = Math.max(2, target.securityLevel * 4);
 
@@ -178,28 +189,30 @@ const EMPLOYERS_BY_FACTION: Record<Faction, string[]> = {
  */
 function TYPES_BY_SECTOR_KEY(sector: string): MissionType[] {
   switch (sector) {
+    // NB: 'lan_infil' is offered broadly but generateProcgen only keeps it for
+    // high-security (sec ≥ 4) targets — the only ones that open into a LAN.
     case 'finance':
     case 'crypto':
-      return ['steal_file', 'bank_transfer', 'plant_evidence', 'delete_record', 'phish'];
+      return ['steal_file', 'bank_transfer', 'plant_evidence', 'delete_record', 'phish', 'lan_infil'];
     case 'biotech':
     case 'research':
-      return ['steal_file', 'plant_evidence', 'sabotage', 'phish'];
+      return ['steal_file', 'plant_evidence', 'sabotage', 'phish', 'lan_infil'];
     case 'insurance':
       return ['steal_file', 'plant_evidence', 'delete_record', 'phish'];
     case 'energy':
     case 'defense':
-      return ['sabotage', 'steal_file', 'plant_evidence'];
+      return ['sabotage', 'steal_file', 'plant_evidence', 'lan_infil'];
     case 'logistics':
       return ['steal_file', 'sabotage', 'delete_record', 'phish'];
     case 'media':
       return ['plant_evidence', 'delete_record', 'steal_file', 'phish'];
     case 'civic':
-      return ['delete_record', 'plant_evidence', 'steal_file', 'phish'];
+      return ['delete_record', 'plant_evidence', 'steal_file', 'phish', 'lan_infil'];
     case 'underground':
       return ['trace_hacker', 'steal_file'];
     case 'core':
     default:
-      return ['steal_file', 'delete_record', 'phish'];
+      return ['steal_file', 'delete_record', 'phish', 'lan_infil'];
   }
 }
 
@@ -220,6 +233,8 @@ function buildTitle(type: MissionType, server: WorldServer): string {
       return `Trace anonymous handle via ${server.owner}`;
     case 'phish':
       return `Phish ${server.owner} staff for ${sectorLabel} credentials`;
+    case 'lan_infil':
+      return `Infiltrate ${server.owner}'s internal ${sectorLabel} network`;
   }
 }
 
@@ -240,5 +255,7 @@ function buildDesc(type: MissionType, server: WorldServer): string {
       return `Backtrace a rival hacker's bounce route through ${server.name}. Drop the trail anonymously.`;
     case 'phish':
       return `Social-engineer a staffer at ${server.name} (${server.ip}). Read the mark, land a lure, walk away with credentials — no packets, no trace.`;
+    case 'lan_infil':
+      return `Get inside ${server.name} (${server.ip}) and go deep. Past auth it opens into an internal network — scan, probe, and force/spoof your way to the mainframe.`;
   }
 }

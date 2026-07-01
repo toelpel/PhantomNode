@@ -51,6 +51,8 @@ const VERB_ROW_LABEL: Record<MissionType, string> = {
   sabotage: 'sabotage',
   // Phishing is resolved in the social-engineering overlay, never here.
   phish: 'phish',
+  // LAN infiltration is resolved in the LanView overlay, never here.
+  lan_infil: 'infiltrate',
 };
 
 /** How the contract-target banner phrases the objective. */
@@ -62,6 +64,7 @@ const VERB_PHRASE: Record<MissionType, string> = {
   bank_transfer: 'drain the account of',
   sabotage: 'sabotage',
   phish: 'phish',
+  lan_infil: 'infiltrate',
 };
 
 /** Immediate verbs complete in-terminal (no mail delivery), so a wrong record

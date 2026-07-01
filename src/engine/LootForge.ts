@@ -140,6 +140,8 @@ function kindForMission(type: MissionType | null): AssetKind {
       // Phishing produces credentials, not a vault asset — never forged, but the
       // map stays exhaustive.
       phish: 'file',
+      // LAN infiltration's loot is whatever sits on the mainframe — a file.
+      lan_infil: 'file',
     } satisfies Record<MissionType, AssetKind>
   )[type];
 }

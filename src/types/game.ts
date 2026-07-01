@@ -49,7 +49,8 @@ export type MissionType =
   | 'bank_transfer'
   | 'sabotage'
   | 'trace_hacker'
-  | 'phish';
+  | 'phish'
+  | 'lan_infil';
 
 export interface Mission {
   id: string;

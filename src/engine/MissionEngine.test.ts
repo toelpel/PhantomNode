@@ -76,6 +76,7 @@ describe('MissionEngine.getRequiredAction', () => {
       'sabotage',
       'trace_hacker',
       'phish',
+      'lan_infil',
     ];
     for (const t of types) {
       expect(MissionEngine.getRequiredAction(t)).toBeTruthy();
@@ -84,12 +85,28 @@ describe('MissionEngine.getRequiredAction', () => {
   });
 });
 
-describe('MissionEngine phish mission type', () => {
-  it('produces a news headline naming the owner', () => {
-    const headline = MissionEngine.generateNewsHeadline('phish', {
-      owner: 'Meridian Biotech',
-    } as unknown as Parameters<typeof MissionEngine.generateNewsHeadline>[1]);
-    expect(headline).toContain('Meridian Biotech');
+describe('MissionEngine phish/lan_infil mission types', () => {
+  it('produce a news headline naming the owner', () => {
+    const owner = 'Meridian Biotech';
+    const server = { owner } as unknown as Parameters<
+      typeof MissionEngine.generateNewsHeadline
+    >[1];
+    expect(MissionEngine.generateNewsHeadline('phish', server)).toContain(owner);
+    expect(MissionEngine.generateNewsHeadline('lan_infil', server)).toContain(owner);
+  });
+
+  it('never generates lan_infil on a low-security target', () => {
+    // A sole sec-3 candidate must not yield lan_infil (no LAN below sec 4).
+    for (let i = 0; i < 40; i++) {
+      const m = MissionEngine.generateProcgen({
+        rating: 20, // tier 3 → a sec-3 target is in range
+        world: [makeServer({ id: 'lo', sector: 'core', securityLevel: 3 })],
+        excludeIds: new Set(),
+        tick: 100 + i,
+      });
+      expect(m).not.toBeNull();
+      expect(m?.type).not.toBe('lan_infil');
+    }
   });
 });
 
