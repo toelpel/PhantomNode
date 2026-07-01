@@ -111,6 +111,19 @@ describe('PhishingEngine.evaluateLure', () => {
     );
   });
 
+  it('penalises a flagged (burned) pretext', () => {
+    const p = PhishingEngine.profileFor(makeServer({ id: 'burn', securityLevel: 2 }), 's');
+    const lure = {
+      pretext: p.bestPretext,
+      channel: p.bestChannel,
+      urgency: p.bestUrgency,
+      impersonate: p.bestImpersonate,
+    };
+    expect(PhishingEngine.evaluateLure(p, lure, true)).toBeLessThan(
+      PhishingEngine.evaluateLure(p, lure, false),
+    );
+  });
+
   it('profiles expose tells and a coherent bestImpersonate', () => {
     const p = PhishingEngine.profileFor(makeServer({ id: 'tells' }), 's');
     expect(p.tells.length).toBeGreaterThan(0);

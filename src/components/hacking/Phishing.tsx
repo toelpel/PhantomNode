@@ -14,6 +14,8 @@ import type {
 
 /** Stable seed so a given server always faces the same mark. */
 const PHISH_SEED = 'phish-v1';
+/** How long a burned pretext stays flagged on a target's org. */
+const BURN_TICKS = 300;
 
 const PRETEXTS: Array<{ id: PhishPretext; label: string; blurb: string }> = [
   { id: 'it_support', label: 'IT Support reset', blurb: 'account re-verification' },
@@ -50,6 +52,8 @@ export function Phishing() {
   const targetId = useUIStore((s) => s.phishingTargetId);
   const close = useUIStore((s) => s.closePhishing);
   const socialMastery = usePlayerStore((s) => s.mastery.social_engineering);
+  const pretextFlags = usePlayerStore((s) => s.pretextFlags);
+  const [openedTick] = useState(() => useGameStore.getState().clock.tick);
   const [pretext, setPretext] = useState<PhishPretext | null>(null);
   const [channel, setChannel] = useState<PhishChannel | null>(null);
   const [urgency, setUrgency] = useState<PhishUrgency | null>(null);
@@ -76,16 +80,24 @@ export function Phishing() {
 
   const profile = PhishingEngine.profileFor(server, PHISH_SEED);
   const alreadyHeld = !!usePlayerStore.getState().credentialFor(server.id);
+  const isFlagged = (pt: PhishPretext) =>
+    pretextFlags.some(
+      (f) => f.serverId === server.id && f.pretext === pt && f.untilTick > openedTick,
+    );
   const ready = !!(pretext && channel && urgency && impersonate);
 
   const send = () => {
     if (!ready || resolved) return;
-    const score = PhishingEngine.evaluateLure(profile, {
-      pretext: pretext!,
-      channel: channel!,
-      urgency: urgency!,
-      impersonate: impersonate!,
-    });
+    const score = PhishingEngine.evaluateLure(
+      profile,
+      {
+        pretext: pretext!,
+        channel: channel!,
+        urgency: urgency!,
+        impersonate: impersonate!,
+      },
+      isFlagged(pretext!),
+    );
     // Social-engineering mastery widens the success band (never guarantees it).
     const outcome = PhishingEngine.outcomeFor(score, socialMastery);
     if (outcome.tier !== 'fail') {
@@ -116,6 +128,14 @@ export function Phishing() {
     } else {
       const heat = 6 + Math.round(profile.wariness * 8);
       usePlayerStore.getState().addHeat(heat);
+      // Approach-burn: this pretext is now on the org's guard list for a while.
+      usePlayerStore
+        .getState()
+        .flagPretext(
+          server.id,
+          pretext!,
+          useGameStore.getState().clock.tick + BURN_TICKS,
+        );
       SoundEngine.phishBounce();
       useUIStore.getState().pushToast({
         kind: 'warning',
@@ -206,9 +226,16 @@ export function Phishing() {
                     SoundEngine.keyThock();
                     setPretext(p.id);
                   }}
-                  title={p.blurb}
+                  title={
+                    isFlagged(p.id)
+                      ? 'burned — this org flagged this pretext recently'
+                      : p.blurb
+                  }
                 >
                   {p.label}
+                  {isFlagged(p.id) && (
+                    <span className="text-danger"> ⚠ burned</span>
+                  )}
                 </Choice>
               ))}
             </Group>

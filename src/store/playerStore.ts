@@ -7,7 +7,7 @@ import type {
 } from '../types/player';
 import type { Faction, StockTicker } from '../types/game';
 import type { StolenAsset } from '../types/loot';
-import type { Credential } from '../types/phishing';
+import type { Credential, PhishPretext } from '../types/phishing';
 import { SOFTWARE_CATALOG, STARTER_SOFTWARE_IDS, getSoftwareById } from '../data/software';
 import {
   STOCK_TICKERS,
@@ -16,6 +16,7 @@ import {
   shortPnl,
 } from '../data/stocks';
 import { MasteryEngine } from '../engine/MasteryEngine';
+import { RequirementsEngine } from '../engine/RequirementsEngine';
 import { useUIStore } from './uiStore';
 
 interface PlayerState {
@@ -51,6 +52,12 @@ interface PlayerState {
   giftedSoftwareIds: string[];
 
   hasSoftware: (category: Software['category']) => Software | undefined;
+  /**
+   * Owned tools of a category the CURRENT gateway can actually run, best
+   * version first. A tool whose hardware demands exceed the gateway is
+   * installed-but-unrunnable and is excluded here, so a hack never picks it.
+   */
+  usableSoftware: (category: Software['category']) => Software[];
   gainMastery: (
     category: MasteryCategory,
     targetSecurity: number,
@@ -96,6 +103,18 @@ interface PlayerState {
   credentialFor: (serverId: string) => Credential | undefined;
   /** Take + remove the credential for a server (used at the auth phase). */
   consumeCredential: (serverId: string) => Credential | undefined;
+  /**
+   * Approach-burn: a failed pretext is flagged for a server until `untilTick`,
+   * so re-using it there scores worse until the flag decays (see
+   * PhishingEngine.evaluateLure). Persisted.
+   */
+  pretextFlags: Array<{ serverId: string; pretext: PhishPretext; untilTick: number }>;
+  flagPretext: (serverId: string, pretext: PhishPretext, untilTick: number) => void;
+  isPretextFlagged: (
+    serverId: string,
+    pretext: PhishPretext,
+    currentTick: number,
+  ) => boolean;
   resetAll: () => void;
 }
 
@@ -156,6 +175,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
   heat: 0,
   credentials: [],
   giftedSoftwareIds: [],
+  pretextFlags: [],
 
   gainMastery: (category, targetSecurity, perfect) => {
     const prev = get().mastery[category];
@@ -401,6 +421,24 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
     return cred;
   },
 
+  flagPretext: (serverId, pretext, untilTick) =>
+    set((s) => ({
+      pretextFlags: [
+        ...s.pretextFlags.filter(
+          (f) => !(f.serverId === serverId && f.pretext === pretext),
+        ),
+        { serverId, pretext, untilTick },
+      ].slice(-50),
+    })),
+
+  isPretextFlagged: (serverId, pretext, currentTick) =>
+    get().pretextFlags.some(
+      (f) =>
+        f.serverId === serverId &&
+        f.pretext === pretext &&
+        f.untilTick > currentTick,
+    ),
+
   burnBestSoftware: () => {
     const sw = get().software;
     // Keep at least one tool per starter category so the player is crippled,
@@ -436,5 +474,6 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
       heat: 0,
       credentials: [],
       giftedSoftwareIds: [],
+      pretextFlags: [],
     }),
 }));

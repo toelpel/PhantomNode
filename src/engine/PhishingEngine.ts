@@ -102,7 +102,11 @@ export const PhishingEngine = {
    * mark subtracts from every score. A fully-correct, coherent lure clears even
    * a mil-grade mark; pretext alone usually won't.
    */
-  evaluateLure(profile: TargetProfile, lure: Lure): number {
+  evaluateLure(
+    profile: TargetProfile,
+    lure: Lure,
+    flaggedPretext = false,
+  ): number {
     let score = lure.pretext === profile.bestPretext ? 0.5 : 0.05;
     if (lure.channel) score += lure.channel === profile.bestChannel ? 0.15 : -0.08;
     if (lure.urgency) score += lure.urgency === profile.bestUrgency ? 0.12 : -0.05;
@@ -113,6 +117,9 @@ export const PhishingEngine = {
       // Coherence: does the impersonated sender fit the chosen pretext?
       score += lure.impersonate === IMPERSONATE_FOR[lure.pretext] ? 0.1 : -0.08;
     }
+    // Approach-burn: this pretext already bounced off the org recently and is
+    // on their guard list, so it lands much worse until the flag decays.
+    if (flaggedPretext) score -= 0.25;
     score -= profile.wariness * 0.35;
     return clamp01(score);
   },
