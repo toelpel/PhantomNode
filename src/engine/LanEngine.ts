@@ -13,57 +13,68 @@ import { mulberry32, hashString } from './rng';
  * React, no store access. The view owns the ephemeral LanState and applies
  * results (trace cost, reveals) to the session.
  *
- * S1 scope: a tiny fixed graph (entry → gate → objective) and two verbs —
- * Scan (reveal a breached node's neighbours) and Force (break an adjacent
- * locked gate). Later slices grow the graph, verbs, and generation.
+ * S2 scope: four verbs and typed locks + honeypots.
+ *   • Scan  — reveal a breached node's neighbours (quiet)
+ *   • Probe — reveal a node's kind + lock (cheap; needed to choose the verb)
+ *   • Spoof — open a `spoof` lock with a forged identity (quiet)
+ *   • Force — break a `force` lock (loud)
+ * Using the wrong verb, or Forcing/Spoofing a honeypot, spikes the trace.
+ * (S3 grows the graph via procgen; S1's fixed line becomes this small branchy
+ * graph so Probe/Spoof/honeypots have something to act on.)
  */
 
-const SCAN_COST = 2; // quiet
-const FORCE_COST = 6; // loud
+const SCAN_COST = 2;
+const PROBE_COST = 1;
+const SPOOF_COST = 3; // quiet
+const FORCE_COST = 7; // loud
+const WRONG_COST = 10; // wrong verb / honeypot — a real spike
 
-/** Targets that open into an internal LAN. S1: exactly one (see #36). */
+/** Targets that open into an internal LAN. S1/S2: exactly one (see #36). */
 const LAN_TARGET_IDS = new Set<string>(['corp-vantage']);
 
 const edgeKey = (a: string, b: string): [string, string] =>
   a < b ? [a, b] : [b, a];
 
 export const LanEngine = {
-  /** Whether breaching this target opens an internal LAN. */
   hasLan(server: WorldServer): boolean {
     return LAN_TARGET_IDS.has(server.id);
   },
 
   /**
-   * Deterministic internal graph for a target. S1 is a fixed 3-node line
-   * (entry → gate → objective); the seed is threaded through for stability and
-   * so later slices can grow it without changing the signature.
+   * Deterministic internal graph. S2 is a fixed branchy shape that exercises
+   * both locks + a honeypot; the seed is threaded so S3 can vary it.
+   *
+   *   entry ─ g1(force) ─ g2(spoof) ─ core(force, objective)
+   *     └─ trap(honeypot)
    */
   graphFor(server: WorldServer, seed: string): LanGraph {
-    // Seeded now so S3 can vary size deterministically; unused shape in S1.
     void mulberry32(hashString(`${server.id}:${seed}`));
     const nodes: LanNode[] = [
-      { id: 'entry', kind: 'entry', locked: false },
-      { id: 'gate', kind: 'gate', locked: true },
-      { id: 'core', kind: 'objective', locked: true },
+      { id: 'entry', kind: 'entry', lock: 'none' },
+      { id: 'g1', kind: 'gate', lock: 'force' },
+      { id: 'g2', kind: 'gate', lock: 'spoof' },
+      { id: 'core', kind: 'objective', lock: 'force' },
+      { id: 'trap', kind: 'decoy', lock: 'force', honeypot: true },
     ];
     const edges: Array<[string, string]> = [
-      edgeKey('entry', 'gate'),
-      edgeKey('gate', 'core'),
+      edgeKey('entry', 'g1'),
+      edgeKey('g1', 'g2'),
+      edgeKey('g2', 'core'),
+      edgeKey('entry', 'trap'),
     ];
     return { nodes, edges, entryId: 'entry', objectiveId: 'core' };
   },
 
-  /** Fresh traversal state — you start with a foothold on the entry node. */
   initialState(graph: LanGraph): LanState {
     return {
       graph,
       discovered: [graph.entryId],
+      probed: [graph.entryId],
       breached: [graph.entryId],
       objectiveReached: false,
     };
   },
 
-  /** Neighbour ids of a node in the graph. */
   neighbours(graph: LanGraph, nodeId: string): string[] {
     const out: string[] = [];
     for (const [a, b] of graph.edges) {
@@ -73,27 +84,36 @@ export const LanEngine = {
     return out;
   },
 
-  /** Can the player Scan from this node? (must own it) */
+  /** Scan reveals from a node you own. */
   canScan(state: LanState, nodeId: string): boolean {
     return state.breached.includes(nodeId);
   },
 
-  /** Can the player Force this node? (revealed, locked, adjacent to a foothold) */
-  canForce(state: LanState, nodeId: string): boolean {
-    const node = state.graph.nodes.find((n) => n.id === nodeId);
-    if (!node || !node.locked || state.breached.includes(nodeId)) return false;
-    if (!state.discovered.includes(nodeId)) return false;
+  /** Probe a revealed node you haven't identified yet. */
+  canProbe(state: LanState, nodeId: string): boolean {
+    return state.discovered.includes(nodeId) && !state.probed.includes(nodeId);
+  },
+
+  /** Force/Spoof can be attempted on a revealed, adjacent, not-yet-owned node. */
+  canAttempt(state: LanState, nodeId: string): boolean {
+    if (!state.discovered.includes(nodeId) || state.breached.includes(nodeId)) {
+      return false;
+    }
     return this.neighbours(state.graph, nodeId).some((nb) =>
       state.breached.includes(nb),
     );
   },
 
   applyAction(state: LanState, action: LanAction): LanActionResult {
-    if (action.verb === 'scan') {
-      if (!this.canScan(state, action.nodeId)) {
+    const { verb, nodeId } = action;
+    const node = state.graph.nodes.find((n) => n.id === nodeId);
+    if (!node) return { state, traceCost: 0, revealed: [], ok: false };
+
+    if (verb === 'scan') {
+      if (!this.canScan(state, nodeId)) {
         return { state, traceCost: 0, revealed: [], ok: false };
       }
-      const revealed = this.neighbours(state.graph, action.nodeId).filter(
+      const revealed = this.neighbours(state.graph, nodeId).filter(
         (id) => !state.discovered.includes(id),
       );
       return {
@@ -104,19 +124,48 @@ export const LanEngine = {
       };
     }
 
-    // force
-    if (!this.canForce(state, action.nodeId)) {
+    if (verb === 'probe') {
+      if (!this.canProbe(state, nodeId)) {
+        return { state, traceCost: 0, revealed: [], ok: false };
+      }
+      return {
+        state: { ...state, probed: [...state.probed, nodeId] },
+        traceCost: PROBE_COST,
+        revealed: [],
+        ok: true,
+      };
+    }
+
+    // force / spoof — must be a legal attempt target
+    if (!this.canAttempt(state, nodeId)) {
       return { state, traceCost: 0, revealed: [], ok: false };
     }
-    const breached = [...state.breached, action.nodeId];
-    const isObjective = action.nodeId === state.graph.objectiveId;
+
+    const rightVerb =
+      !node.honeypot &&
+      ((verb === 'force' && node.lock === 'force') ||
+        (verb === 'spoof' && node.lock === 'spoof'));
+
+    if (!rightVerb) {
+      // Wrong verb or a honeypot — spikes the trace, no breach.
+      return {
+        state,
+        traceCost: WRONG_COST,
+        revealed: [],
+        ok: true,
+        spiked: true,
+      };
+    }
+
+    const breached = [...state.breached, nodeId];
+    const isObjective = nodeId === state.graph.objectiveId;
     return {
       state: {
         ...state,
         breached,
         objectiveReached: state.objectiveReached || isObjective,
       },
-      traceCost: FORCE_COST,
+      traceCost: verb === 'spoof' ? SPOOF_COST : FORCE_COST,
       revealed: [],
       ok: true,
     };

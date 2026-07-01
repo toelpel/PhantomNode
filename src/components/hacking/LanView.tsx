@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNetworkStore } from '../../store/networkStore';
+import { useUIStore } from '../../store/uiStore';
 import { getServerById } from '../../data/servers';
 import { SoundEngine } from '../../engine/SoundEngine';
 import { LanEngine } from '../../engine/LanEngine';
-import type { LanNode, LanState } from '../../types/lan';
+import type { LanNode, LanState, LanVerb } from '../../types/lan';
 import { HackOverlay } from './HackOverlay';
 
 /** Stable seed so a target's internal LAN is consistent across attempts. */
@@ -70,10 +71,20 @@ export function LanView() {
 
   if (!target || !graph || !lan) return null;
 
-  const act = (verb: 'scan' | 'force', nodeId: string) => {
+  const act = (verb: LanVerb, nodeId: string) => {
     const r = LanEngine.applyAction(lan, { verb, nodeId });
     if (!r.ok) return;
-    if (verb === 'scan') SoundEngine.scannerComplete();
+    if (r.spiked) {
+      SoundEngine.traceWarning();
+      useUIStore.getState().pushToast({
+        kind: 'warning',
+        title: 'WRONG APPROACH',
+        body: 'That gate rejected it (wrong verb or a honeypot) — trace spiked.',
+        ttl: 3500,
+      });
+    } else if (verb === 'scan') SoundEngine.scannerComplete();
+    else if (verb === 'probe') SoundEngine.keyThock();
+    else if (verb === 'spoof') SoundEngine.passwordChar();
     else SoundEngine.proxyCrunch();
     bumpTrace(r.traceCost);
     setLan(r.state);
@@ -100,8 +111,8 @@ export function LanView() {
       footer={
         <div className="flex items-center justify-between text-[10px] mt-2 tracking-widest">
           <span className="text-muted">
-            SCAN = reveal neighbours (quiet) · FORCE = break a gate (loud) · trace
-            keeps climbing
+            SCAN reveal · PROBE identify the lock · SPOOF (quiet) or FORCE (loud)
+            — wrong verb / honeypot spikes the trace
           </span>
           <button
             type="button"
@@ -120,9 +131,20 @@ export function LanView() {
         {discoveredNodes.map((id) => {
           const node = nodeById(id);
           const breached = lan.breached.includes(id);
+          const probed = lan.probed.includes(id);
           const scannable = LanEngine.canScan(lan, id);
-          const forceable = LanEngine.canForce(lan, id);
+          const probeable = LanEngine.canProbe(lan, id);
+          const attemptable = LanEngine.canAttempt(lan, id);
           const isObjective = id === graph.objectiveId;
+          const lockLine = !probed
+            ? '??? probe to identify'
+            : node.honeypot
+              ? '⚠ HONEYPOT'
+              : node.lock === 'none'
+                ? 'open'
+                : node.lock === 'force'
+                  ? '🔒 force-lock'
+                  : '🔑 spoof-lock';
           return (
             <div
               key={id}
@@ -130,40 +152,40 @@ export function LanView() {
                 'w-32 border p-2 text-center',
                 breached
                   ? 'border-primary bg-[#0a1a0f]'
-                  : isObjective
+                  : probed && node.honeypot
                     ? 'border-danger'
-                    : 'border-border',
+                    : isObjective && probed
+                      ? 'border-danger'
+                      : 'border-border',
               ].join(' ')}
             >
               <div
                 className={[
                   'text-[10px] tracking-[0.3em]',
-                  isObjective ? 'text-danger' : 'text-accent',
+                  probed && node.honeypot
+                    ? 'text-danger'
+                    : isObjective && probed
+                      ? 'text-danger'
+                      : 'text-accent',
                 ].join(' ')}
               >
-                {KIND_LABEL[node.kind]}
+                {probed ? KIND_LABEL[node.kind] : 'UNIDENTIFIED'}
               </div>
               <div className="text-[9px] text-muted mt-0.5">
-                {breached ? '✓ owned' : node.locked ? '🔒 locked' : 'open'}
+                {breached ? '✓ owned' : lockLine}
               </div>
-              <div className="flex items-center justify-center gap-1 mt-2">
+              <div className="flex items-center justify-center gap-1 mt-2 flex-wrap">
                 {scannable && (
-                  <button
-                    type="button"
-                    onClick={() => act('scan', id)}
-                    className="px-2 py-0.5 border border-border text-muted hover:border-accent hover:text-accent text-[9px] tracking-widest"
-                  >
-                    SCAN
-                  </button>
+                  <Btn label="SCAN" onClick={() => act('scan', id)} />
                 )}
-                {forceable && (
-                  <button
-                    type="button"
-                    onClick={() => act('force', id)}
-                    className="px-2 py-0.5 border border-border text-muted hover:border-danger hover:text-danger text-[9px] tracking-widest"
-                  >
-                    FORCE
-                  </button>
+                {probeable && (
+                  <Btn label="PROBE" onClick={() => act('probe', id)} />
+                )}
+                {attemptable && (
+                  <>
+                    <Btn label="FORCE" danger onClick={() => act('force', id)} />
+                    <Btn label="SPOOF" onClick={() => act('spoof', id)} />
+                  </>
                 )}
               </div>
             </div>
@@ -180,5 +202,30 @@ export function LanView() {
         )}
       </div>
     </HackOverlay>
+  );
+}
+
+function Btn({
+  label,
+  onClick,
+  danger,
+}: {
+  label: string;
+  onClick: () => void;
+  danger?: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={[
+        'px-2 py-0.5 border text-[9px] tracking-widest',
+        danger
+          ? 'border-border text-muted hover:border-danger hover:text-danger'
+          : 'border-border text-muted hover:border-accent hover:text-accent',
+      ].join(' ')}
+    >
+      {label}
+    </button>
   );
 }

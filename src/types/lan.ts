@@ -6,11 +6,16 @@
 
 export type LanNodeKind = 'entry' | 'gate' | 'objective' | 'relay' | 'decoy';
 
+/** What opens a node: nothing, a brute Force, or a forged-identity Spoof. */
+export type LanLock = 'none' | 'force' | 'spoof';
+
 export interface LanNode {
   id: string;
   kind: LanNodeKind;
-  /** A locked node must be Forced (or Spoofed, later) before it's breached. */
-  locked: boolean;
+  /** Which verb legitimately opens this node (revealed by Probe). */
+  lock: LanLock;
+  /** A trap — Forcing or Spoofing it spikes the trace and never breaches. */
+  honeypot?: boolean;
 }
 
 export interface LanGraph {
@@ -26,12 +31,14 @@ export interface LanState {
   graph: LanGraph;
   /** Node ids the player can see (fog-of-war reveals via Scan). */
   discovered: string[];
+  /** Node ids whose kind + lock are known (revealed by Probe). */
+  probed: string[];
   /** Node ids the player owns / has moved past (entry starts breached). */
   breached: string[];
   objectiveReached: boolean;
 }
 
-export type LanVerb = 'scan' | 'force';
+export type LanVerb = 'scan' | 'probe' | 'force' | 'spoof';
 
 export interface LanAction {
   verb: LanVerb;
@@ -46,4 +53,6 @@ export interface LanActionResult {
   revealed: string[];
   /** Whether the action was legal + did something. */
   ok: boolean;
+  /** True when the attempt was wrong (wrong verb / honeypot) → trace spike. */
+  spiked?: boolean;
 }
