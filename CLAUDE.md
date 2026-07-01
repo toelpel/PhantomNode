@@ -166,7 +166,7 @@ These are the deltas from the 2001 original. Use them to keep the game feeling c
 - **Information density is the aesthetic.** Show the IP, the tick, the RAM %, the bounce hop count. Hide nothing.
 - **Mouse-first, but keyboard always works.** Drag-drop, click, double-click, right-click menu. Plus optional Terminal commands that mirror every UI action.
 - **Every minute is in-game time.** 1 tick = 1 in-game minute = 0.5s real time (configurable later). Wall-clock pressure matters.
-- **Sound is part of the game** (not yet implemented): typing clicks, modem dial, trace alarm rising tone, log-deletion chime.
+- **Sound is part of the game** (✅ implemented via procedural Web Audio in `engine/SoundEngine.ts`): typing clicks, modem dial, trace alarm rising tone, log-deletion chime, 60Hz ambient hum.
 - **Glitch is reserved for danger.** `.glitch` text fires only when the trace passes 75% or when an NPC reveals a twist. Don't decorate with it.
 - **Generated, not scripted.** Server pool, mission pool, NPC names all procgen'd from seeded RNG so each save feels unique.
 
@@ -195,28 +195,50 @@ Vite + React + TS + Tailwind. Theme tokens. Zustand `gameStore` + `playerStore`.
 - `GameOver` overlay with stats + initialize-new-identity reset.
 - Procedural sound for every UI click, proxy bypass, password char lock-in, trace warning, credit gain, mission complete, gateway seizure, plus 60Hz ambient hum during sessions.
 
-### Phase 4 — Story & NPCs (seeded)
-- Two-faction system (HELIX cyan / VANCE orange) live in mission data + mail.
-- Mail story beats at rating 20 (HELIX hook), 40 (VANCE counter-offer), 60 ([REDACTED] conspiracy hint).
+### Phase 4 — Story & NPCs (seeded) ✅ DONE
+- Two-faction system (HELIX cyan / VANCE orange) live in mission data + mail; accepting a faction contract auto-aligns the player (`gameStore` faction set).
+- Mail story beats gated on rating (HELIX hook, VANCE counter-offer, [REDACTED] conspiracy hint).
 - NPC agents drift between nodes on the NetMap with pulse rings + hover tooltips (`GHOST_7`, `ECHO_3`, `SHARD`).
 - Boot mail from previous gateway owner — sets the Phantom Node arc.
 - Boot sequence with warnings about FSB trace AI and gateway signature.
 
-### Phase 5 — Modern Surface (planned)
-Crypto wallet + exchange (the StockMarket is the stepping stone). IoT mesh missions. Cloud bucket leaks. Social-engineering phishing minigame. AI-defender enemy that adapts to bypass patterns. Real LAN suite (Scan/Probe/Spoof/Force). IRC app for live broker / NPC chat.
+### Phase 4.5 — Playability & Antagonist ✅ DONE (was "carry-over todos")
+The Phase-4 game-critic review flagged the "watching bars" problem. All of it shipped except one polish item.
+- ✅ **Skill-based PasswordCracker.** Continuous cursor sweep; player clicks [LOCK]/Space to freeze on the sweet-spot. Miss = +5% trace, escalating to +12% in lockout mode after 3 misses. Software version widens the sweet-spot and slows the cursor. (`components/hacking/PasswordCracker.tsx`)
+- ✅ **Skill-based ProxyBreaker.** Each layer is a cipher; player clicks the 4-symbol sequence in order from a 6–10 symbol pool. Wrong click = +3% trace + reshuffle. Higher software version shrinks the pool and extends the timer. (`components/hacking/ProxyBreaker.tsx`)
+- ✅ **Mission board refresh.** `MissionEngine.generateProcgen()` tops the board up to 3 fresh procgen contracts every 300 ticks whenever fewer than 4 are open, biased toward discovered servers. Hand-written `MISSIONS` are the lore-anchored set. Game can't run out. (`store/gameStore.ts` ~L232)
+- ⚠️ **Modem-dial Connecting audio — PARTIAL.** The composed 2s sound exists (`SoundEngine.modemHandshake()`: crackle → arpeggio handshake → carrier-lock fade) and fires on mount, but it is **decoupled** from the on-screen text LINES — audio and visual tick independently. Remaining work: sync the LINES to the audio phases.
+- ✅ **Sound palette pass.** Noise bursts, `keyThock`, `proxyCrunch` (sawtooth sweep), 60Hz + 300Hz sub-bass ambient hum, plus the full synthesized SFX set. No asset files. (`engine/SoundEngine.ts`)
+- ✅ **Adversarial AI antagonist — GHOST_7 arc.** `nemesisStore` tracks a bounce-hop histogram + observed hacks. `Nemesis` ladder fires pattern-comment mail at stages 3/7, then counter-hacks that disable a tool for 60–110 ticks (stage 12) and 120 ticks (stage 18); stage 25 unlocks the finale mail. Full-screen `GhostInterrupt` intrusions when hostility ≥ 60. (`store/nemesisStore.ts`, `engine/Nemesis.ts`, `components/os/GhostInterrupt.tsx`)
+- ✅ **Branching Phantom Node S1 finale.** `m-S1-finale` targets `gov-fsb` and only appears once a faction is set + rating ≥ 50. (`data/missions.ts`, `engine/MissionEngine.ts`)
+- ✅ **World hardens after breach.** `hardenServer()` tightens a target's security/proxies after each completed mission up to a cap, then `decayHardening()` drifts it back toward baseline every 1500 ticks. `WorldEvents` fires stock shocks / news / mail on completion. (`store/gameStore.ts` ~L476, `engine/WorldEvents.ts`)
 
-**Carry-over todos from the Phase 4 game-critic review** (do these before Phase 5 surface work; they fix the "watching bars" problem):
-- **Skill-based PasswordCracker.** Replace auto-tick with clickable char-lock: every 600ms cycling row freezes for 800ms on the correct char surrounded by 2 decoys. Player clicks the right glyph to lock it. Higher cracker version = longer freeze window. Wrong click = +6% trace.
-- **Skill-based ProxyBreaker.** Drop the auto-tick. Each layer = 4-symbol cipher; player clicks symbols in order from a pool. Software version reduces pool size 8 → 6 → 4. Time-pressured under continuous trace.
-- **Mission board refresh.** `MissionEngine.generateRandom(rating)` factory spawns 3 fresh procgen missions every ~300 ticks. Hand-written `MISSIONS` const becomes lore-anchored set, the rest is procgen with seeded RNG. Game can't end at mission 15.
-- **Modem-dial Connecting phase audio.** Replace the 5 hardcoded `LINES` with a 2-second composed sound: white-noise crackle → two-tone handshake → carrier lock. The visual lines stay; sound carries the moment.
-- **Sound palette pass.** `SoundEngine` is all sine/square at six fixed frequencies. Add: modem dial-up arpeggio, key-thock layer, proxy-bypass crunch. Make the gateway hum sub-bass (60Hz too quiet at gain 0.012).
-- **Adversarial AI antagonist — GHOST_7 arc.** Add `nemesisStore` tracking the player's preferred bounce hops (rolling histogram). After mission 5, GHOST_7 mails comments on patterns ("you always pivot through isp-alpha, don't you?"). After mission 10, breaching her decoy spawns a counter-hack: 60-tick window where one of your software tools fails. Pays off the seed-mail tease.
-- **Branching Phantom Node S1 finale.** Three of the 12 missions become story-flagged: m-003 sets `faction='helix'` and locks m-004/m-008. Add mission `m-S1-finale` that only spawns when faction set + rep ≥ 50, target gov-fsb, payload = previous owner's identity. Pays off mail-001 cliffhanger.
-- **World hardens after breach.** Hacking a corp adds +1 proxy + 1 sec next time. Banks freeze accounts so the next bank_transfer rewards less. Academic nodes go offline for a week. Right now topology is static — every player takes the same paths.
+### Phase 5 — Modern Surface (partially built)
+Original plan: Crypto wallet + exchange, IoT mesh missions, Cloud bucket leaks, social-engineering phishing minigame, AI-defender that adapts to bypass patterns, real LAN suite (Scan/Probe/Spoof/Force), IRC app.
+
+**Already shipped ahead of schedule** (undocumented until now — audited 2026-07-01):
+- **MasteryEngine** — two-path autopilot: OUTCLASS (tool version ≫ target security → zero trace penalty) and MASTERY (earned by hand-playing minigames perfectly → +5% trace per autopilot use). (`engine/MasteryEngine.ts`, `components/hacking/AutopilotButton.tsx`)
+- **BrokerMarket** — 12 sectors with rolling demand; every 240 ticks one goes HOT (1.6×), three WARM (1.25×), rest COLD (0.55×). `WorldEvents` can spike a sector, triggering a SHARD broker mail with deadline. (`engine/BrokerMarket.ts`, `types/sector.ts`)
+- **DiscoveryEngine** — scanner range L1–L5, ghost detection, probe ticks; masked/ghosted vs fully-discovered servers on the NetMap. (`engine/DiscoveryEngine.ts`)
+- **LootForge + Vault** — procedurally forged stolen-asset contents (filename, fake owner, IBAN, amounts) held in a sellable/deliverable `Vault` inventory. Replaces the spec's "Bank" app. (`engine/LootForge.ts`, `components/apps/Vault.ts`, `types/loot.ts`)
+- **Sector side-channels** — freelance actions in the AccessTerminal per sector (e.g. finance "SWEEP DORMANT", crypto "SKIM HOT WALLET") paying credits at a trace cost. (`types/sector.ts`)
+- **Achievements** — first blood, veteran, liquid, respected, underground elite, ghosted, etc. (`engine/Achievements.ts`)
+- **IRC relay app** ✅ (built 2026-07-01) — underground chat with channel rail (#uplink / #market / #underground + gated ~ghost DM). Ambient NPC banter, SHARD broker-demand posts on the 240-tick BrokerMarket window, GHOST_7 taunts once the nemesis makes contact. Player can type; ambient channels reply sometimes, GHOST_7 always. Chat is ephemeral (not persisted). Content pools in `data/irc.ts`, scheduling in `engine/IrcEngine.ts` (`tickIrc` from gameStore), state in `store/ircStore.ts`, UI in `components/apps/IRC.tsx`.
+- **Diegetic trainer onboarding** ✅ (built 2026-07-01) — ECHO_3 walks new agents through the first three jobs in-character over #uplink, no tutorial popups. Beats fire on real milestones: first contract accepted (`trainerOnAccept` in `acceptMission`) teaches bounce routes; each of the first three completions (`trainerOnComplete` in `completeMission`, keyed off `completedMissions.length`) teaches trace/scrub/spend, then graduates and ties into the Phantom Node arc. Multi-line beats stagger like typing. Progress in `ircStore` (`trainerAcceptFired`/`trainerCompleteStep`), lines in `data/irc.ts`.
+
+**Still genuinely remaining for Phase 5:**
+- IoT mesh missions, Cloud bucket leaks, social-engineering phishing minigame.
+- AI-defender that adapts to bypass patterns (distinct from GHOST_7's route-histogram antagonism).
+- Real LAN suite (Scan/Probe/Spoof/Force).
+- Crypto wallet + on-chain exchange proper (StockMarket + BrokerMarket are the stepping stones).
 
 ### Phase 6+ — Polish & Live
-Save/load to IndexedDB, multiple agent slots, async ghost data, achievements, Steam/itch deploy, mobile/touch.
+Save/load: **localStorage persistence is live** (`engine/Persistence.ts`, `Persistence.load()` on boot) — IndexedDB migration still pending. Remaining: multiple agent slots, async ghost data, Steam/itch deploy, mobile/touch. (Achievements already exist, see Phase 5.)
+
+### Known gaps / debt (audited 2026-07-01)
+- **Test coverage is thin.** Vitest is set up (`npm test`, `vitest.config.ts`, node env) with 38 tests covering `rng`, `TraceEngine`, `MissionEngine`, and `IrcEngine` pure helpers. Still uncovered: NetworkEngine, Nemesis ladder, BrokerMarket rotation, WorldEvents, the store reducers, and all components. Engines that mutate stores need a store-reset harness before they're testable.
+- **Modem-dial audio (Phase 4.5) not synced** to the Connecting text LINES.
+- **Lint debt (pre-existing):** `AccessTerminal.tsx` has a rules-of-hooks error; PasswordCracker/BankWash have exhaustive-deps warnings; WorldEvents has a useless-escape warning.
 
 ---
 
@@ -258,3 +280,19 @@ These are decisions I made autonomously where the spec was ambiguous or could be
 - **Atmosphere is a feature.** Extra flavor lines, glitch flickers, and CRT effects beyond literal spec are welcome — see `memory/feedback_spec_atmosphere.md`.
 - **Procgen with seeded RNG** (`mulberry32` or similar). Save the seed, not the output.
 - **No third-party UI kits.** Build the OS chrome from Tailwind primitives — kits will fight the sharp-corner aesthetic.
+
+---
+
+## Agent skills
+
+### Issue tracker
+
+Issues and PRDs live in GitHub Issues on `toelpel/PhantomNode`, managed via the `gh` CLI. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+Default triage vocabulary — `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context — one `CONTEXT.md` + `docs/adr/` at the repo root. See `docs/agents/domain.md`.

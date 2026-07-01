@@ -28,6 +28,8 @@ import {
   nemesisOnFinaleAccept,
 } from '../engine/Nemesis';
 import { useNemesisStore } from './nemesisStore';
+import { useIrcStore } from './ircStore';
+import { tickIrc, trainerOnAccept, trainerOnComplete } from '../engine/IrcEngine';
 
 interface GameState {
   clock: GameClock;
@@ -113,6 +115,7 @@ const APP_TITLE: Record<AppType, string> = {
   hardware: 'gateway.exe',
   stocks: 'market.exe',
   vault: 'vault.exe',
+  irc: 'irc.exe',
 };
 
 const APP_DEFAULT_SIZE: Record<AppType, { width: number; height: number }> = {
@@ -124,6 +127,7 @@ const APP_DEFAULT_SIZE: Record<AppType, { width: number; height: number }> = {
   hardware: { width: 560, height: 440 },
   stocks: { width: 560, height: 380 },
   vault: { width: 680, height: 460 },
+  irc: { width: 600, height: 420 },
 };
 
 /**
@@ -284,6 +288,9 @@ export const useGameStore = create<GameState>((set, get) => ({
 
     // Nemesis cooldown tick.
     tickNemesis(nextTick);
+
+    // Underground relay chatter (ambient banter, broker shifts, GHOST_7).
+    tickIrc(nextTick);
 
     // Achievement checks every 10 ticks.
     if (nextTick % 10 === 0) {
@@ -454,6 +461,8 @@ export const useGameStore = create<GameState>((set, get) => ({
       read: false,
       faction: mission.faction,
     });
+    // Trainer onboarding — first contract accepted teaches bounce routes.
+    trainerOnAccept(get().clock.tick);
   },
 
   completeMission: (id, elapsedTicks) => {
@@ -472,6 +481,11 @@ export const useGameStore = create<GameState>((set, get) => ({
     usePlayerStore.getState().markMissionCompleted(id);
     usePlayerStore.getState().recordHack();
     useNetworkStore.getState().setActiveMissionTarget(null);
+    // Trainer onboarding — beats fire on the first three completed jobs.
+    trainerOnComplete(
+      usePlayerStore.getState().completedMissions.length,
+      get().clock.tick,
+    );
 
     const targetServer = getServerById(mission.targetServerId);
     if (targetServer && targetServer.type !== 'gateway') {
@@ -607,6 +621,8 @@ export const useGameStore = create<GameState>((set, get) => ({
     useNemesisStore.getState().reset();
     // BrokerMarket spikes live in module state — same per-run guarantee.
     BrokerMarket.reset();
+    // The relay log is ephemeral per identity too.
+    useIrcStore.getState().reset();
     set({
       clock: { tick: 0, speed: 1, paused: false },
       credits: 5000,

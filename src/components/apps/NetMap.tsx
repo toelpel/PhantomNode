@@ -853,6 +853,7 @@ function RouteSummary({
       <div>
         <span className="text-muted">TARGET</span>{' '}
         <span className="text-primary tracking-widest">{target.name}</span>
+        <span className="text-muted ml-2">{target.ip}</span>
         <span className="text-muted ml-3">
           via {route.length - 1} hop{route.length - 1 === 1 ? '' : 's'}
         </span>

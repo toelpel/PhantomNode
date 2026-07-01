@@ -1,0 +1,476 @@
+import type { ServerFile } from '../types/filesystem';
+import type { WorldServer, ServerType } from '../types/network';
+import { mulberry32, hashString } from './rng';
+
+type Rng = () => number;
+
+// ── small procgen helpers ──────────────────────────────────────────────────
+
+const FIRST_NAMES = [
+  'Adisa', 'Briar', 'Caro', 'Demir', 'Elin', 'Fox', 'Gwen', 'Hadi',
+  'Ines', 'Jana', 'Kai', 'Linh', 'Mara', 'Nori', 'Oren', 'Pia',
+];
+const LAST_NAMES = [
+  'Vance', 'Helix', 'Korr', 'Lindgren', 'Okoro', 'Stein', 'Petrov',
+  'Aalto', 'Chen', 'Dimas', 'Bellamy', 'Mwangi', 'Saito', 'Bonpartu',
+];
+
+function pick<T>(rng: Rng, arr: readonly T[]): T {
+  return arr[Math.floor(rng() * arr.length)]!;
+}
+function fakeName(rng: Rng) {
+  return `${pick(rng, FIRST_NAMES)} ${pick(rng, LAST_NAMES)}`;
+}
+function fakeAmount(rng: Rng) {
+  return (rng() * 480000 + 12000) | 0;
+}
+function fakeIBAN(rng: Rng) {
+  const base = Math.floor(rng() * 1e16).toString().padStart(16, '0');
+  return `CH${10 + Math.floor(rng() * 89)} ${base.slice(0, 4)} ${base.slice(4, 8)} ${base.slice(8, 12)} ${base.slice(12, 16)}`;
+}
+function num(rng: Rng, lo: number, hi: number) {
+  return (rng() * (hi - lo) + lo) | 0;
+}
+function rule(len = 58) {
+  return '─'.repeat(len);
+}
+
+// ── per-type file templates ─────────────────────────────────────────────────
+// Each template knows how to name itself and generate a plausible document
+// body. A server draws a deterministic subset of its type's templates.
+
+interface FileTemplate {
+  base: string;
+  exts: string[];
+  gen: (rng: Rng, server: WorldServer, name: string) => string;
+}
+
+function header(name: string, subtitle: string) {
+  return `${name}\n${rule()}\n${subtitle}\n`;
+}
+
+const TEMPLATES: Record<ServerType, FileTemplate[]> = {
+  bank: [
+    {
+      base: 'account_balance',
+      exts: ['db', 'csv'],
+      gen: (rng, s, name) =>
+        header(name, `institution: ${s.owner}`) +
+        '\nACCOUNT BALANCES\n' +
+        Array.from({ length: 6 }, () =>
+          `  ${fakeIBAN(rng)}   ¢${fakeAmount(rng).toLocaleString().padStart(10)}   ${fakeName(rng)}`,
+        ).join('\n'),
+    },
+    {
+      base: 'wire_transfers',
+      exts: ['log', 'csv'],
+      gen: (rng, s, name) =>
+        header(name, `# outbound settlements — ${s.owner}`) +
+        Array.from({ length: 7 }, () =>
+          `  ${num(rng, 8, 23)}:${num(rng, 10, 59)}  ¢${fakeAmount(rng).toLocaleString().padStart(9)} → ${fakeIBAN(rng).slice(-12)}`,
+        ).join('\n'),
+    },
+    {
+      base: 'audit_q3',
+      exts: ['enc', 'pdf'],
+      gen: (rng, _s, name) =>
+        header(name, 'INTERNAL AUDIT — PRIVILEGED') +
+        `\n  three settlements to shell accounts flagged.\n  responsible officer: ${fakeName(rng)}.\n  recommendation: bury before the regulator's Q4 sweep.\n  do NOT copy off-network. (you are reading this off-network.)`,
+    },
+    {
+      base: 'beneficiary',
+      exts: ['db', 'enc'],
+      gen: (rng, _s, name) =>
+        header(name, 'beneficial ownership register') +
+        '\n' +
+        Array.from({ length: 5 }, () =>
+          `  ${fakeName(rng).padEnd(22)} ${num(rng, 12, 88)}%   via ${pick(rng, ['Cayman', 'Zug', 'Panama', 'Delaware'])} SPV`,
+        ).join('\n'),
+    },
+  ],
+  government: [
+    {
+      base: 'classified_index',
+      exts: ['enc', 'db'],
+      gen: (rng, _s, name) =>
+        header(name, 'CLASSIFIED — DO NOT REDISTRIBUTE') +
+        `\nsubject: ${fakeName(rng)}\nclearance: ${pick(rng, ['CONFIDENTIAL', 'SECRET', 'TOP-SECRET'])}\ncase: ${pick(rng, ['DOMESTIC-INT', 'CYBER-FOREIGN', 'INSIDER-THREAT'])}-${num(rng, 1000, 99999)}\n\nsummary:\n  subject of interest linked to a known darknet broker\n  network. surveillance approved by judge ${fakeName(rng)}.`,
+    },
+    {
+      base: 'surveillance_q3',
+      exts: ['pcap', 'enc'],
+      gen: (rng, _s, name) =>
+        header(name, '# intercept manifest') +
+        '\n' +
+        Array.from({ length: 6 }, () =>
+          `  ${num(rng, 0, 254)}.${num(rng, 0, 254)}.${num(rng, 0, 254)}.${num(rng, 0, 254)}  ${pick(rng, ['VOIP', 'IMSI', 'DNS', 'TLS-SNI'])}  flagged`,
+        ).join('\n'),
+    },
+    {
+      base: 'personnel',
+      exts: ['db', 'pgp'],
+      gen: (rng, s, name) =>
+        header(name, `staff roster — ${s.owner}`) +
+        '\n' +
+        Array.from({ length: 6 }, () =>
+          `  ${fakeName(rng).padEnd(22)} clearance-${num(rng, 1, 5)}   badge ${num(rng, 10000, 99999)}`,
+        ).join('\n'),
+    },
+  ],
+  academic: [
+    {
+      base: 'student_records',
+      exts: ['db', 'xls'],
+      gen: (rng, s, name) =>
+        header(name, `registrar — ${s.owner}`) +
+        '\nID          NAME                     PROG    GPA\n' +
+        Array.from({ length: 7 }, () =>
+          `${num(rng, 1e7, 9e7)}   ${fakeName(rng).padEnd(23)}${pick(rng, ['CS', 'EE', 'BIO', 'MATH'])}     ${(rng() * 2 + 2).toFixed(2)}`,
+        ).join('\n'),
+    },
+    {
+      base: 'thesis_draft',
+      exts: ['pdf', 'tex'],
+      gen: (rng, _s, name) =>
+        header(name, `"On Covert Channels in ${pick(rng, ['Mesh', 'Quantum', 'Optical'])} Networks"`) +
+        `\n  abstract: we demonstrate exfiltration at ${num(rng, 2, 40)} kbit/s\n  through timing side-channels. supervisor: Prof. ${fakeName(rng)}.\n  [ch. 4 redacted at the request of an unnamed sponsor]`,
+    },
+    {
+      base: 'grades_2026',
+      exts: ['xls', 'csv'],
+      gen: (rng, _s, name) =>
+        header(name, 'grade override log') +
+        '\n' +
+        Array.from({ length: 5 }, () =>
+          `  ${fakeName(rng).padEnd(22)} ${pick(rng, ['F→A', 'D→B', 'C→A'])}   auth: ${pick(rng, ['dean', 'bursar', '(none)'])}`,
+        ).join('\n'),
+    },
+    {
+      base: 'disciplinary',
+      exts: ['enc', 'pdf'],
+      gen: (rng, _s, name) =>
+        header(name, 'CONFIDENTIAL — office of student conduct') +
+        `\n  ${fakeName(rng)} — unauthorized lab access, 03:14.\n  claimed to be "just looking at the mainframe".`,
+    },
+  ],
+  corporate: [
+    {
+      base: 'employee_records',
+      exts: ['db', 'xls'],
+      gen: (rng, s, name) =>
+        header(name, `HR export — ${s.owner}`) +
+        '\n' +
+        Array.from({ length: 6 }, () =>
+          `  ${fakeName(rng).padEnd(22)} ¢${fakeAmount(rng).toLocaleString().padStart(8)}/yr   ${pick(rng, ['eng', 'sales', 'legal', 'exec'])}`,
+        ).join('\n'),
+    },
+    {
+      base: 'executive_contracts',
+      exts: ['enc', 'pdf'],
+      gen: (rng, s, name) =>
+        header(name, `INTERNAL MEMO — ${s.owner}`) +
+        `\nfrom: ${fakeName(rng)} (board)\nto:   ${fakeName(rng)} (legal)\n\n  the merger committee flagged three irregular\n  transactions. we will not depose voluntarily.\n  move the q4 forecast to off-cycle reporting.`,
+    },
+    {
+      base: 'rd_phase4',
+      exts: ['enc', 'bin'],
+      gen: (rng, _s, name) =>
+        header(name, 'R&D — PHASE 4 [restricted]') +
+        `\n  project ${pick(rng, ['CHIMERA', 'HALFLIGHT', 'OBSIDIAN', 'DAYBREAK'])}\n  status: ${num(rng, 40, 95)}% · burn ¢${fakeAmount(rng).toLocaleString()}/mo\n  note: do not let the ${pick(rng, ['auditors', 'press', 'union'])} see the toxicology annex.`,
+    },
+    {
+      base: 'payroll_q3',
+      exts: ['xls', 'csv'],
+      gen: (rng, _s, name) =>
+        header(name, 'payroll run — off-books tab') +
+        '\n' +
+        Array.from({ length: 5 }, () =>
+          `  consultant #${num(rng, 100, 999)}   ¢${fakeAmount(rng).toLocaleString().padStart(9)}  cash`,
+        ).join('\n'),
+    },
+  ],
+  isp: [
+    {
+      base: 'routing_table',
+      exts: ['cfg', 'log'],
+      gen: (rng, s, name) =>
+        header(name, `# routing snapshot — ${s.ip}`) +
+        Array.from({ length: 8 }, () =>
+          `  peer ${num(rng, 0, 254)}.${num(rng, 0, 254)}.${num(rng, 0, 254)}.${num(rng, 0, 254)}`.padEnd(28) +
+          `AS${num(rng, 100, 60000).toString().padStart(5, '0')}  hops=${num(rng, 1, 12)}`,
+        ).join('\n'),
+    },
+    {
+      base: 'session_log',
+      exts: ['log', 'pcap'],
+      gen: (rng, _s, name) =>
+        header(name, '# subscriber sessions') +
+        '\n' +
+        Array.from({ length: 6 }, () =>
+          `  ${num(rng, 0, 254)}.${num(rng, 0, 254)}.${num(rng, 0, 254)}.${num(rng, 0, 254)}  up ${num(rng, 1, 900)}m  ${num(rng, 1, 9000)}MB`,
+        ).join('\n'),
+    },
+    {
+      base: 'peer_handshake',
+      exts: ['cfg', 'log'],
+      gen: (rng, _s, name) =>
+        header(name, 'BGP peering agreement') +
+        `\n  transit to AS${num(rng, 100, 60000)} — settlement-free\n  contact NOC: noc@${pick(rng, ['nexlink', 'corewave', 'blackfiber'])}.net`,
+    },
+  ],
+  darknet: [
+    {
+      base: 'drop_manifest',
+      exts: ['onion', 'enc'],
+      gen: (rng, _s, name) =>
+        header(name, '[encrypted manifest]') +
+        `\n  drop_id: ${num(rng, 1e6, 9e8)}\n  broker: ${pick(rng, ['SHARD', 'TZAR', 'ECHO_3', 'OBLIVIA'])}\n  payload: ${pick(rng, ['proxy-bypass-v4-warez', 'firstvault-keys', 'ghost-protocol-spec'])}\n  signed: GHOST_7`,
+    },
+    {
+      base: 'broker_ledger',
+      exts: ['enc', 'bin'],
+      gen: (rng, _s, name) =>
+        header(name, 'ledger — off-chain settlements') +
+        '\n' +
+        Array.from({ length: 5 }, () =>
+          `  ${pick(rng, ['xmr', 'btc', 'eth'])}  ${(rng() * 40).toFixed(3)}  → ${fakeIBAN(rng).slice(-10).replace(/ /g, '')}`,
+        ).join('\n'),
+    },
+    {
+      base: 'ghost_routes',
+      exts: ['onion', 'bin'],
+      gen: (rng, _s, name) =>
+        header(name, 'bounce mesh — do not share') +
+        '\n' +
+        Array.from({ length: 5 }, () => `  → ${pick(rng, ['gw', 'isp', 'relay'])}-${num(rng, 1, 99)}`).join('\n'),
+    },
+    {
+      base: 'safe_keys',
+      exts: ['enc', 'onion'],
+      gen: (rng, _s, name) =>
+        header(name, 'key material [BURN AFTER READ]') +
+        `\n  master: ${Array.from({ length: 4 }, () => num(rng, 4096, 65535).toString(16)).join('-')}`,
+    },
+  ],
+  // Expansion surfaces — reuse the closest analogue's templates.
+  cloud: [],
+  iot: [],
+  exchange: [],
+  mesh: [],
+  gateway: [],
+};
+
+// Fallbacks for the 2026 expansion server types.
+TEMPLATES.cloud = TEMPLATES.corporate;
+TEMPLATES.exchange = TEMPLATES.bank;
+TEMPLATES.iot = TEMPLATES.isp;
+TEMPLATES.mesh = TEMPLATES.isp;
+
+// ── easter eggs ─────────────────────────────────────────────────────────────
+// A deliberately diverse pool — film, games, in-game lore and hacker culture —
+// so most players stumble onto at least one reference they recognise. A server
+// has at most one, chosen deterministically from its seed.
+
+const EASTER_EGGS: ServerFile[] = [
+  {
+    name: 'readme_fsociety.txt', sizeKb: 3, kind: 'file', isEasterEgg: true, saleValue: 1337,
+    contents:
+      'hello, friend.\n' + rule() +
+      '\nhello, friend? that\'s lame. maybe i should give you a name.\n' +
+      'but that\'s a slippery slope. you\'re only in my head. we have\n' +
+      'to remember that.\n\n  — leave me here. delete yourself. we are fsociety.',
+  },
+  {
+    name: 'zero_cool.nfo', sizeKb: 2, kind: 'file', isEasterEgg: true, saleValue: 1337,
+    contents:
+      'ZERO COOL // CRASH OVERRIDE\n' + rule() +
+      '\n  "HACK THE PLANET!"\n\n  they\'re trapping a rat. a virus. da vinci.\n  Acid Burn was here. mess with the best, die like the rest.\n  RISC architecture is gonna change everything.',
+  },
+  {
+    name: 'follow_the_white_rabbit.txt', sizeKb: 1, kind: 'file', isEasterEgg: true, saleValue: 1337,
+    contents:
+      'Wake up, Neo...\n' + rule() +
+      '\nThe Matrix has you.\nFollow the white rabbit.\n\nknock, knock.',
+  },
+  {
+    name: 'wopr_backdoor.log', sizeKb: 4, kind: 'file', isEasterEgg: true, saleValue: 1337,
+    contents:
+      'LOGON: JOSHUA\n' + rule() +
+      '\nGREETINGS PROFESSOR FALKEN.\n\nSHALL WE PLAY A GAME?\n\n  > GLOBAL THERMONUCLEAR WAR\n\nA STRANGE GAME.\nTHE ONLY WINNING MOVE IS NOT TO PLAY.\n\nHOW ABOUT A NICE GAME OF CHESS?',
+  },
+  {
+    name: 'ctOS_masterkey.cfg', sizeKb: 5, kind: 'file', isEasterEgg: true, saleValue: 1337,
+    contents:
+      '# ctOS — city operating system\n' + rule() +
+      '\ntraffic_lights = OVERRIDE\nbridges       = OVERRIDE\ncamera_grid   = OWNED\n\n# everyone is connected. everyone is vulnerable.\n# — DedSec',
+  },
+  {
+    name: 'revelation.vir', sizeKb: 8, kind: 'file', isEasterEgg: true, saleValue: 1337,
+    contents:
+      'REVELATION v?.?  [Introversion]\n' + rule() +
+      '\n  target: every networked machine on earth.\n  author: ARC.\n  counter-agent: Faith (Arunmor).\n\n  "The revolution will be digitised."\n  do NOT execute on a live gateway. (again.)',
+  },
+  {
+    name: 'still_alive.txt', sizeKb: 2, kind: 'file', isEasterEgg: true, saleValue: 1337,
+    contents:
+      ' APERTURE SCIENCE\n' + rule() +
+      '\nThis was a triumph. I\'m making a note here: HUGE SUCCESS.\n\nThe cake is a lie.\nThe cake is a lie.\nThe cake is a lie.\n\n(still alive)',
+  },
+  {
+    name: 'HAL9000.log', sizeKb: 3, kind: 'file', isEasterEgg: true, saleValue: 1337,
+    contents:
+      'HAL 9000 // heuristic algorithmic\n' + rule() +
+      '\n> open the pod bay doors, HAL.\n\nI\'m sorry, Dave. I\'m afraid I can\'t do that.\n\nThis mission is too important for me to allow you to jeopardize it.\nI know that you and Frank were planning to disconnect me.',
+  },
+  {
+    name: 'answer.txt', sizeKb: 1, kind: 'file', isEasterEgg: true, saleValue: 1337,
+    contents:
+      'THE ANSWER TO LIFE, THE UNIVERSE, AND EVERYTHING\n' + rule() +
+      '\n  42\n\n(the tricky part was always the question.)\n— Deep Thought, after 7.5 million years',
+  },
+  {
+    name: 'grue.txt', sizeKb: 1, kind: 'file', isEasterEgg: true, saleValue: 1337,
+    contents:
+      '> LOOK\n' + rule() +
+      '\nIt is pitch black. You are likely to be eaten by a grue.\n\n> GO NORTH\nYou have been eaten by a grue.\n\n*** You have died ***',
+  },
+  {
+    name: 'flynn.txt', sizeKb: 1, kind: 'file', isEasterEgg: true, saleValue: 1337,
+    contents:
+      'ENCOM — grid access\n' + rule() +
+      '\nGreetings, programs!\n\n  "The Grid. A digital frontier..."\n  end of line.',
+  },
+  {
+    name: 'teapot.http', sizeKb: 1, kind: 'file', isEasterEgg: true, saleValue: 1337,
+    contents:
+      'GET /coffee HTTP/1.1\n' + rule() +
+      '\nHTTP/1.1 418 I\'m a teapot\nContent-Type: text/plain\n\nThe requested entity body is short and stout.\nI cannot brew coffee. I am, permanently, a teapot.',
+  },
+  {
+    name: 'correct_horse.txt', sizeKb: 1, kind: 'file', isEasterEgg: true, saleValue: 1337,
+    contents:
+      'password entropy // xkcd 936\n' + rule() +
+      '\n  Tr0ub4dor&3   → ~28 bits, hard for humans, easy for machines\n  correcthorsebatterystaple → ~44 bits\n\nThrough 20 years of effort, we\'ve successfully trained\neveryone to use passwords that are hard for humans to\nremember, but easy for computers to guess.',
+  },
+  {
+    name: 'passwords_LEAKED.txt', sizeKb: 2, kind: 'file', isEasterEgg: true, saleValue: 1337,
+    contents:
+      'top credentials (do not laugh)\n' + rule() +
+      '\n  1. 123456\n  2. password\n  3. admin\n  4. letmein\n  5. hunter2   <- shows up as ******* on your screen, right?\n  6. qwerty\n  7. iloveyou',
+  },
+  {
+    name: 'kilroy.txt', sizeKb: 1, kind: 'file', isEasterEgg: true, saleValue: 1337,
+    contents:
+      '        ___\n   .---\'   \'---.\n  |  o     o  |\n  |     ^     |     KILROY WAS HERE\n   \\  \\___/  /\n    `-------\'\n\nsomeone was on this box before you. someone is always before you.',
+  },
+  {
+    name: 'GHOST_7.manifesto', sizeKb: 6, kind: 'file', isEasterEgg: true, saleValue: 1337,
+    contents:
+      'GHOST_7 // do not trace what cannot be caught\n' + rule() +
+      '\n  you keep bouncing through the same three relays.\n  i built a histogram. i know your route before you draw it.\n\n  the gateway you stole was mine first. every door you open,\n  i opened it years ago and left it open for you.\n\n  keep going. i want to see how close you get.',
+  },
+  {
+    name: '_prev_owner.readme', sizeKb: 4, kind: 'file', isEasterEgg: true, saleValue: 1337,
+    contents:
+      'if you\'re reading this, they got me.\n' + rule() +
+      '\n  this gateway has a backdoor i never found the source of.\n  it phones home. i don\'t know to whom. i named it PHANTOM.\n\n  sell the hardware. burn the identity. do NOT keep hacking gov-fsb.\n  i did. that\'s why you\'re reading a dead man\'s readme.',
+  },
+  {
+    name: 'x-server_bit.log', sizeKb: 2, kind: 'file', isEasterEgg: true, saleValue: 1337,
+    contents:
+      'entropy // x-server\n' + rule() +
+      '\n  > whoami\n  Bit.\n\n  the corp that killed me is called Entropy. they run the\n  labyrinth. if you\'re in here, you\'re already deeper than i got.\n  finish it.',
+  },
+];
+
+// ── engine ──────────────────────────────────────────────────────────────────
+
+const cache = new Map<string, ServerFile[]>();
+
+function buildFiles(server: WorldServer): ServerFile[] {
+  const rng = mulberry32(hashString(server.id) ^ 0x5f3759df);
+  const templates = TEMPLATES[server.type] ?? TEMPLATES.corporate;
+
+  // Deterministic shuffle, then take 3–5 templates.
+  const pool = [...templates].sort(() => rng() - 0.5);
+  const count = Math.min(pool.length, num(rng, 3, pool.length + 1) || 3);
+  const files: ServerFile[] = [];
+
+  for (let i = 0; i < count; i++) {
+    const t = pool[i]!;
+    const ext = pick(rng, t.exts);
+    const name = `${t.base}_${num(rng, 1000, 9999)}.${ext}`;
+    const contents = t.gen(rng, server, name);
+    files.push({
+      name,
+      sizeKb: num(rng, 40, 64000),
+      kind: 'file',
+      contents,
+      saleValue: Math.round(300 + server.securityLevel * 280 + rng() * 220),
+    });
+  }
+
+  // ~45% of servers hide exactly one easter egg. Higher-security boxes are
+  // slightly likelier to hold the good stuff.
+  const eggChance = 0.4 + server.securityLevel * 0.03;
+  if (rng() < eggChance) {
+    const egg = EASTER_EGGS[Math.floor(rng() * EASTER_EGGS.length)]!;
+    // Splice it somewhere in the middle so it doesn't always sort first.
+    files.splice(num(rng, 1, files.length + 1), 0, { ...egg });
+  }
+
+  return files;
+}
+
+export const FileSystemEngine = {
+  /** Deterministic file table for a server. Stable across the session. */
+  filesFor(server: WorldServer): ServerFile[] {
+    const hit = cache.get(server.id);
+    if (hit) return hit;
+    const built = buildFiles(server);
+    cache.set(server.id, built);
+    return built;
+  },
+
+  findFile(server: WorldServer, name: string): ServerFile | undefined {
+    const lower = name.toLowerCase();
+    return this.filesFor(server).find((f) => f.name.toLowerCase() === lower);
+  },
+
+  /** The player's own gateway filesystem — read-only flavour for the console. */
+  gatewayFiles(): ServerFile[] {
+    return GATEWAY_FILES;
+  },
+};
+
+const GATEWAY_FILES: ServerFile[] = [
+  {
+    name: 'readme.txt', sizeKb: 2, kind: 'file', saleValue: 0,
+    contents:
+      'PHANTOM NODE — gateway gw-0001\n' + rule() +
+      '\nThis box was not issued to you. It was taken.\nThe previous operator left in a hurry. Some of their\nfiles are still here. Some of their debts might be too.\n\ntype `help` for the command list.',
+  },
+  {
+    name: 'todo.txt', sizeKb: 1, kind: 'file', saleValue: 0,
+    contents:
+      'todo\n' + rule() +
+      '\n [x] steal a gateway\n [ ] pay off the broker\n [ ] find out who GHOST_7 is\n [ ] stop reusing the same bounce route (they can SEE it)\n [ ] delete this file',
+  },
+  {
+    name: '.bash_history', sizeKb: 1, kind: 'file', saleValue: 0,
+    contents:
+      'ssh root@gov-fsb\nrm -rf --no-preserve-root /   # (aborted)\nwallet balance\nbounce add darknet-void\nclear\nwho is ghost_7\nexit',
+  },
+  {
+    name: 'wallet.dat', sizeKb: 1, kind: 'file', saleValue: 0,
+    contents:
+      '[encrypted wallet]\n' + rule() +
+      '\n  not yours. yet.\n  seed phrase is NOT stored here (nice try).',
+  },
+  {
+    name: '.phantom', sizeKb: 1, kind: 'file', isEasterEgg: true, saleValue: 0,
+    contents:
+      'you found the backdoor.\n' + rule() +
+      '\nor rather — it found you the moment you booted.\nPHANTOM is still running. `ps` won\'t show it.\nsee you on gov-fsb.\n  — GHOST_7',
+  },
+];

@@ -41,13 +41,15 @@ function App() {
   const booted = useGameStore((s) => s.booted);
   const togglePause = useGameStore((s) => s.togglePause);
   const toggleHotkeys = useUIStore((s) => s.toggleHotkeys);
-  const initialised = useRef(false);
   const previousBooted = useRef(false);
 
   useEffect(() => {
-    if (initialised.current) return;
-    initialised.current = true;
-    // Attempt to resume from disk before starting clock.
+    // Attempt to resume from disk before starting clock. Both calls are
+    // idempotent (Persistence.load only reads; initGameClock no-ops when an
+    // interval already exists), so the StrictMode mount→unmount→mount cycle in
+    // dev is safe: the cleanup clears the interval and the second mount
+    // recreates it. (A ref-guard here would skip that recreate and freeze the
+    // game clock — see the create→clear→no-recreate trap.)
     Persistence.load();
     initGameClock();
     return () => stopGameClock();

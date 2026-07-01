@@ -1,6 +1,7 @@
 import type { StolenAsset, AssetKind } from '../types/loot';
 import type { MissionType } from '../types/game';
 import type { WorldServer } from '../types/network';
+import type { ServerFile } from '../types/filesystem';
 import { mulberry32, shortToken } from './rng';
 
 type Rng = () => number;
@@ -167,6 +168,35 @@ export const LootForge = {
       saleValue: Math.round(
         300 + opts.server.securityLevel * 280 + rng() * 220,
       ),
+      sold: false,
+      fromMissionType: opts.missionType,
+      forMissionId: opts.missionId ?? null,
+    };
+  },
+
+  /**
+   * Forge a stolen asset from a *specific* file the player chose to download.
+   * Unlike {@link forge}, the filename and contents are not invented — they
+   * come straight off the server's deterministic file table, so what you
+   * `cat` is exactly what lands in the vault.
+   */
+  fromFile(opts: {
+    server: WorldServer;
+    file: ServerFile;
+    tick: number;
+    missionType: MissionType | null;
+    missionId?: string | null;
+  }): StolenAsset {
+    const seqId = ++SEQ;
+    return {
+      id: `asset-${seqId}-${shortToken(opts.tick * 1009 + seqId * 17)}`,
+      kind: opts.file.kind,
+      filename: opts.file.name,
+      sourceServerId: opts.server.id,
+      sourceServerName: opts.server.name,
+      acquiredTick: opts.tick,
+      contents: opts.file.contents,
+      saleValue: opts.file.saleValue,
       sold: false,
       fromMissionType: opts.missionType,
       forMissionId: opts.missionId ?? null,

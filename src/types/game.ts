@@ -24,7 +24,8 @@ export type AppType =
   | 'store'
   | 'hardware'
   | 'stocks'
-  | 'vault';
+  | 'vault'
+  | 'irc';
 
 export interface WindowState {
   id: string;

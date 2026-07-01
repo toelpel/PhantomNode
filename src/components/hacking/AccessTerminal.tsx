@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useGameStore } from '../../store/gameStore';
 import { useNetworkStore } from '../../store/networkStore';
 import { usePlayerStore } from '../../store/playerStore';
@@ -6,7 +6,11 @@ import { getServerById } from '../../data/servers';
 import { MissionEngine } from '../../engine/MissionEngine';
 import { MasteryEngine } from '../../engine/MasteryEngine';
 import { LootForge } from '../../engine/LootForge';
+import { FileSystemEngine } from '../../engine/FileSystemEngine';
+import { ShellEngine, type ShellLine } from '../../engine/ShellEngine';
 import { SoundEngine } from '../../engine/SoundEngine';
+import type { ServerFile } from '../../types/filesystem';
+import type { StolenAsset } from '../../types/loot';
 import { HackOverlay } from './HackOverlay';
 import { AutopilotButton } from './AutopilotButton';
 import { useUIStore } from '../../store/uiStore';
@@ -65,53 +69,24 @@ export function AccessTerminal() {
 
   if (!target) return null;
 
-  const fakeListing =
-    target.type === 'bank'
-      ? [
-          'account_balance.db   [44.2 MB]',
-          'wire_transfers.log   [9.4 MB]',
-          'audit_q3.enc        [12.1 MB]',
-        ]
-      : target.type === 'government'
-        ? [
-            'classified_index.db [62.0 MB]',
-            'surveillance_q3.enc [38.7 MB]',
-            'personnel.db        [18.0 MB]',
-          ]
-        : target.type === 'academic'
-          ? [
-              'student_records.db  [22.0 MB]',
-              'grades_2026.xls     [4.1 MB]',
-              'disciplinary.enc    [3.0 MB]',
-            ]
-          : [
-              'employee_records_2026.db [12.4 MB]',
-              'executive_contracts.enc  [3.2 MB]',
-              'payroll_q3.xls           [8.1 MB]',
-            ];
+  // Real, deterministic file table for this box (see FileSystemEngine). What
+  // the player sees listed is exactly what they can `cat` and download.
+  const files = FileSystemEngine.filesFor(target);
+  // Copying a file is the steal_file action; keep it out of the verb buttons —
+  // the file rows are its affordance.
+  const buttonActions = visibleActions.filter((a) => a.type !== 'steal_file');
+  const path = `/data/${target.type === 'bank' ? 'finance' : 'personnel'}`;
 
-  const handleAction = (label: string) => {
-    SoundEngine.uiClick();
-    if (requiredAction && label !== requiredAction) {
-      wrongActionsRef.current += 1;
-      const s = useNetworkStore.getState().session;
-      if (s) {
-        useNetworkStore.setState({
-          session: { ...s, traceProgress: Math.min(100, s.traceProgress + 8) },
-        });
-      }
-      return;
+  const bumpTrace = (amount: number) => {
+    const s = useNetworkStore.getState().session;
+    if (s) {
+      useNetworkStore.setState({
+        session: { ...s, traceProgress: Math.min(100, s.traceProgress + amount) },
+      });
     }
-    // Forge loot for the vault.
-    const matchedMissionType =
-      visibleActions.find((a) => a.label === label)?.type ?? null;
-    const tick = useGameStore.getState().clock.tick;
-    const asset = LootForge.forge({
-      server: target,
-      missionType: activeMission?.type ?? matchedMissionType,
-      tick,
-      missionId: activeMission?.id ?? null,
-    });
+  };
+
+  const deliverAsset = (asset: StolenAsset) => {
     usePlayerStore.getState().addAsset(asset);
     const deliverableForMission =
       activeMission &&
@@ -139,14 +114,57 @@ export function AccessTerminal() {
     setPhase('cleaning');
   };
 
+  const handleAction = (label: string) => {
+    SoundEngine.uiClick();
+    if (requiredAction && label !== requiredAction) {
+      wrongActionsRef.current += 1;
+      bumpTrace(8);
+      return;
+    }
+    // Forge loot for the vault (non-file actions: delete / transfer / …).
+    const matchedMissionType =
+      visibleActions.find((a) => a.label === label)?.type ?? null;
+    const tick = useGameStore.getState().clock.tick;
+    const asset = LootForge.forge({
+      server: target,
+      missionType: activeMission?.type ?? matchedMissionType,
+      tick,
+      missionId: activeMission?.id ?? null,
+    });
+    deliverAsset(asset);
+  };
+
+  // Download a *specific* chosen file — solves the "always a random file"
+  // problem: the asset is forged straight from the file the player picked.
+  const grabFile = (file: ServerFile) => {
+    SoundEngine.uiClick();
+    // Copying a file == the COPY FILE verb. If the contract wants something
+    // else, this counts as a wrong action.
+    if (requiredAction && requiredAction !== 'COPY FILE') {
+      wrongActionsRef.current += 1;
+      bumpTrace(8);
+      return;
+    }
+    const tick = useGameStore.getState().clock.tick;
+    const asset = LootForge.fromFile({
+      server: target,
+      file,
+      tick,
+      missionType: activeMission?.type ?? 'steal_file',
+      missionId: activeMission?.id ?? null,
+    });
+    deliverAsset(asset);
+  };
+
   const engageAutopilot = useCallback(() => {
     autopilotRef.current = true;
-    // Diegetic: muscle memory picks the correct verb instantly. If the
-    // mission required a specific action, fire it; otherwise pick the
-    // first visible one (freelance).
-    const chosen =
-      requiredAction ?? visibleActions[0]?.label ?? 'COPY FILE';
-    handleAction(chosen);
+    // Diegetic: muscle memory acts instantly. A steal contract (or freelance)
+    // grabs the first file off the box; anything else fires its verb.
+    if ((!requiredAction || requiredAction === 'COPY FILE') && files[0]) {
+      grabFile(files[0]);
+    } else {
+      handleAction(requiredAction ?? buttonActions[0]?.label ?? 'COPY FILE');
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [requiredAction, visibleActions]);
 
@@ -177,37 +195,160 @@ export function AccessTerminal() {
     >
       <div className="border border-border bg-background p-3 text-[11px] text-primary font-mono mb-4">
         <div className="text-muted mb-1">
-          {'> '}ls /data/{target.type === 'bank' ? 'finance' : 'personnel'}/
+          {'> '}ls {path}/
         </div>
-        {fakeListing.map((f) => (
-          <div key={f} className="text-primary">
-            {'  '}
-            {f}
-          </div>
-        ))}
-        <div className="mt-2 text-muted">
-          {'> '}awaiting input <span className="cursor-blink">▌</span>
+        <div className="max-h-40 overflow-y-auto">
+          {files.map((f) => (
+            <button
+              key={f.name}
+              type="button"
+              onClick={() => grabFile(f)}
+              title="download this file → vault"
+              className="group flex w-full items-center justify-between text-left px-1 py-0.5 text-primary hover:bg-surface hover:text-accent"
+            >
+              <span>
+                {'  '}
+                {f.name}
+              </span>
+              <span className="text-muted group-hover:text-accent">
+                {f.sizeKb.toLocaleString()} KB{' '}
+                <span className="opacity-0 group-hover:opacity-100">↓ download</span>
+              </span>
+            </button>
+          ))}
+        </div>
+        <div className="mt-1 text-muted text-[9px] italic">
+          click a file to download it — or drop into the shell below
         </div>
       </div>
 
-      <div className="flex items-center justify-center gap-2 flex-wrap">
-        {visibleActions.map((a) => (
-          <button
-            key={a.label}
-            type="button"
-            onClick={() => handleAction(a.label)}
-            className="px-3 py-2 border border-border text-muted hover:border-accent hover:text-accent text-[11px] tracking-widest"
-          >
-            [ {a.label} ]
-          </button>
-        ))}
-      </div>
+      {buttonActions.length > 0 && (
+        <div className="flex items-center justify-center gap-2 flex-wrap">
+          {buttonActions.map((a) => (
+            <button
+              key={a.label}
+              type="button"
+              onClick={() => handleAction(a.label)}
+              className="px-3 py-2 border border-border text-muted hover:border-accent hover:text-accent text-[11px] tracking-widest"
+            >
+              [ {a.label} ]
+            </button>
+          ))}
+        </div>
+      )}
       <div className="text-center text-[9px] text-muted mt-4 tracking-widest italic">
         wrong action = +8% trace · read the briefing
       </div>
 
+      <RemoteShell
+        target={target}
+        onDownload={grabFile}
+        onLeave={() => setPhase('cleaning')}
+      />
+
       <SideChannelStrip target={target} />
     </HackOverlay>
+  );
+}
+
+const SHELL_TONE: Record<string, string> = {
+  default: 'text-primary',
+  muted: 'text-muted',
+  accent: 'text-accent',
+  primary: 'text-primary',
+  danger: 'text-danger',
+  egg: 'text-[#e0a020]',
+};
+
+/**
+ * A live shell into the compromised host. Mirrors the mouse actions for
+ * power users: `ls`, `cat <file>`, `download <file>`, `logs`, `disconnect`.
+ */
+function RemoteShell({
+  target,
+  onDownload,
+  onLeave,
+}: {
+  target: import('../../types/network').WorldServer;
+  onDownload: (file: ServerFile) => void;
+  onLeave: () => void;
+}) {
+  const [lines, setLines] = useState<
+    Array<{ prompt?: string; body: ShellLine[] }>
+  >([
+    {
+      body: [
+        { text: `logged in as root@${target.name}`, tone: 'accent' },
+        { text: 'type `help` · `ls` · `cat <file>` · `download <file>`', tone: 'muted' },
+      ],
+    },
+  ]);
+  const [input, setInput] = useState('');
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    scrollRef.current?.scrollTo(0, scrollRef.current.scrollHeight);
+  }, [lines]);
+
+  const submit = () => {
+    const raw = input;
+    setInput('');
+    SoundEngine.keyThock?.();
+    const res = ShellEngine.run(raw, { mode: 'remote', server: target });
+    if (res.clear) {
+      setLines([]);
+    } else {
+      setLines((l) => [...l, { prompt: raw, body: res.lines }]);
+    }
+    if (res.download) onDownload(res.download);
+    if (res.disconnect) onLeave();
+  };
+
+  return (
+    <div className="mt-5 border-t border-border pt-3">
+      <div className="text-[9px] tracking-[0.3em] text-muted mb-2">
+        ⌨ REMOTE SHELL · root@{target.ip}
+      </div>
+      <div
+        className="border border-border bg-background p-2 font-mono text-[10px] cursor-text"
+        onClick={() => inputRef.current?.focus()}
+      >
+        <div ref={scrollRef} className="max-h-28 overflow-y-auto leading-relaxed">
+          {lines.map((entry, i) => (
+            <div key={i}>
+              {entry.prompt !== undefined && (
+                <div>
+                  <span className="text-primary">root@{target.name}</span>
+                  <span className="text-muted"># </span>
+                  <span className="text-primary">{entry.prompt}</span>
+                </div>
+              )}
+              {entry.body.map((l, j) => (
+                <div key={j} className={SHELL_TONE[l.tone ?? 'default']}>
+                  {l.text || ' '}
+                </div>
+              ))}
+            </div>
+          ))}
+        </div>
+        <div className="flex items-center pt-1">
+          <span className="text-primary">root@{target.name}</span>
+          <span className="text-muted"># </span>
+          <input
+            ref={inputRef}
+            spellCheck={false}
+            autoComplete="off"
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') submit();
+            }}
+            className="flex-1 bg-transparent outline-none text-primary ml-1"
+          />
+        </div>
+      </div>
+    </div>
   );
 }
 

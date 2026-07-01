@@ -21,13 +21,13 @@ export class MissionEngine {
 
   /**
    * Tier curve — the player can see tier-1 trainer jobs at boot, then
-   * unlocks new tiers every ~8 rep.
+   * unlocks a new tier every 8 rep: tier = floor(rating/8)+1, clamped 1..5.
    *
-   *   rating  0..3  → tier 1   (trainer)
-   *   rating  4..11 → tier 2
-   *   rating 12..19 → tier 3
-   *   rating 20..27 → tier 4
-   *   rating 28+    → tier 5
+   *   rating  0..7  → tier 1   (trainer)
+   *   rating  8..15 → tier 2
+   *   rating 16..23 → tier 3
+   *   rating 24..31 → tier 4
+   *   rating 32+    → tier 5
    */
   static tierForRating(rating: number): number {
     return Math.min(5, Math.max(1, Math.floor(rating / 8) + 1));

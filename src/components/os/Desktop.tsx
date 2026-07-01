@@ -18,6 +18,7 @@ import { SoftwareStore } from '../apps/SoftwareStore';
 import { HardwareManager } from '../apps/HardwareManager';
 import { StockMarket } from '../apps/StockMarket';
 import { Vault } from '../apps/Vault';
+import { IRC } from '../apps/IRC';
 import { HackSession } from '../hacking/HackSession';
 import type { AppType } from '../../types/game';
 
@@ -30,6 +31,7 @@ const APP_REGISTRY: Record<AppType, () => ReactElement> = {
   hardware: () => <HardwareManager />,
   stocks: () => <StockMarket />,
   vault: () => <Vault />,
+  irc: () => <IRC />,
 };
 
 export function Desktop() {

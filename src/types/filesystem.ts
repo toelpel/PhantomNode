@@ -1,0 +1,27 @@
+import type { AssetKind } from './loot';
+
+/**
+ * A file that lives on a server. Unlike the old model — where LootForge
+ * invented a random filename at grab-time — a server's file table is
+ * *deterministic*: generated once from a seed derived from the server id, so
+ * the same box always shows the same files (and the same file you `cat` is the
+ * one you `download`). See {@link FileSystemEngine}.
+ */
+export interface ServerFile {
+  /** Full name incl. extension, e.g. `account_balance_4821.db`. */
+  name: string;
+  /** Display size in KB — purely cosmetic. */
+  sizeKb: number;
+  /**
+   * What kind of asset this becomes when stolen. Almost always `file`; the
+   * darknet occasionally holds `trace` dossiers etc. Used so the Vault renders
+   * the right label/colour.
+   */
+  kind: AssetKind;
+  /** Readable body — shown by `cat` and stored on the StolenAsset. */
+  contents: string;
+  /** Resale value on the broker desk if sold rather than delivered. */
+  saleValue: number;
+  /** A hidden reference (film / game / lore / hacker-culture). Rare. */
+  isEasterEgg?: boolean;
+}
