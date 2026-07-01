@@ -1,9 +1,10 @@
+import { useMemo, useState } from 'react';
 import { useGameStore } from '../../store/gameStore';
 import { useNetworkStore } from '../../store/networkStore';
 import { useUIStore } from '../../store/uiStore';
 import { useMobileStore } from '../../store/mobileStore';
 import { SoundEngine } from '../../engine/SoundEngine';
-import { Persistence } from '../../engine/Persistence';
+import { Persistence, type SlotMeta } from '../../engine/Persistence';
 
 const SPEEDS = [1, 2, 4] as const;
 
@@ -26,7 +27,21 @@ export function MobileSystemMenu() {
   const openSettings = useUIStore((s) => s.openSettings);
   const pushToast = useUIStore((s) => s.pushToast);
 
+  const [showLoad, setShowLoad] = useState(false);
+  // Recompute the slot list whenever the load panel opens so a fresh save shows.
+  const slots = useMemo<SlotMeta[]>(
+    () => (showLoad ? Persistence.listSlots() : []),
+    [showLoad],
+  );
+
   if (!open) return null;
+
+  const loadSlot = (id: string) => {
+    if (Persistence.load(id)) {
+      SoundEngine.uiClick();
+      close();
+    }
+  };
 
   const doSave = () => {
     SoundEngine.uiClick();
@@ -107,6 +122,44 @@ export function MobileSystemMenu() {
 
         <div className="flex flex-col gap-2">
           <MenuRow label="SAVE STATE" hint="write to active slot" onClick={doSave} />
+          <MenuRow
+            label="LOAD SESSION"
+            hint={showLoad ? 'pick a slot' : 'restore a saved slot'}
+            onClick={() => {
+              SoundEngine.uiClick();
+              setShowLoad((v) => !v);
+            }}
+          />
+          {showLoad && (
+            <div className="border border-border max-h-[40vh] overflow-y-auto">
+              {slots.length === 0 ? (
+                <div className="px-3 py-3 text-muted type-micro">
+                  No saved sessions.
+                </div>
+              ) : (
+                slots.map((s) => (
+                  <button
+                    key={s.id}
+                    type="button"
+                    onClick={() => loadSlot(s.id)}
+                    className="tap w-full flex items-center justify-between px-3 h-14 border-b border-border last:border-b-0 text-left active:bg-primary-ghost"
+                  >
+                    <span className="min-w-0">
+                      <span className="type-data text-primary truncate block">
+                        {s.name}
+                      </span>
+                      <span className="type-micro text-muted tracking-wide">
+                        DAY {s.dayCount} · ¢{s.credits.toLocaleString()} · RTG {s.rating}
+                      </span>
+                    </span>
+                    <span className="type-micro text-accent tracking-widest ml-2 shrink-0">
+                      LOAD ›
+                    </span>
+                  </button>
+                ))
+              )}
+            </div>
+          )}
           <MenuRow
             label="SETTINGS"
             hint="audio · motion · display"
