@@ -6,6 +6,11 @@ export function NewsTicker() {
   // Duplicate for seamless marquee loop.
   const items = [...news, ...news];
 
+  // Keep a constant reading speed regardless of how many headlines are queued:
+  // the track scrolls one full set (-50%), so scale the duration by item count.
+  // ~7s per headline reads comfortably; clamped so it never crawls or races.
+  const duration = Math.min(600, Math.max(60, news.length * 7));
+
   return (
     <div
       className="fixed top-0 left-0 right-0 z-[9990] overflow-hidden phosphor"
@@ -15,7 +20,10 @@ export function NewsTicker() {
         borderBottom: '1px solid #1e2430',
       }}
     >
-      <div className="ticker-track h-full items-center text-[11px] tracking-wider font-mono leading-[22px]">
+      <div
+        className="ticker-track h-full items-center text-[11px] tracking-wider font-mono leading-[22px]"
+        style={{ animationDuration: `${duration}s` }}
+      >
         {items.map((item, i) => (
           <span
             key={`${item.id}-${i}`}
