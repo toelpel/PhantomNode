@@ -12,10 +12,10 @@ import { AutopilotButton } from './AutopilotButton';
 
 const TRACK_WIDTH = 480;
 const CURSOR_TICK_MS = 16; // ~60fps
-const WRONG_TRACE_BUMP = 5;
-const MAX_SWEET_WIDTH = 48; // even v5 can't trivialise this
-const MIN_CURSOR_SPEED = 2.4; // even v5 still feels brisk
-const MISS_LIMIT = 3; // 3 misses on a single slot = phase abort
+const WRONG_TRACE_BUMP = 4;
+const MAX_SWEET_WIDTH = 56; // even v5 can't trivialise this
+const MIN_CURSOR_SPEED = 2.0; // even v5 still feels brisk
+const MISS_LIMIT = 4; // misses on a single slot before the lock hardens
 
 /**
  * Lockpick-style PasswordCracker.
@@ -36,9 +36,7 @@ export function PasswordCracker() {
   const setPhase = useNetworkStore((s) => s.setPhase);
   const setPhaseProgress = useNetworkStore((s) => s.setPhaseProgress);
   const cracker = usePlayerStore((s) => {
-    const ordered = [...s.software]
-      .filter((x) => x.category === 'password_cracker')
-      .sort((a, b) => b.version - a.version);
+    const ordered = s.usableSoftware('password_cracker');
     const sabotaged = disabledToolId();
     // If GHOST_7 disabled the player's top cracker, drop to the next-best.
     return ordered.find((x) => x.id !== sabotaged) ?? ordered[0];
@@ -68,8 +66,8 @@ export function PasswordCracker() {
   const [lockout, setLockout] = useState(false);
 
   const cursorSpeed = useMemo(() => {
-    const base = Math.max(MIN_CURSOR_SPEED, 5.6 - version * 0.55 + strength * 0.4);
-    return lockout ? base * 2 : base;
+    const base = Math.max(MIN_CURSOR_SPEED, 4.4 - version * 0.5 + strength * 0.35);
+    return lockout ? base * 1.6 : base;
   }, [version, strength, lockout]);
 
   const masteryForWidth = usePlayerStore((s) => s.mastery.password_cracker);
@@ -78,10 +76,10 @@ export function PasswordCracker() {
     // — you get better at *playing*, you never skip. Lockout still halves it.
     const base = Math.min(
       MAX_SWEET_WIDTH,
-      Math.max(26, 20 + version * 8 - strength * 4),
+      Math.max(32, 26 + version * 8 - strength * 4),
     );
     const withPerk = base + MasteryEngine.sweetSpotBonus(masteryForWidth);
-    return lockout ? Math.max(16, withPerk / 2) : withPerk;
+    return lockout ? Math.max(20, withPerk * 0.7) : withPerk;
   }, [version, strength, lockout, masteryForWidth]);
 
   const [activeSlot, setActiveSlot] = useState(credPreSolved);
@@ -182,7 +180,7 @@ export function PasswordCracker() {
         useUIStore.getState().pushToast({
           kind: 'warning',
           title: 'LOCK HARDENED',
-          body: 'sweet spot halved · cursor doubled. finish the job.',
+          body: 'narrower band · faster cursor. finish the job.',
           ttl: 4000,
         });
       }
@@ -278,7 +276,7 @@ export function PasswordCracker() {
                   : 'text-muted'
             }
           >
-            {lockout ? 'LOCK HARDENED · 2× SPEED · ½ MARGIN' : `MISS ${misses}/${MISS_LIMIT}`}
+            {lockout ? 'LOCK HARDENED · FASTER · NARROWER' : `MISS ${misses}/${MISS_LIMIT}`}
           </span>
         </div>
       }

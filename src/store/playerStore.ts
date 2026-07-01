@@ -64,10 +64,10 @@ interface PlayerState {
     perfect: boolean,
   ) => void;
   upgradeHardware: (
-    slot: 'cpuSlots' | 'cpuLevel' | 'ramGb' | 'modemSpeed' | 'encryption' | 'scanner',
+    slot: 'cpuSlots' | 'cpuLevel' | 'ramGb' | 'modemSpeed' | 'encryption' | 'scanner' | 'gpu',
   ) => { ok: boolean; cost: number };
   hardwareUpgradeCost: (
-    slot: 'cpuSlots' | 'cpuLevel' | 'ramGb' | 'modemSpeed' | 'encryption' | 'scanner',
+    slot: 'cpuSlots' | 'cpuLevel' | 'ramGb' | 'modemSpeed' | 'encryption' | 'scanner' | 'gpu',
   ) => number;
   buySoftware: (id: string) => { ok: boolean; cost: number };
   /** Queue a free software gift for the player to claim (skips owned/dupes). */
@@ -125,7 +125,26 @@ const DEFAULT_HARDWARE: PlayerHardware = {
   modemSpeed: 1,
   encryption: 1,
   scanner: 1,
+  gpu: 0,
 };
+
+// Ceiling per axis. Deeper than the old 5/8 tiers so a flush wallet can't buy
+// the whole tree in an evening — late upgrades are a long-tail credit sink.
+export const HARDWARE_CAPS: Record<
+  'cpuSlots' | 'cpuLevel' | 'ramGb' | 'modemSpeed' | 'encryption' | 'scanner' | 'gpu',
+  number
+> = {
+  cpuSlots: 12,
+  cpuLevel: 8,
+  ramGb: 256,
+  modemSpeed: 8,
+  encryption: 8,
+  scanner: 5,
+  gpu: 6,
+};
+
+/** Curve exponent — each level roughly doubles the last (was 1.8). */
+const HARDWARE_COST_GROWTH = 2.0;
 
 const DEFAULT_MASTERY: MasteryState = {
   proxy_bypass: 0,
@@ -150,15 +169,16 @@ const STARTER_SOFTWARE = STARTER_SOFTWARE_IDS
   .filter((s): s is Software => Boolean(s));
 
 const HARDWARE_BASE_COST: Record<
-  'cpuSlots' | 'cpuLevel' | 'ramGb' | 'modemSpeed' | 'encryption' | 'scanner',
+  'cpuSlots' | 'cpuLevel' | 'ramGb' | 'modemSpeed' | 'encryption' | 'scanner' | 'gpu',
   number
 > = {
-  cpuSlots: 1200,
-  cpuLevel: 2800,
-  ramGb: 1600,
-  modemSpeed: 900,
-  encryption: 3400,
-  scanner: 1100,
+  cpuSlots: 1800,
+  cpuLevel: 4200,
+  ramGb: 2400,
+  modemSpeed: 1400,
+  encryption: 5000,
+  scanner: 1600,
+  gpu: 4500,
 };
 
 export const usePlayerStore = create<PlayerState>((set, get) => ({
@@ -198,9 +218,18 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
       .sort((a, b) => b.version - a.version)
       .find((s) => s.category === category),
 
+  usableSoftware: (category) => {
+    const hw = get().hardware;
+    return [...get().software]
+      .filter((s) => s.category === category && RequirementsEngine.canRun(s, hw))
+      .sort((a, b) => b.version - a.version);
+  },
+
   hardwareUpgradeCost: (slot) => {
     const hw = get().hardware;
     const base = HARDWARE_BASE_COST[slot];
+    // Effective "level" driving the curve. ram doubles per tier so we count
+    // doublings; gpu starts at 0 so shift by 1 to keep the first buy at `base`.
     const levels: Record<typeof slot, number> = {
       cpuSlots: hw.cpuSlots,
       cpuLevel: hw.cpuLevel,
@@ -208,25 +237,18 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
       modemSpeed: hw.modemSpeed,
       encryption: hw.encryption,
       scanner: hw.scanner,
+      gpu: hw.gpu + 1,
     };
-    return Math.round(base * Math.pow(1.8, levels[slot] - 1));
+    return Math.round(base * Math.pow(HARDWARE_COST_GROWTH, levels[slot] - 1));
   },
 
   upgradeHardware: (slot) => {
     const cost = get().hardwareUpgradeCost(slot);
     const hw = get().hardware;
-    const cap: Record<typeof slot, number> = {
-      cpuSlots: 8,
-      cpuLevel: 5,
-      ramGb: 64,
-      modemSpeed: 5,
-      encryption: 5,
-      scanner: 5,
-    };
     const currentValue = hw[slot];
-    if (currentValue >= cap[slot]) return { ok: false, cost };
+    if (currentValue >= HARDWARE_CAPS[slot]) return { ok: false, cost };
     const next = { ...hw };
-    if (slot === 'ramGb') next.ramGb = Math.min(64, hw.ramGb * 2);
+    if (slot === 'ramGb') next.ramGb = Math.min(HARDWARE_CAPS.ramGb, hw.ramGb * 2);
     else next[slot] = (currentValue as number) + 1;
     set({ hardware: next });
     return { ok: true, cost };

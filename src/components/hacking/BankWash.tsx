@@ -71,11 +71,7 @@ export function BankWash({
 
   // Autopilot eligibility — wash mastery gates skipping the minigame.
   const mastery = usePlayerStore((s) => s.mastery.bank_wash);
-  const bankTool = usePlayerStore((s) =>
-    [...s.software]
-      .filter((x) => x.category === 'bank_tool')
-      .sort((a, b) => b.version - a.version)[0],
-  );
+  const bankTool = usePlayerStore((s) => s.usableSoftware('bank_tool')[0]);
   const eligibility = useMemo(
     () =>
       MasteryEngine.canAutopilot({

@@ -48,9 +48,7 @@ export function ProxyBreaker() {
   const setPhase = useNetworkStore((s) => s.setPhase);
   const setPhaseProgress = useNetworkStore((s) => s.setPhaseProgress);
   const proxySoftware = usePlayerStore((s) => {
-    const ordered = [...s.software]
-      .filter((x) => x.category === 'proxy_bypass')
-      .sort((a, b) => b.version - a.version);
+    const ordered = s.usableSoftware('proxy_bypass');
     const sabotaged = disabledToolId();
     return ordered.find((x) => x.id !== sabotaged) ?? ordered[0];
   });
@@ -62,16 +60,17 @@ export function ProxyBreaker() {
 
   // Difficulty tracks the TARGET, not just the tool. A sec-1 early job is a
   // small, readable pool; a mil-grade sec-5 proxy fills the glyph set. A better
-  // tool eases the pool a notch. This is what fixes "too hard at the start" —
-  // rookies hit weak targets and get a 5-glyph pool, not the full 10.
+  // tool eases the pool a notch. Deliberately gentle at the low end — rookies
+  // on weak targets get a 5-glyph pool, and even sec-5 tops out at 8, not 10.
   const poolSize = useMemo(
-    () => clamp(4 + securityLevel - Math.max(0, version - 2), MIN_POOL, MAX_POOL),
+    () => clamp(3 + securityLevel - Math.max(0, version - 2), MIN_POOL, MAX_POOL),
     [securityLevel, version],
   );
-  // More wall-clock on smaller/softer pools; a better tool trims it so power
-  // play stays tense. Time scales with the visual load rather than a flat cap.
+  // Generous wall-clock so decoding under pressure never feels frantic; a
+  // better tool trims it so power play stays tense. Time scales with the
+  // visual load rather than a flat cap.
   const layerTimeMs = useMemo(
-    () => clamp(9000 + poolSize * 800 - version * 500, 8000, 18000),
+    () => clamp(11000 + poolSize * 900 - version * 400, 9500, 20000),
     [poolSize, version],
   );
 

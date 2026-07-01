@@ -7,19 +7,23 @@ import {
   SCANNER_PROBE_TICKS_BY_LEVEL,
 } from '../../engine/DiscoveryEngine';
 import type { PlayerHardware } from '../../types/player';
+import { HARDWARE_CAPS } from '../../store/playerStore';
 
 type Slot = keyof PlayerHardware;
 
+const CAPS = HARDWARE_CAPS;
+
 const ROWS: Array<{ slot: Slot; label: string; max: number; format: (v: number) => string }> = [
-  { slot: 'cpuSlots', label: 'CPU SLOTS', max: 8, format: (v) => `${v}/8 slots` },
-  { slot: 'cpuLevel', label: 'CPU LEVEL', max: 5, format: (v) => `Level ${v}` },
-  { slot: 'ramGb', label: 'RAM', max: 64, format: (v) => `${v} GB` },
-  { slot: 'modemSpeed', label: 'MODEM', max: 5, format: (v) => `Level ${v}` },
-  { slot: 'encryption', label: 'ENCRYPTION', max: 5, format: (v) => `Level ${v}` },
+  { slot: 'cpuSlots', label: 'CPU SLOTS', max: CAPS.cpuSlots, format: (v) => `${v}/${CAPS.cpuSlots} slots` },
+  { slot: 'cpuLevel', label: 'CPU LEVEL', max: CAPS.cpuLevel, format: (v) => `Level ${v}` },
+  { slot: 'gpu', label: 'GPU', max: CAPS.gpu, format: (v) => (v === 0 ? 'none' : `Level ${v}`) },
+  { slot: 'ramGb', label: 'RAM', max: CAPS.ramGb, format: (v) => `${v} GB` },
+  { slot: 'modemSpeed', label: 'MODEM', max: CAPS.modemSpeed, format: (v) => `Level ${v}` },
+  { slot: 'encryption', label: 'ENCRYPTION', max: CAPS.encryption, format: (v) => `Level ${v}` },
   {
     slot: 'scanner',
     label: 'SCANNER',
-    max: 5,
+    max: CAPS.scanner,
     format: (v) =>
       `L${v} · ${SCANNER_RANGE_BY_LEVEL[v] ?? 1}-hop reach · ${SCANNER_PROBE_TICKS_BY_LEVEL[v] ?? 30}t probe`,
   },

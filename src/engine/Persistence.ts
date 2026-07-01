@@ -154,6 +154,8 @@ function restore(blob: AnyBlob): void {
     hardware: {
       ...blob.player.hardware,
       scanner: blob.player.hardware.scanner ?? 1,
+      // Old saves predate the GPU axis — default to "no discrete GPU".
+      gpu: blob.player.hardware.gpu ?? 0,
     },
     software: blob.player.software,
     rating: blob.player.rating,

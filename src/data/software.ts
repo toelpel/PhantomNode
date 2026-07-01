@@ -1,5 +1,9 @@
 import type { Software } from '../types/player';
 
+// Prices and hardware demands escalate steeply with version. A tool's ram/bw/gpu
+// costs are omitted when it runs on a bare starter box; the top-tier tools gate
+// on the newer axes (v4 crackers want a GPU, exfil wants bandwidth, etc.). See
+// RequirementsEngine for how a gateway's capacity is measured against these.
 export const SOFTWARE_CATALOG: Software[] = [
   // Proxy-Bypass
   {
@@ -8,7 +12,7 @@ export const SOFTWARE_CATALOG: Software[] = [
     version: 1,
     category: 'proxy_bypass',
     cpuCost: 1,
-    price: 600,
+    price: 1000,
     description: 'Breaks 1 proxy layer at a time.',
   },
   {
@@ -17,7 +21,7 @@ export const SOFTWARE_CATALOG: Software[] = [
     version: 2,
     category: 'proxy_bypass',
     cpuCost: 2,
-    price: 1400,
+    price: 2400,
     description: 'Breaks proxy layers 50% faster.',
   },
   {
@@ -26,7 +30,8 @@ export const SOFTWARE_CATALOG: Software[] = [
     version: 3,
     category: 'proxy_bypass',
     cpuCost: 3,
-    price: 2400,
+    ramCost: 8,
+    price: 4200,
     description: 'Breaks 3 layers near-simultaneously.',
   },
   {
@@ -35,7 +40,9 @@ export const SOFTWARE_CATALOG: Software[] = [
     version: 4,
     category: 'proxy_bypass',
     cpuCost: 4,
-    price: 4800,
+    ramCost: 8,
+    gpuCost: 1,
+    price: 9000,
     description: 'Counters adaptive proxy walls.',
   },
   // Password-Cracker
@@ -45,7 +52,7 @@ export const SOFTWARE_CATALOG: Software[] = [
     version: 1,
     category: 'password_cracker',
     cpuCost: 1,
-    price: 500,
+    price: 900,
     description: 'Basic dictionary + brute force.',
   },
   {
@@ -54,7 +61,7 @@ export const SOFTWARE_CATALOG: Software[] = [
     version: 2,
     category: 'password_cracker',
     cpuCost: 2,
-    price: 1800,
+    price: 3000,
     description: '2x crack speed, partial-guess assist.',
   },
   {
@@ -63,7 +70,8 @@ export const SOFTWARE_CATALOG: Software[] = [
     version: 3,
     category: 'password_cracker',
     cpuCost: 3,
-    price: 3600,
+    ramCost: 8,
+    price: 6400,
     description: '3x crack speed, supports salted hashes.',
   },
   {
@@ -72,7 +80,9 @@ export const SOFTWARE_CATALOG: Software[] = [
     version: 4,
     category: 'password_cracker',
     cpuCost: 4,
-    price: 6800,
+    ramCost: 16,
+    gpuCost: 2,
+    price: 13000,
     description: 'GPU-accelerated, breaks mil-grade keys.',
   },
   // Log Deleter
@@ -82,7 +92,7 @@ export const SOFTWARE_CATALOG: Software[] = [
     version: 1,
     category: 'log_deleter',
     cpuCost: 1,
-    price: 300,
+    price: 500,
     description: 'Manual log entry removal.',
   },
   {
@@ -91,7 +101,7 @@ export const SOFTWARE_CATALOG: Software[] = [
     version: 2,
     category: 'log_deleter',
     cpuCost: 1,
-    price: 900,
+    price: 1500,
     description: 'Cleans logs 2x faster.',
   },
   {
@@ -100,7 +110,7 @@ export const SOFTWARE_CATALOG: Software[] = [
     version: 3,
     category: 'log_deleter',
     cpuCost: 2,
-    price: 1800,
+    price: 3000,
     description: 'Cleans logs 3x faster with rollback.',
   },
   {
@@ -109,7 +119,8 @@ export const SOFTWARE_CATALOG: Software[] = [
     version: 4,
     category: 'log_deleter',
     cpuCost: 2,
-    price: 3200,
+    ramCost: 8,
+    price: 5600,
     description: 'Cleans logs 4x faster, hides metadata.',
   },
   // Trace Tracker
@@ -119,7 +130,7 @@ export const SOFTWARE_CATALOG: Software[] = [
     version: 1,
     category: 'trace_tracker',
     cpuCost: 1,
-    price: 1100,
+    price: 1900,
     description: 'Shows trace ETA on HUD.',
   },
   {
@@ -128,7 +139,7 @@ export const SOFTWARE_CATALOG: Software[] = [
     version: 2,
     category: 'trace_tracker',
     cpuCost: 1,
-    price: 2200,
+    price: 3800,
     description: 'Shows which bounce hop is being traced.',
   },
   // IP Spoofer
@@ -138,7 +149,7 @@ export const SOFTWARE_CATALOG: Software[] = [
     version: 1,
     category: 'ip_spoofer',
     cpuCost: 1,
-    price: 900,
+    price: 1500,
     description: 'Adds 1 fake bounce node to confuse trace.',
   },
   {
@@ -147,7 +158,7 @@ export const SOFTWARE_CATALOG: Software[] = [
     version: 2,
     category: 'ip_spoofer',
     cpuCost: 2,
-    price: 2800,
+    price: 4800,
     description: 'Adds 2 fake hops, slows passive trace.',
   },
   // File Copier
@@ -157,7 +168,7 @@ export const SOFTWARE_CATALOG: Software[] = [
     version: 1,
     category: 'file_copier',
     cpuCost: 1,
-    price: 400,
+    price: 700,
     description: 'Exfiltrate files at modem speed.',
   },
   {
@@ -166,7 +177,8 @@ export const SOFTWARE_CATALOG: Software[] = [
     version: 2,
     category: 'file_copier',
     cpuCost: 1,
-    price: 1200,
+    bwCost: 2,
+    price: 2200,
     description: 'Parallel chunk transfer, 2x throughput.',
   },
   // AI Disrupter — softens a server's proxy + password strength when used
@@ -177,7 +189,8 @@ export const SOFTWARE_CATALOG: Software[] = [
     version: 1,
     category: 'ai_disrupter',
     cpuCost: 2,
-    price: 2200,
+    ramCost: 8,
+    price: 3800,
     description: 'Soften target proxy/password by 1 on cleanup.',
   },
   {
@@ -186,7 +199,9 @@ export const SOFTWARE_CATALOG: Software[] = [
     version: 2,
     category: 'ai_disrupter',
     cpuCost: 3,
-    price: 5400,
+    ramCost: 16,
+    gpuCost: 1,
+    price: 10000,
     description: 'Soften by 1 + small trace reduction.',
   },
   // Bank Tool
@@ -196,7 +211,7 @@ export const SOFTWARE_CATALOG: Software[] = [
     version: 1,
     category: 'bank_tool',
     cpuCost: 2,
-    price: 3400,
+    price: 5600,
     description: 'Required for bank_transfer missions.',
   },
   {
@@ -205,7 +220,8 @@ export const SOFTWARE_CATALOG: Software[] = [
     version: 2,
     category: 'bank_tool',
     cpuCost: 2,
-    price: 6800,
+    ramCost: 8,
+    price: 12000,
     description: 'Faster transfers, bypasses 2FA.',
   },
 ];
