@@ -312,6 +312,43 @@ body,
   }
 }
 
+/* ── Mobile Shell (PRD #21) ──────────────────────────────────────────────────
+   Everything under `html.mobile` is scoped to the touch layout — the desktop
+   shell never sees these rules. */
+html.mobile,
+html.mobile body,
+html.mobile #root {
+  /* Kill page-level rubber-band / pull-to-refresh; the shell owns scrolling. */
+  overscroll-behavior: none;
+  -webkit-overflow-scrolling: touch;
+  touch-action: manipulation;
+}
+
+.mobile-shell {
+  /* Faster taps: suppress the 300ms double-tap-zoom delay on controls. */
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Toasts move off the desktop's top-right corner to a full-width strip that
+   sits clear above the bottom nav + home indicator. */
+html.mobile .toast-stack {
+  top: auto !important;
+  bottom: calc(3.5rem + env(safe-area-inset-bottom) + 8px) !important;
+  right: 8px !important;
+  left: 8px !important;
+  width: auto !important;
+}
+
+/* Touch feedback for controls that only had `:hover` states on desktop — on a
+   coarse pointer hover never fires, so give every `.tap` control a pressed
+   state. Components add `.tap` to opt in; slice 6 sweeps the rest. */
+@media (hover: none) {
+  .tap:active {
+    filter: brightness(1.25);
+  }
+}
+
 ::selection {
   background: var(--color-primary);
   color: var(--color-background);

@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { Desktop } from './components/os/Desktop';
+import { MobileShell } from './components/mobile/MobileShell';
 import { BootSequence } from './components/os/BootSequence';
 import { StartMenu } from './components/os/StartMenu';
 import { SettingsPanel } from './components/os/SettingsPanel';
@@ -8,6 +9,7 @@ import { useUIStore } from './store/uiStore';
 import { SoundEngine } from './engine/SoundEngine';
 import { useNetworkStore } from './store/networkStore';
 import { useScreenZoom } from './hooks/useScreenZoom';
+import { useIsMobile } from './hooks/useIsMobile';
 
 function openDefaultCockpit() {
   const open = useGameStore.getState().openWindow;
@@ -37,6 +39,7 @@ function openDefaultCockpit() {
 
 function App() {
   useScreenZoom();
+  const isMobile = useIsMobile();
   const initGameClock = useGameStore((s) => s.initGameClock);
   const stopGameClock = useGameStore((s) => s.stopGameClock);
   const appScreen = useGameStore((s) => s.appScreen);
@@ -66,11 +69,16 @@ function App() {
   useEffect(() => {
     // Open the default cockpit windows exactly once, on the transition into
     // 'playing' (from boot→menu→playing, or GameOver's reset back to menu).
-    if (appScreen === 'playing' && previousScreen.current !== 'playing') {
+    // The Mobile Shell has no windows, so skip the cockpit there entirely.
+    if (
+      !isMobile &&
+      appScreen === 'playing' &&
+      previousScreen.current !== 'playing'
+    ) {
       openDefaultCockpit();
     }
     previousScreen.current = appScreen;
-  }, [appScreen]);
+  }, [appScreen, isMobile]);
 
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
@@ -110,7 +118,7 @@ function App() {
     >
       {appScreen === 'boot' && <BootSequence />}
       {appScreen === 'menu' && <StartMenu />}
-      {appScreen === 'playing' && <Desktop />}
+      {appScreen === 'playing' && (isMobile ? <MobileShell /> : <Desktop />)}
       {/* Global settings overlay — sits above the StartMenu and the Desktop. */}
       <SettingsPanel />
     </div>

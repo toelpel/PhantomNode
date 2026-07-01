@@ -23,7 +23,7 @@ export function ToastStack() {
 
   return (
     <div
-      className="fixed top-[110px] right-4 z-[13000] flex flex-col gap-2 font-mono pointer-events-none"
+      className="toast-stack fixed top-[110px] right-4 z-[13000] flex flex-col gap-2 font-mono pointer-events-none"
       style={{ width: 320 }}
     >
       <AnimatePresence>

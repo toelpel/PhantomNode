@@ -7,6 +7,7 @@ import { PauseMenu } from './PauseMenu';
 import { Taskbar } from './Taskbar';
 import { TraceHUD } from './TraceHUD';
 import { TraceFrame } from './TraceFrame';
+import { TraceEscalationOverlay } from './TraceEscalationOverlay';
 import { NewsTicker } from './NewsTicker';
 import { GameOver } from './GameOver';
 import { ToastStack } from './ToastStack';
@@ -163,26 +164,6 @@ export function Desktop() {
       {/* Scanline honours the CRT toggle and stays out of the way during a
           hack so the minigames read clean. */}
       {crtEnabled && !hackActive && <div className="scanline" />}
-    </div>
-  );
-}
-
-function TraceEscalationOverlay() {
-  const progress = useNetworkStore((s) => s.trace.progress);
-  return (
-    <div className="fixed inset-0 pointer-events-none z-[15000]">
-      <div
-        className="absolute inset-0"
-        style={{
-          background:
-            'radial-gradient(circle at center, transparent 30%, rgba(255,51,85,0.18) 90%)',
-          opacity: 0.6 + progress / 250,
-          transition: 'opacity 0.4s',
-        }}
-      />
-      <div className="absolute top-7 left-1/2 -translate-x-1/2 text-danger font-mono text-xs tracking-[0.4em] glitch glow-text-red">
-        ⚠ TRACE ESCALATION · {Math.round(progress)}% · CLEAN LOGS NOW
-      </div>
     </div>
   );
 }
