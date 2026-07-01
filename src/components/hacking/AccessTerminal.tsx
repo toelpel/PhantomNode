@@ -13,6 +13,7 @@ import type { ServerFile } from '../../types/filesystem';
 import type { StolenAsset } from '../../types/loot';
 import { HackOverlay } from './HackOverlay';
 import { AutopilotButton } from './AutopilotButton';
+import { ServerSigil } from '../ui/Sigil';
 import { useUIStore } from '../../store/uiStore';
 import { SECTOR_META, SECTOR_SIDE_CHANNELS } from '../../types/sector';
 import type { MissionType } from '../../types/game';
@@ -212,6 +213,31 @@ export function AccessTerminal() {
         )
       }
     >
+      {/* Draw-on-connect: the target's generative sigil sweeps itself in as the
+          connection lands. Mounts fresh per session so the reveal plays once. */}
+      <div className="flex items-center gap-3 mb-3 pb-3 border-b border-border/60">
+        <ServerSigil
+          key={session?.id}
+          input={{
+            id: target.id,
+            type: target.type,
+            securityLevel: target.securityLevel,
+            owner: target.owner,
+            breached: true,
+          }}
+          size={44}
+          draw
+        />
+        <div className="min-w-0">
+          <div className="text-primary text-[11px] tracking-widest truncate">
+            {target.name}
+          </div>
+          <div className="text-muted text-[9px] tracking-widest">
+            {target.type.toUpperCase()} · SEC {target.securityLevel} · {target.ip}
+          </div>
+        </div>
+      </div>
+
       {isStealContract && wantedFile && (
         <div className="border border-accent/50 bg-background p-2 mb-3 text-[11px]">
           <span className="text-accent tracking-widest">◈ CONTRACT TARGET</span>

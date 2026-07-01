@@ -323,6 +323,73 @@ export function generateSigil(input: SigilServerInput): Sigil {
   };
 }
 
+// ── Destabilization (Slice 10 — GHOST_7) ──────────────────────────────────────
+/**
+ * GHOST_7 is not a drawn avatar — it is a *destabilized* server sigil. This
+ * pure helper displaces every interior vertex (and the outer polygon points)
+ * by an amount driven by `time` and `hostility`, so a rAF loop can feed it a
+ * changing `time` to make the form jitter and a rising `hostility` to make it
+ * come apart.
+ *
+ * PURE + deterministic: identical `(sigil, time, hostility)` inputs always yield
+ * identical output. No DOM, no React, no Math.random. The per-vertex seed mixes
+ * the vertex index, a quantized `time`, and a hash of the sigil id so different
+ * points drift independently but reproducibly.
+ *
+ * Displacement magnitude scales monotonically with `hostility` (0..100): at
+ * hostility 0 nothing moves; higher hostility = larger max displacement.
+ */
+export function destabilizeSigil(
+  sigil: Sigil,
+  time: number,
+  hostility: number,
+): Sigil {
+  const h = clamp(hostility, 0, 100) / 100;
+  // Max displacement (in the 48-unit space) grows linearly with hostility.
+  const amp = h * 9;
+  if (amp === 0) {
+    // Nothing to displace — return a structurally-equal clone so callers can
+    // treat the result uniformly without mutating the source.
+    return {
+      ...sigil,
+      vertices: sigil.vertices.map((v) => ({ ...v })),
+      outer: { ...sigil.outer, points: sigil.outer.points.map((p) => ({ ...p })) },
+    };
+  }
+
+  // Quantize time so consecutive frames differ but the function stays a stable,
+  // reproducible function of its inputs (no reliance on float identity).
+  const t = Math.floor(time);
+  const idHash = hashString(sigil.id);
+
+  const jitter = (index: number, axis: number): number => {
+    // Fresh deterministic stream per (vertex, axis, time-frame).
+    const seed =
+      (idHash ^ (index * 2654435761) ^ (axis * 40503) ^ (t * 2246822519)) >>> 0;
+    const r = mulberry32(seed)();
+    return (r - 0.5) * 2 * amp; // ∈ [-amp, +amp]
+  };
+
+  const vertices = sigil.vertices.map((v, i) => ({
+    x: round(v.x + jitter(i, 0)),
+    y: round(v.y + jitter(i, 1)),
+  }));
+
+  // Displace the outer form points too (offset the index space so they don't
+  // share streams with the interior vertices), scaled down so the silhouette
+  // wobbles but doesn't fully disintegrate.
+  const outerPoints = sigil.outer.points.map((p, i) => ({
+    x: round(p.x + jitter(i + 1000, 0) * 0.6),
+    y: round(p.y + jitter(i + 1000, 1) * 0.6),
+  }));
+
+  return {
+    ...sigil,
+    vertices,
+    outer: { ...sigil.outer, points: outerPoints },
+  };
+}
+
 // ── Faction emblems (Slice 7) ─────────────────────────────────────────────────
 export type FactionEmblemKey = 'helix' | 'vance';
 

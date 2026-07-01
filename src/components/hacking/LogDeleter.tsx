@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { motion, useReducedMotion } from 'framer-motion';
 import { useNetworkStore } from '../../store/networkStore';
 import { usePlayerStore } from '../../store/playerStore';
 import { getServerById } from '../../data/servers';
@@ -147,6 +148,8 @@ export function LogDeleter() {
     hops.length,
   ]);
 
+  const reduceMotion = useReducedMotion();
+
   if (!session) return null;
   const dirtyCount = hops.filter((id) => (progress[id] ?? 0) < 100).length;
 
@@ -191,7 +194,7 @@ export function LogDeleter() {
       }
     >
       <div className="space-y-1.5 my-2">
-        {hops.map((id) => {
+        {hops.map((id, idx) => {
           const server = getServerById(id);
           const pct = progress[id] ?? 0;
           const done = pct >= 100;
@@ -200,9 +203,31 @@ export function LogDeleter() {
             !done &&
             (isPriority ||
               hops.find((h) => (progress[h] ?? 0) > 0 && (progress[h] ?? 0) < 100) === id);
+          // Dissolve the row as the log is wiped: it visibly flashes primary,
+          // smears left then flies off, blurring out — never a hard cut.
+          // Staggered per line so a batch scrub (autopilot) cascades.
+          const dissolve =
+            done && !reduceMotion
+              ? {
+                  opacity: [1, 1, 0],
+                  x: [0, -4, 400],
+                  filter: ['blur(0px)', 'blur(0.5px)', 'blur(3px)'],
+                  backgroundColor: [
+                    'rgba(51,255,153,0.18)',
+                    'rgba(51,255,153,0.10)',
+                    'rgba(10,12,15,0)',
+                  ],
+                  transition: {
+                    duration: 0.35,
+                    ease: 'easeIn' as const,
+                    delay: idx * 0.05,
+                  },
+                }
+              : undefined;
           return (
-            <div
+            <motion.div
               key={id}
+              animate={dissolve}
               className={[
                 'flex items-center justify-between gap-3 p-2 border bg-background',
                 done
@@ -253,7 +278,7 @@ export function LogDeleter() {
                   <span className="text-muted">PENDING</span>
                 )}
               </div>
-            </div>
+            </motion.div>
           );
         })}
       </div>
