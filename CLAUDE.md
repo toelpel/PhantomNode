@@ -243,7 +243,13 @@ A ruthless game-critic review said the loop was "four isolated skill-check tollb
 
 Test suite grew to **89 tests** (`rng`, `TraceEngine`, `MissionEngine`, `IrcEngine`, `FileSystemEngine`, `ShellEngine`, `MasteryEngine`, `nemesisStore`, `stocks`).
 
-**Deferred from the critic pass:** ProxyBreaker still shows its answer (Simon-Says) and AccessTerminal's verb buttons remain a reading check — the file-puzzle is the real decision there now. Modem-dial audio still unsynced.
+**Follow-ups — now also done (2026-07-01):**
+- **ProxyBreaker is real deduction.** Each layer shows a substitution KEY (`engine/proxyCipher.buildKey`, cyclic → no fixed points) and a ciphered code; the player decodes and clicks the plaintext. The answer is never shown. Software version pre-decodes some positions (always ≥2 by hand); mastery pre-decodes one more from 75+ (`MasteryEngine.proxyPreSolveBonus`).
+- **AccessTerminal verbs act on a specific record.** Generalised the file-puzzle to every record-targeted verb (delete/plant/trace/drain + copy): the contract names a target by its subject-of-record, the action happens on a chosen row, wrong record = penalty (immediate verbs) or `wrong_payload` at delivery (steal/trace/plant, validated in `sendReply`). Sabotage stays a whole-server verb. `LootForge.fromFile` now derives asset kind from the verb; autopilot auto-picks the correct record.
+
+Test suite now at **170 tests** (adds `proxyCipher`, `LootForge`, and more `MasteryEngine`/`stocks` cases).
+
+**Still deferred:** Modem-dial audio (Phase 4.5) not synced to the Connecting text LINES. In-hack minigame UIs (ProxyBreaker/PasswordCracker/AccessTerminal) are unit-verified, not screenshot-verified — reaching a live hack phase needs playing the timed minigames, which don't script reliably.
 
 ### Phase 6+ — Polish & Live
 Save/load: **localStorage persistence is live** (`engine/Persistence.ts`, `Persistence.load()` on boot) — IndexedDB migration still pending. Remaining: multiple agent slots, async ghost data, Steam/itch deploy, mobile/touch. (Achievements already exist, see Phase 5.)
