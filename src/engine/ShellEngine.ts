@@ -379,7 +379,16 @@ function commonPrefix(items: string[]): string {
   return p;
 }
 
-function complete(input: string, ctx: ShellContext): ShellCompletion {
+/**
+ * The raw completion candidates for the word under the cursor, plus the
+ * verbatim `head` of the line to prepend when applying one. This is the
+ * primitive both `complete` (prefix-style) and the UI's Tab/Shift+Tab menu
+ * cycling build on.
+ */
+function candidatesFor(
+  input: string,
+  ctx: ShellContext,
+): { head: string; word: string; matches: string[] } {
   const remote = ctx.mode === 'remote' && !!ctx.server;
   const commands = remote ? REMOTE_COMMANDS : GATEWAY_COMMANDS;
 
@@ -390,28 +399,32 @@ function complete(input: string, ctx: ShellContext): ShellCompletion {
   const completingCommand = head.trim() === '';
   const lower = word.toLowerCase();
 
-  let candidates: string[];
+  let matches: string[];
   if (completingCommand) {
-    candidates = commands.filter((c) => c.startsWith(lower));
+    matches = commands.filter((c) => c.startsWith(lower));
   } else if (FILE_ARG_COMMANDS.has(firstToken.toLowerCase())) {
     const files = remote
       ? FileSystemEngine.filesFor(ctx.server!)
       : FileSystemEngine.gatewayFiles();
-    candidates = files
+    matches = files
       // Hidden files only surface once the user commits to a leading dot.
       .filter((f) => (word.startsWith('.') ? true : !f.name.startsWith('.')))
       .map((f) => f.name)
       .filter((n) => n.toLowerCase().startsWith(lower));
   } else {
-    candidates = [];
+    matches = [];
   }
+  return { head, word, matches };
+}
 
-  if (candidates.length === 0) return { line: input, suggestions: [] };
-  if (candidates.length === 1) return { line: head + candidates[0] + ' ', suggestions: [] };
+function complete(input: string, ctx: ShellContext): ShellCompletion {
+  const { head, word, matches } = candidatesFor(input, ctx);
+  if (matches.length === 0) return { line: input, suggestions: [] };
+  if (matches.length === 1) return { line: head + matches[0] + ' ', suggestions: [] };
 
-  const cp = commonPrefix(candidates);
+  const cp = commonPrefix(matches);
   const newWord = cp.length > word.length ? cp : word;
-  return { line: head + newWord, suggestions: candidates };
+  return { line: head + newWord, suggestions: matches };
 }
 
 // ── public API ──────────────────────────────────────────────────────────────
@@ -438,6 +451,16 @@ export const ShellEngine = {
     return runGateway(cmd, args);
   },
 
-  /** Tab-completion for the current input line. */
+  /** Tab-completion (prefix-style) for the current input line. */
   complete,
+
+  /**
+   * Raw completion candidates for the current word — powers Tab / Shift+Tab
+   * menu cycling in the UI. `head` is the line prefix to keep; apply a match
+   * as `head + match`.
+   */
+  candidates(input: string, ctx: ShellContext): { head: string; matches: string[] } {
+    const { head, matches } = candidatesFor(input, ctx);
+    return { head, matches };
+  },
 };

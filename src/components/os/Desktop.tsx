@@ -51,7 +51,7 @@ export function Desktop() {
     sessionPhase !== 'complete';
 
   return (
-    <div className="relative w-screen h-screen bg-background overflow-hidden pt-[22px]">
+    <div className="relative w-full h-full bg-background overflow-hidden pt-[22px]">
       <NewsTicker />
       <div className="absolute top-7 left-4 text-muted text-[10px] font-mono tracking-widest pointer-events-none">
         PHANTOM_NODE.OS // v2.0.26 // gateway: gw-0001

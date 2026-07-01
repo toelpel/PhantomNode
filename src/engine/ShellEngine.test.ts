@@ -122,3 +122,28 @@ describe('ShellEngine — tab completion', () => {
     expect(withDot.suggestions.some((n) => n.startsWith('.'))).toBe(true);
   });
 });
+
+describe('ShellEngine — candidates (menu cycling primitive)', () => {
+  const server = makeServer({ id: 'candidates-target' });
+
+  it('returns the head to keep and every raw match', () => {
+    const { head, matches } = ShellEngine.candidates('c', { mode: 'gateway' });
+    expect(head).toBe(''); // completing the command → nothing to keep
+    expect(matches.length).toBeGreaterThan(1);
+    // applying any match as head+match yields a runnable command line
+    expect(matches).toContain('cat');
+  });
+
+  it('keeps the head when completing a file argument', () => {
+    const { head, matches } = ShellEngine.candidates('cat ', { mode: 'remote', server });
+    expect(head).toBe('cat ');
+    expect(matches.length).toBeGreaterThan(0);
+    // head + match reconstructs a valid command
+    expect(`${head}${matches[0]}`.startsWith('cat ')).toBe(true);
+  });
+
+  it('returns no matches for an unknown stem', () => {
+    const { matches } = ShellEngine.candidates('zzzz', { mode: 'gateway' });
+    expect(matches).toHaveLength(0);
+  });
+});

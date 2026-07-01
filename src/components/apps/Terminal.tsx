@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ShellEngine, type ShellLine } from '../../engine/ShellEngine';
 import { SoundEngine } from '../../engine/SoundEngine';
+import { useShellCompletion } from '../../hooks/useShellCompletion';
 
 const TONE_CLASS: Record<string, string> = {
   default: 'text-primary',
@@ -36,7 +37,20 @@ export function Terminal() {
     scrollRef.current?.scrollTo(0, scrollRef.current.scrollHeight);
   }, [entries]);
 
+  const { cycle, reset: resetCompletion } = useShellCompletion(
+    input,
+    setInput,
+    { mode: 'gateway' },
+    // Show the candidate list once when a menu opens, like a real shell.
+    (typed, matches) =>
+      setEntries((e) => [
+        ...e,
+        { prompt: typed, lines: [{ text: '  ' + matches.join('   '), tone: 'muted' }] },
+      ]),
+  );
+
   const submit = () => {
+    resetCompletion();
     const raw = input;
     const res = ShellEngine.run(raw, { mode: 'gateway' });
     SoundEngine.keyThock?.();
@@ -50,33 +64,22 @@ export function Terminal() {
     setInput('');
   };
 
-  const complete = () => {
-    const { line, suggestions } = ShellEngine.complete(input, { mode: 'gateway' });
-    SoundEngine.keyThock?.();
-    setInput(line);
-    // Ambiguous: echo the candidates like a real shell does on double-Tab.
-    if (suggestions.length > 1) {
-      setEntries((e) => [
-        ...e,
-        { prompt: input, lines: [{ text: '  ' + suggestions.join('   '), tone: 'muted' }] },
-      ]);
-    }
-  };
-
   const onKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === 'Tab') {
       e.preventDefault();
-      complete();
+      cycle(e.shiftKey); // Shift+Tab cycles backward
     } else if (e.key === 'Enter') {
       submit();
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
+      resetCompletion();
       if (history.length === 0) return;
       const idx = histIdx === -1 ? history.length - 1 : Math.max(0, histIdx - 1);
       setHistIdx(idx);
       setInput(history[idx] ?? '');
     } else if (e.key === 'ArrowDown') {
       e.preventDefault();
+      resetCompletion();
       if (histIdx === -1) return;
       const idx = histIdx + 1;
       if (idx >= history.length) {
@@ -122,7 +125,10 @@ export function Terminal() {
           spellCheck={false}
           autoComplete="off"
           value={input}
-          onChange={(e) => setInput(e.target.value)}
+          onChange={(e) => {
+            resetCompletion();
+            setInput(e.target.value);
+          }}
           onKeyDown={onKeyDown}
           className="flex-1 bg-transparent outline-none text-primary ml-1 caret-primary"
         />

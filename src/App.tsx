@@ -94,7 +94,11 @@ function App() {
   };
 
   return (
-    <div onClick={handleFirstInteraction} onKeyDown={handleFirstInteraction}>
+    <div
+      className="h-full"
+      onClick={handleFirstInteraction}
+      onKeyDown={handleFirstInteraction}
+    >
       {appScreen === 'boot' && <BootSequence />}
       {appScreen === 'menu' && <StartMenu />}
       {appScreen === 'playing' && <Desktop />}

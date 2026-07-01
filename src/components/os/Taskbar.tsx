@@ -101,7 +101,7 @@ export function Taskbar() {
                 toggleAppFromLauncher(app);
               }}
               className={[
-                'w-7 h-7 flex items-center justify-center border transition-colors',
+                'w-7 h-6 flex items-center justify-center border transition-colors',
                 isActive
                   ? 'border-primary text-primary bg-background'
                   : isMinimized

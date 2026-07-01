@@ -9,6 +9,7 @@ import { LootForge } from '../../engine/LootForge';
 import { FileSystemEngine } from '../../engine/FileSystemEngine';
 import { ShellEngine, type ShellLine } from '../../engine/ShellEngine';
 import { SoundEngine } from '../../engine/SoundEngine';
+import { useShellCompletion } from '../../hooks/useShellCompletion';
 import type { ServerFile } from '../../types/filesystem';
 import type { StolenAsset } from '../../types/loot';
 import { HackOverlay } from './HackOverlay';
@@ -383,7 +384,19 @@ function RemoteShell({
     scrollRef.current?.scrollTo(0, scrollRef.current.scrollHeight);
   }, [lines]);
 
+  const { cycle, reset: resetCompletion } = useShellCompletion(
+    input,
+    setInput,
+    { mode: 'remote', server: target },
+    (typed, matches) =>
+      setLines((l) => [
+        ...l,
+        { prompt: typed, body: [{ text: '  ' + matches.join('   '), tone: 'muted' }] },
+      ]),
+  );
+
   const submit = () => {
+    resetCompletion();
     const raw = input;
     setInput('');
     SoundEngine.keyThock?.();
@@ -395,21 +408,6 @@ function RemoteShell({
     }
     if (res.download) onDownload(res.download);
     if (res.disconnect) onLeave();
-  };
-
-  const complete = () => {
-    const { line, suggestions } = ShellEngine.complete(input, {
-      mode: 'remote',
-      server: target,
-    });
-    SoundEngine.keyThock?.();
-    setInput(line);
-    if (suggestions.length > 1) {
-      setLines((l) => [
-        ...l,
-        { prompt: input, body: [{ text: '  ' + suggestions.join('   '), tone: 'muted' }] },
-      ]);
-    }
   };
 
   return (
@@ -447,11 +445,14 @@ function RemoteShell({
             spellCheck={false}
             autoComplete="off"
             value={input}
-            onChange={(e) => setInput(e.target.value)}
+            onChange={(e) => {
+              resetCompletion();
+              setInput(e.target.value);
+            }}
             onKeyDown={(e) => {
               if (e.key === 'Tab') {
                 e.preventDefault();
-                complete();
+                cycle(e.shiftKey); // Shift+Tab cycles backward
               } else if (e.key === 'Enter') submit();
             }}
             className="flex-1 bg-transparent outline-none text-primary ml-1"
