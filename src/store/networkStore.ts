@@ -372,11 +372,14 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
     const monitoredHops = route.filter(
       (id) => id !== 'gateway' && isHopMonitored(id, histogram),
     );
+    // Persistent heat from past close calls makes every fresh hack hotter.
+    const heat = usePlayerStore.getState().heat;
     const speed =
       TraceEngine.getTraceSpeed(target.securityLevel) *
       TraceEngine.routeMitigation(route.length, ownedHops) *
       ghostMult *
-      familiarity;
+      familiarity *
+      TraceEngine.heatMultiplier(heat);
 
     const session: HackSession = {
       id: `sess-${Date.now()}`,
@@ -477,7 +480,14 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
         SoundEngine.missionComplete();
       }
     } else {
-      // Trace escalation begins.
+      // Trace escalation begins. A forced disconnect is a close call — it
+      // raises persistent heat, and once you're running hot the FSB seizes
+      // your best tool (a burn) instead of letting it slide.
+      const player = usePlayerStore.getState();
+      player.addHeat(18);
+      if (usePlayerStore.getState().heat >= 85) {
+        player.burnBestSoftware();
+      }
       set({
         session: { ...session, connected: false, phase: 'complete' },
         trace: {

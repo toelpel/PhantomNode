@@ -41,6 +41,15 @@ export class TraceEngine {
   }
 
   /**
+   * Persistent-heat penalty to the base trace speed. Heat carries across hacks
+   * within an identity, so a hot agent is measurably harder to run until it
+   * cools. 1 at heat 0 → 1.5 at heat 100.
+   */
+  static heatMultiplier(heat: number): number {
+    return 1 + Math.max(0, Math.min(100, heat)) / 200;
+  }
+
+  /**
    * The live trace rate = base (security × route mitigation, fixed at connect)
    * × dwell ramp × phase heat. Computed every tick from session state so the
    * pressure responds to how the player is actually playing.

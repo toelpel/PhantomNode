@@ -117,6 +117,19 @@ describe('TraceEngine.effectiveSpeed', () => {
   });
 });
 
+describe('TraceEngine.heatMultiplier', () => {
+  it('is 1 when cold and climbs with heat, capped at 1.5', () => {
+    expect(TraceEngine.heatMultiplier(0)).toBe(1);
+    expect(TraceEngine.heatMultiplier(100)).toBe(1.5);
+    expect(TraceEngine.heatMultiplier(50)).toBeCloseTo(1.25, 5);
+  });
+
+  it('clamps out-of-range heat', () => {
+    expect(TraceEngine.heatMultiplier(-30)).toBe(1);
+    expect(TraceEngine.heatMultiplier(500)).toBe(1.5);
+  });
+});
+
 describe('TraceEngine.isGatewayReached', () => {
   it('is true only at full escalation with uncleaned logs', () => {
     expect(TraceEngine.isGatewayReached(100, 1)).toBe(true);

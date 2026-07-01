@@ -41,6 +41,7 @@ export function Taskbar() {
   const setSpeed = useGameStore((s) => s.setSpeed);
   const credits = useGameStore((s) => s.credits);
   const rating = usePlayerStore((s) => s.rating);
+  const heat = usePlayerStore((s) => s.heat);
   const toggleHotkeys = useUIStore((s) => s.toggleHotkeys);
   const pushToast = useUIStore((s) => s.pushToast);
 
@@ -204,6 +205,18 @@ export function Taskbar() {
       </div>
 
       <div className="flex items-center gap-4 text-[11px]">
+        <span
+          title="Law-enforcement heat — carries across hacks, speeds the trace, decays slowly. Runs hot and they burn your best tool."
+          className={
+            heat >= 67
+              ? 'text-danger glow-text-red'
+              : heat >= 34
+                ? 'text-[#ffaa00]'
+                : 'text-muted'
+          }
+        >
+          HEAT {Math.round(heat).toString().padStart(2, '0')}
+        </span>
         <span className="text-accent">REP {rating.toString().padStart(2, '0')}</span>
         <span className="text-accent">¢ {credits.toLocaleString()}</span>
         <span

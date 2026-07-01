@@ -23,6 +23,13 @@ interface PlayerState {
   totalHacks: number;
   totalTraceEscapes: number;
   mastery: MasteryState;
+  /**
+   * Law-enforcement attention, 0..100. Persists across hacks within an
+   * identity (a full seizure/reroll clears it). Rises on close calls (forced
+   * disconnects, rejected payloads), decays slowly, and adds a base-trace
+   * penalty on future hacks (see TraceEngine.heatMultiplier).
+   */
+  heat: number;
 
   hasSoftware: (category: Software['category']) => Software | undefined;
   gainMastery: (
@@ -50,6 +57,10 @@ interface PlayerState {
   addAsset: (a: StolenAsset) => void;
   sellAsset: (id: string) => { ok: boolean; revenue: number };
   markAssetDelivered: (id: string) => void;
+  addHeat: (n: number) => void;
+  decayHeat: () => void;
+  /** Lose the single best (highest-version) tool as a "burned identity" cost. */
+  burnBestSoftware: () => string | null;
   resetAll: () => void;
 }
 
@@ -105,6 +116,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
   totalHacks: 0,
   totalTraceEscapes: 0,
   mastery: { ...DEFAULT_MASTERY },
+  heat: 0,
 
   gainMastery: (category, targetSecurity, perfect) => {
     const prev = get().mastery[category];
@@ -257,6 +269,31 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
       ),
     })),
 
+  addHeat: (n) =>
+    set((s) => ({ heat: Math.max(0, Math.min(100, s.heat + n)) })),
+
+  decayHeat: () => set((s) => (s.heat > 0 ? { heat: s.heat - 1 } : s)),
+
+  burnBestSoftware: () => {
+    const sw = get().software;
+    // Keep at least one tool per starter category so the player is crippled,
+    // not bricked. Burn the single highest-version tool above that floor.
+    if (sw.length <= STARTER_SOFTWARE.length) return null;
+    const best = [...sw].sort((a, b) => b.version - a.version)[0];
+    if (!best) return null;
+    set((s) => ({
+      software: s.software.filter((x) => x.id !== best.id),
+      heat: Math.max(0, s.heat - 40),
+    }));
+    useUIStore.getState().pushToast({
+      kind: 'warning',
+      title: 'IDENTITY BURNED',
+      body: `They seized your ${best.name} v${best.version}. Heat cooled — for now.`,
+      ttl: 7000,
+    });
+    return best.name;
+  },
+
   resetAll: () =>
     set({
       hardware: { ...DEFAULT_HARDWARE },
@@ -269,5 +306,6 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
       totalHacks: 0,
       totalTraceEscapes: 0,
       mastery: { ...DEFAULT_MASTERY },
+      heat: 0,
     }),
 }));

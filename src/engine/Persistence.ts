@@ -26,6 +26,7 @@ interface SaveBlob {
     totalTraceEscapes: number;
     achievements: string[];
     mastery?: ReturnType<typeof usePlayerStore.getState>['mastery'];
+    heat?: number;
   };
   network: {
     servers: ReturnType<typeof useNetworkStore.getState>['servers'];
@@ -61,6 +62,7 @@ export const Persistence = {
           totalTraceEscapes: player.totalTraceEscapes,
           achievements: (player as { achievements?: string[] }).achievements ?? [],
           mastery: player.mastery,
+          heat: player.heat,
         },
         network: {
           servers: network.servers,
@@ -112,6 +114,7 @@ export const Persistence = {
           access_terminal: 0,
           bank_wash: 0,
         },
+        heat: blob.player.heat ?? 0,
       });
       useNetworkStore.setState({
         servers: blob.network.servers,

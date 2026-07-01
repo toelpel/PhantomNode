@@ -298,6 +298,12 @@ export const useGameStore = create<GameState>((set, get) => ({
       checkAchievements();
     }
 
+    // Heat cools slowly while you lie low — a hot identity stays hot for a
+    // while, so close calls carry real weight across hacks.
+    if (nextTick % 120 === 0 && nextTick > 0) {
+      player.decayHeat();
+    }
+
     // Auto-save every 200 ticks (~100s real time).
     if (nextTick > 0 && nextTick % 200 === 0) {
       Persistence.save();
@@ -704,6 +710,9 @@ export const useGameStore = create<GameState>((set, get) => ({
         }));
       }
       usePlayerStore.getState().gainRating(-2);
+      // A rejected payload means the wrong person's data is now in play — it
+      // draws attention. Heat carries into your next job.
+      usePlayerStore.getState().addHeat(8);
       get().addMail({
         from: requestMail.from,
         subject: `RE: ${requestMail.subject} — WRONG PAYLOAD`,
