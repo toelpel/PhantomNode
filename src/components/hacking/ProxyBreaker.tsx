@@ -332,7 +332,7 @@ export function ProxyBreaker() {
           </div>
 
           {/* Time bar */}
-          <div className="w-[420px] h-1 bg-background border border-border overflow-hidden">
+          <div className="w-full max-w-[420px] h-1 bg-background border border-border overflow-hidden">
             <div
               className={
                 timeLeft < 3000 ? 'h-full bg-danger' : 'h-full bg-accent'
@@ -344,14 +344,15 @@ export function ProxyBreaker() {
             />
           </div>
 
-          {/* Symbol pool */}
-          <div className="grid grid-cols-5 gap-2 max-w-[460px]">
+          {/* Symbol pool — cells fill the grid columns so they stay finger-
+              sized on desktop and shrink to fit a portrait phone. */}
+          <div className="grid grid-cols-5 gap-2 w-full max-w-[460px]">
             {pool.map((sym, i) => (
               <button
                 key={`${sym}-${i}`}
                 type="button"
                 onClick={() => handlePick(sym)}
-                className="w-16 h-16 border border-border bg-background text-2xl text-primary hover:border-accent hover:text-accent transition-colors"
+                className="tap aspect-square w-full min-w-0 border border-border bg-background text-2xl text-primary hover:border-accent hover:text-accent active:border-accent active:text-accent transition-colors"
               >
                 {sym}
               </button>

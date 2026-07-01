@@ -124,7 +124,7 @@ export function HackOverlay({
               type="button"
               onClick={bail}
               title="Cut the connection and return to the desktop. Never a game-over."
-              className="px-2 py-1 border border-danger/70 text-danger hover:bg-danger hover:text-background text-[10px] tracking-widest"
+              className="tap px-3 py-2 min-h-[40px] border border-danger/70 text-danger hover:bg-danger hover:text-background active:bg-danger active:text-background text-[10px] tracking-widest"
             >
               ⏻ DISCONNECT
               <span className="hidden sm:inline"> [ESC]</span>

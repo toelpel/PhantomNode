@@ -378,7 +378,7 @@ export function AccessTerminal() {
                       type="button"
                       onClick={() => togglePeek(f.name)}
                       title="cat — read this record without acting on it"
-                      className="border border-border px-1 hover:border-accent hover:text-accent text-[9px]"
+                      className="tap border border-border px-2 py-1 min-h-[32px] hover:border-accent hover:text-accent active:border-accent active:text-accent text-[10px]"
                     >
                       {isPeeked ? 'hide' : 'peek'}
                     </button>
@@ -390,7 +390,7 @@ export function AccessTerminal() {
                           ? `${rowVerb} this record (contract action)`
                           : 'download this file → vault'
                       }
-                      className="border border-border px-1 hover:border-primary hover:text-primary text-[9px]"
+                      className="tap border border-border px-2 py-1 min-h-[32px] hover:border-primary hover:text-primary active:border-primary active:text-primary text-[10px]"
                     >
                       {rowVerb}
                     </button>
@@ -432,7 +432,7 @@ export function AccessTerminal() {
               key={a.label}
               type="button"
               onClick={() => handleAction(a.label)}
-              className="px-3 py-2 border border-border text-muted hover:border-accent hover:text-accent text-[11px] tracking-widest"
+              className="tap px-4 py-2.5 min-h-[44px] border border-border text-muted hover:border-accent hover:text-accent active:border-accent active:text-accent text-[11px] tracking-widest"
             >
               [ {a.label} ]
             </button>
@@ -556,6 +556,10 @@ function RemoteShell({
             ref={inputRef}
             spellCheck={false}
             autoComplete="off"
+            autoCapitalize="off"
+            autoCorrect="off"
+            inputMode="text"
+            enterKeyHint="send"
             value={input}
             onChange={(e) => {
               resetCompletion();

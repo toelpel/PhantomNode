@@ -90,6 +90,25 @@ export function PasswordCracker() {
   const [cursorX, setCursorX] = useState(0);
   const cursorXRef = useRef(0);
   const directionRef = useRef<1 | -1>(1);
+
+  // Visually scale the fixed-width track to fit narrow (mobile) panels. The hit
+  // geometry stays in TRACK_WIDTH logical coordinates — only the render scales,
+  // so difficulty is identical on every screen.
+  const trackWrapRef = useRef<HTMLDivElement>(null);
+  const [trackScale, setTrackScale] = useState(1);
+  useEffect(() => {
+    const measure = () => {
+      const w = trackWrapRef.current?.clientWidth ?? TRACK_WIDTH;
+      setTrackScale(Math.min(1, w / TRACK_WIDTH));
+    };
+    measure();
+    window.addEventListener('resize', measure);
+    window.addEventListener('orientationchange', measure);
+    return () => {
+      window.removeEventListener('resize', measure);
+      window.removeEventListener('orientationchange', measure);
+    };
+  }, []);
   const speedRef = useRef(cursorSpeed);
   speedRef.current = cursorSpeed;
 
@@ -306,10 +325,20 @@ export function PasswordCracker() {
           })}
         </div>
 
-        {/* Lockpick track */}
+        {/* Lockpick track — visually scaled to fit narrow panels. */}
+        <div
+          ref={trackWrapRef}
+          className="w-full max-w-full overflow-hidden flex justify-center"
+          style={{ height: 64 * trackScale }}
+        >
         <div
           className="relative"
-          style={{ width: TRACK_WIDTH, height: 64 }}
+          style={{
+            width: TRACK_WIDTH,
+            height: 64,
+            transform: `scale(${trackScale})`,
+            transformOrigin: 'top center',
+          }}
         >
           {/* Track */}
           <div
@@ -350,16 +379,17 @@ export function PasswordCracker() {
             }}
           />
         </div>
+        </div>
 
         <button
           type="button"
           onClick={attemptLock}
           disabled={allDone}
           className={[
-            'px-8 py-2 border text-xs tracking-[0.4em]',
+            'tap px-8 py-3 min-h-[48px] border text-xs tracking-[0.4em]',
             allDone
               ? 'border-border text-muted'
-              : 'border-primary text-primary hover:bg-primary hover:text-background',
+              : 'border-primary text-primary hover:bg-primary hover:text-background active:bg-primary active:text-background',
           ].join(' ')}
         >
           [ LOCK ]
