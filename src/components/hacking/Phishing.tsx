@@ -86,17 +86,25 @@ export function Phishing() {
     });
     const outcome = PhishingEngine.outcomeFor(score);
     if (outcome.tier !== 'fail') {
+      const full = outcome.tier === 'full';
       usePlayerStore
         .getState()
         .addCredential({ serverId: server.id, quality: outcome.quality });
       SoundEngine.phishLand();
       useUIStore.getState().pushToast({
         kind: 'success',
-        title: 'LURE LANDED',
-        body: `${profile.mark} bit. Credentials for ${server.name} are yours — auth will fall.`,
+        title: full ? 'LURE LANDED · FULL' : 'LURE LANDED · PARTIAL',
+        body: full
+          ? `${profile.mark} bit hard. Full credentials for ${server.name} — auth will fall.`
+          : `${profile.mark} half-bit. Partial credentials for ${server.name} — auth will be easier, not free.`,
         ttl: 5000,
       });
-      setResolved({ ok: true, line: `${profile.mark} handed over their credentials.` });
+      setResolved({
+        ok: true,
+        line: full
+          ? `${profile.mark} handed over full credentials.`
+          : `${profile.mark} let slip a partial foothold.`,
+      });
     } else {
       const heat = 6 + Math.round(profile.wariness * 8);
       usePlayerStore.getState().addHeat(heat);

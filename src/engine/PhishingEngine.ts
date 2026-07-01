@@ -123,17 +123,20 @@ export const PhishingEngine = {
   },
 
   /**
-   * Turn a score into an outcome. S1 is binary (fail | full). Mastery widens
-   * the success band by lowering the threshold — it never guarantees a pass
-   * (a hopeless lure at max mastery still fails), consistent with the M4
-   * mastery rework. Quality tiers (partial) arrive in S3.
+   * Turn a score into a tiered outcome:
+   *   full    → strong lure: quality 1 (pre-solves the whole auth phase)
+   *   partial → decent lure: quality 0.5 (pre-solves ~half)
+   *   fail    → weak lure: no credential
+   * Mastery widens the bands by lowering both thresholds — it never guarantees
+   * a pass (a floor score still fails at max mastery), consistent with M4.
    */
   outcomeFor(score: number, mastery = 0): PhishOutcome {
     const widen = clamp01(mastery / 100) * 0.15;
-    const threshold = 0.5 - widen;
-    return score >= threshold
-      ? { tier: 'full', quality: 1 }
-      : { tier: 'fail', quality: 0 };
+    const fullThreshold = 0.6 - widen;
+    const partialThreshold = 0.4 - widen;
+    if (score >= fullThreshold) return { tier: 'full', quality: 1 };
+    if (score >= partialThreshold) return { tier: 'partial', quality: 0.5 };
+    return { tier: 'fail', quality: 0 };
   },
 
   /**

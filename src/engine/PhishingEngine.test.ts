@@ -119,14 +119,23 @@ describe('PhishingEngine.evaluateLure', () => {
 });
 
 describe('PhishingEngine.outcomeFor', () => {
-  it('is binary in S1 — a strong score succeeds, a weak one fails', () => {
+  it('tiers by score — strong → full, middling → partial, weak → fail', () => {
     expect(PhishingEngine.outcomeFor(0.9).tier).toBe('full');
+    expect(PhishingEngine.outcomeFor(0.5).tier).toBe('partial');
     expect(PhishingEngine.outcomeFor(0.1).tier).toBe('fail');
   });
 
-  it('mastery widens the success band but never rescues a hopeless lure', () => {
-    // A borderline-low score can pass with mastery...
-    expect(PhishingEngine.outcomeFor(0.4, 100).tier).toBe('full');
+  it('grants a usable quality for partial and full, zero for fail', () => {
+    expect(PhishingEngine.outcomeFor(0.9).quality).toBe(1);
+    expect(PhishingEngine.outcomeFor(0.5).quality).toBeGreaterThan(0);
+    expect(PhishingEngine.outcomeFor(0.5).quality).toBeLessThan(1);
+    expect(PhishingEngine.outcomeFor(0.1).quality).toBe(0);
+  });
+
+  it('mastery widens the bands but never rescues a hopeless lure', () => {
+    // A borderline score climbs a tier with mastery...
+    expect(PhishingEngine.outcomeFor(0.35).tier).toBe('fail');
+    expect(PhishingEngine.outcomeFor(0.35, 100).tier).not.toBe('fail');
     // ...but a floor score still fails at max mastery.
     expect(PhishingEngine.outcomeFor(0.0, 100).tier).toBe('fail');
   });
