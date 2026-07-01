@@ -66,6 +66,7 @@ interface SaveBlob {
     mastery?: ReturnType<typeof usePlayerStore.getState>['mastery'];
     heat?: number;
     credentials?: ReturnType<typeof usePlayerStore.getState>['credentials'];
+    giftedSoftwareIds?: string[];
   };
   network: {
     servers: ReturnType<typeof useNetworkStore.getState>['servers'];
@@ -121,6 +122,7 @@ function snapshot(): SaveBlob {
       mastery: player.mastery,
       heat: player.heat,
       credentials: player.credentials,
+      giftedSoftwareIds: player.giftedSoftwareIds,
     },
     network: {
       servers: network.servers,
@@ -168,6 +170,7 @@ function restore(blob: AnyBlob): void {
     },
     heat: blob.player.heat ?? 0,
     credentials: blob.player.credentials ?? [],
+    giftedSoftwareIds: blob.player.giftedSoftwareIds ?? [],
   });
   useNetworkStore.setState({
     servers: blob.network.servers,

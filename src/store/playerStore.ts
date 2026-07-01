@@ -41,6 +41,14 @@ interface PlayerState {
    * all) of that server's auth phase and is consumed on use. Persisted.
    */
   credentials: Credential[];
+  /**
+   * Software ids air-dropped by an anonymous patron (the `darknet_drop` world
+   * event) that are waiting to be claimed for free in the Darknet Market's
+   * GIFTED section. Kept separate from `software` so the player has to go pick
+   * the gift up — the drop is a reason to open the store, not an auto-grant.
+   * Persisted.
+   */
+  giftedSoftwareIds: string[];
 
   hasSoftware: (category: Software['category']) => Software | undefined;
   gainMastery: (
@@ -55,6 +63,10 @@ interface PlayerState {
     slot: 'cpuSlots' | 'cpuLevel' | 'ramGb' | 'modemSpeed' | 'encryption' | 'scanner',
   ) => number;
   buySoftware: (id: string) => { ok: boolean; cost: number };
+  /** Queue a free software gift for the player to claim (skips owned/dupes). */
+  grantGift: (id: string) => boolean;
+  /** Claim a queued gift into the owned toolset. Returns the added Software. */
+  claimGift: (id: string) => Software | undefined;
   buyStock: (id: string, shares: number) => { ok: boolean; cost: number };
   sellStock: (id: string, shares: number) => { ok: boolean; revenue: number };
   /** Open a short position (a bet the price will fall — e.g. before you hack it). */
@@ -141,6 +153,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
   mastery: { ...DEFAULT_MASTERY },
   heat: 0,
   credentials: [],
+  giftedSoftwareIds: [],
 
   gainMastery: (category, targetSecurity, perfect) => {
     const prev = get().mastery[category];
@@ -204,6 +217,27 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
     if (owned) return { ok: false, cost: 0 };
     set({ software: [...get().software, def] });
     return { ok: true, cost: def.price };
+  },
+
+  grantGift: (id) => {
+    const def = SOFTWARE_CATALOG.find((s) => s.id === id);
+    if (!def) return false;
+    if (get().software.some((s) => s.id === id)) return false;
+    if (get().giftedSoftwareIds.includes(id)) return false;
+    set((s) => ({ giftedSoftwareIds: [...s.giftedSoftwareIds, id] }));
+    return true;
+  },
+
+  claimGift: (id) => {
+    if (!get().giftedSoftwareIds.includes(id)) return undefined;
+    const def = SOFTWARE_CATALOG.find((s) => s.id === id);
+    set((s) => ({
+      giftedSoftwareIds: s.giftedSoftwareIds.filter((g) => g !== id),
+      software: def && !s.software.some((x) => x.id === id)
+        ? [...s.software, def]
+        : s.software,
+    }));
+    return def;
   },
 
   buyStock: (id, shares) => {
@@ -399,5 +433,6 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
       mastery: { ...DEFAULT_MASTERY },
       heat: 0,
       credentials: [],
+      giftedSoftwareIds: [],
     }),
 }));
