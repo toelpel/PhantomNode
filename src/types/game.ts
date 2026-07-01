@@ -48,7 +48,8 @@ export type MissionType =
   | 'plant_evidence'
   | 'bank_transfer'
   | 'sabotage'
-  | 'trace_hacker';
+  | 'trace_hacker'
+  | 'phish';
 
 export interface Mission {
   id: string;

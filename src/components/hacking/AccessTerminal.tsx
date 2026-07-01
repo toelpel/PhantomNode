@@ -49,6 +49,8 @@ const VERB_ROW_LABEL: Record<MissionType, string> = {
   trace_hacker: 'trace',
   bank_transfer: 'drain',
   sabotage: 'sabotage',
+  // Phishing is resolved in the social-engineering overlay, never here.
+  phish: 'phish',
 };
 
 /** How the contract-target banner phrases the objective. */
@@ -59,6 +61,7 @@ const VERB_PHRASE: Record<MissionType, string> = {
   trace_hacker: 'trace the handle behind',
   bank_transfer: 'drain the account of',
   sabotage: 'sabotage',
+  phish: 'phish',
 };
 
 /** Immediate verbs complete in-terminal (no mail delivery), so a wrong record

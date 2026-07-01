@@ -137,6 +137,9 @@ function kindForMission(type: MissionType | null): AssetKind {
       bank_transfer: 'transfer',
       sabotage: 'sabotage',
       trace_hacker: 'trace',
+      // Phishing produces credentials, not a vault asset — never forged, but the
+      // map stays exhaustive.
+      phish: 'file',
     } satisfies Record<MissionType, AssetKind>
   )[type];
 }

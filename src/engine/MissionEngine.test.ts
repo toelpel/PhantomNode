@@ -75,11 +75,21 @@ describe('MissionEngine.getRequiredAction', () => {
       'bank_transfer',
       'sabotage',
       'trace_hacker',
+      'phish',
     ];
     for (const t of types) {
       expect(MissionEngine.getRequiredAction(t)).toBeTruthy();
     }
     expect(MissionEngine.getRequiredAction('bank_transfer')).toBe('TRANSFER FUNDS');
+  });
+});
+
+describe('MissionEngine phish mission type', () => {
+  it('produces a news headline naming the owner', () => {
+    const headline = MissionEngine.generateNewsHeadline('phish', {
+      owner: 'Meridian Biotech',
+    } as unknown as Parameters<typeof MissionEngine.generateNewsHeadline>[1]);
+    expect(headline).toContain('Meridian Biotech');
   });
 });
 

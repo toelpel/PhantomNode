@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useUIStore } from '../../store/uiStore';
 import { usePlayerStore } from '../../store/playerStore';
+import { useGameStore } from '../../store/gameStore';
 import { getServerById } from '../../data/servers';
 import { SoundEngine } from '../../engine/SoundEngine';
 import { PhishingEngine } from '../../engine/PhishingEngine';
@@ -99,6 +100,7 @@ export function Phishing() {
           : `${profile.mark} half-bit. Partial credentials for ${server.name} — auth will be easier, not free.`,
         ttl: 5000,
       });
+      useGameStore.getState().resolvePhish(server.id, outcome.tier);
       setResolved({
         ok: true,
         line: full
@@ -115,6 +117,7 @@ export function Phishing() {
         body: `${profile.mark} reported the attempt. Heat +${heat}.`,
         ttl: 5000,
       });
+      useGameStore.getState().resolvePhish(server.id, 'fail');
       setResolved({ ok: false, line: `${profile.mark} didn't bite — and flagged it.` });
     }
   };
