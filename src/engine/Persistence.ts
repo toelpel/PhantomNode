@@ -1,11 +1,49 @@
 import { useGameStore } from '../store/gameStore';
 import { useNetworkStore } from '../store/networkStore';
 import { usePlayerStore } from '../store/playerStore';
+import { defaultStorage, type StorageLike } from './storage';
 
-const SAVE_KEY = 'phantomnode_save_v1';
+// ─────────────────────────────────────────────────────────────────────────────
+// Storage layout (v2, multi-slot)
+//
+//   phantomnode_manifest_v2   → SlotManifest  { activeSlotId, slots: SlotMeta[] }
+//   phantomnode_slot_v2_<id>  → SaveBlob      (per-slot payload, version bumped)
+//
+// Legacy layout (v1, single key) — migrated on first access:
+//   phantomnode_save_v1       → SaveBlob (v:1)
+// ─────────────────────────────────────────────────────────────────────────────
+
+const LEGACY_SAVE_KEY = 'phantomnode_save_v1';
+const MANIFEST_KEY = 'phantomnode_manifest_v2';
+const SLOT_PREFIX = 'phantomnode_slot_v2_';
+
+const slotKey = (id: string) => `${SLOT_PREFIX}${id}`;
+
+const MINUTES_PER_DAY = 60 * 24;
+/** Same day math as GameOver.tsx so the load list matches the in-game display. */
+const dayCountFromTick = (tick: number) =>
+  Math.max(1, Math.floor(tick / MINUTES_PER_DAY));
+
+/** Lightweight metadata shown in a load list without parsing the full blob. */
+export interface SlotMeta {
+  id: string;
+  name: string;
+  createdAt: number;
+  updatedAt: number;
+  tick: number;
+  dayCount: number;
+  credits: number;
+  rating: number;
+  faction: ReturnType<typeof usePlayerStore.getState>['faction'];
+}
+
+interface SlotManifest {
+  activeSlotId: string | null;
+  slots: SlotMeta[];
+}
 
 interface SaveBlob {
-  v: 1;
+  v: 2;
   game: {
     clock: { tick: number; speed: number; paused: boolean };
     credits: number;
@@ -34,118 +72,401 @@ interface SaveBlob {
   };
 }
 
+// A v1 blob is structurally identical to v2 apart from the version tag, so we
+// accept either shape when reading a payload (legacy migration + old exports).
+type AnyBlob = SaveBlob | (Omit<SaveBlob, 'v'> & { v: 1 });
+
+/** Injectable sources so tests stay deterministic; production uses the real ones. */
+export interface PersistenceDeps {
+  storage: StorageLike;
+  now: () => number;
+  newId: () => string;
+}
+
+let deps: PersistenceDeps = {
+  storage: defaultStorage(),
+  now: () => Date.now(),
+  newId: () => `slot-${Date.now().toString(36)}-${Math.floor(Math.random() * 1e6).toString(36)}`,
+};
+
+// Snapshot / restore ──────────────────────────────────────────────────────────
+
+/** Build a v2 blob from the current live stores. */
+function snapshot(): SaveBlob {
+  const game = useGameStore.getState();
+  const player = usePlayerStore.getState();
+  const network = useNetworkStore.getState();
+  return {
+    v: 2,
+    game: {
+      clock: game.clock,
+      credits: game.credits,
+      missions: game.missions,
+      activeMission: game.activeMission,
+      news: game.news,
+      mail: game.mail,
+    },
+    player: {
+      hardware: player.hardware,
+      software: player.software,
+      rating: player.rating,
+      faction: player.faction,
+      completedMissions: player.completedMissions,
+      stocks: player.stocks,
+      vault: player.vault,
+      totalHacks: player.totalHacks,
+      totalTraceEscapes: player.totalTraceEscapes,
+      achievements: (player as { achievements?: string[] }).achievements ?? [],
+      mastery: player.mastery,
+      heat: player.heat,
+    },
+    network: {
+      servers: network.servers,
+      discoveredServerIds: network.discoveredServerIds,
+    },
+  };
+}
+
+/**
+ * Apply a save blob to the live stores. Preserves every field-level backfill
+ * from the original v1 loader (scanner, vault, mastery, heat, discovered
+ * defaults, session:null, etc.) and accepts both v1 and v2 payloads.
+ */
+function restore(blob: AnyBlob): void {
+  useGameStore.setState({
+    clock: blob.game.clock,
+    credits: blob.game.credits,
+    missions: blob.game.missions,
+    activeMission: blob.game.activeMission,
+    news: blob.game.news,
+    mail: blob.game.mail,
+    booted: true,
+  });
+  usePlayerStore.setState({
+    // Backfill scanner field on old saves so the discovery system has
+    // something to read from day one.
+    hardware: {
+      ...blob.player.hardware,
+      scanner: blob.player.hardware.scanner ?? 1,
+    },
+    software: blob.player.software,
+    rating: blob.player.rating,
+    faction: blob.player.faction,
+    completedMissions: blob.player.completedMissions,
+    stocks: blob.player.stocks,
+    vault: blob.player.vault ?? [],
+    totalHacks: blob.player.totalHacks,
+    totalTraceEscapes: blob.player.totalTraceEscapes,
+    mastery: blob.player.mastery ?? {
+      proxy_bypass: 0,
+      password_cracker: 0,
+      log_deleter: 0,
+      access_terminal: 0,
+      bank_wash: 0,
+    },
+    heat: blob.player.heat ?? 0,
+  });
+  useNetworkStore.setState({
+    servers: blob.network.servers,
+    session: null,
+    selectedRoute: [],
+    discoveredServerIds: blob.network.discoveredServerIds ?? [
+      'gateway',
+      'isp-alpha',
+      'isp-beta',
+      'darknet-void',
+    ],
+  });
+}
+
+/** Derive slot metadata from a blob (never parses the full blob at list time). */
+function metaFromBlob(
+  blob: SaveBlob,
+  base: Pick<SlotMeta, 'id' | 'name' | 'createdAt'>,
+  updatedAt: number,
+): SlotMeta {
+  return {
+    id: base.id,
+    name: base.name,
+    createdAt: base.createdAt,
+    updatedAt,
+    tick: blob.game.clock.tick,
+    dayCount: dayCountFromTick(blob.game.clock.tick),
+    credits: blob.game.credits,
+    rating: blob.player.rating,
+    faction: blob.player.faction,
+  };
+}
+
+// Manifest helpers ──────────────────────────────────────────────────────────────
+
+function readManifest(): SlotManifest {
+  const raw = deps.storage.getItem(MANIFEST_KEY);
+  if (!raw) return { activeSlotId: null, slots: [] };
+  try {
+    const m = JSON.parse(raw) as SlotManifest;
+    if (!m || !Array.isArray(m.slots)) return { activeSlotId: null, slots: [] };
+    return m;
+  } catch {
+    return { activeSlotId: null, slots: [] };
+  }
+}
+
+function writeManifest(m: SlotManifest): void {
+  deps.storage.setItem(MANIFEST_KEY, JSON.stringify(m));
+}
+
+function readBlob(id: string): AnyBlob | null {
+  const raw = deps.storage.getItem(slotKey(id));
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw) as AnyBlob;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * One-shot migration: if a legacy v1 save exists and no v2 manifest is present,
+ * import it as a single active slot named "Recovered Session". Re-running is a
+ * no-op (guarded by the manifest already existing).
+ */
+function migrateIfNeeded(): void {
+  if (deps.storage.getItem(MANIFEST_KEY) !== null) return; // already migrated
+  const legacy = deps.storage.getItem(LEGACY_SAVE_KEY);
+  if (legacy === null) return; // nothing to migrate
+
+  try {
+    const blob = JSON.parse(legacy) as AnyBlob;
+    const id = deps.newId();
+    const ts = deps.now();
+    // Normalise to v2 on disk so future reads are uniform.
+    const v2: SaveBlob = { ...blob, v: 2 } as SaveBlob;
+    deps.storage.setItem(slotKey(id), JSON.stringify(v2));
+    const meta = metaFromBlob(v2, { id, name: 'Recovered Session', createdAt: ts }, ts);
+    writeManifest({ activeSlotId: id, slots: [meta] });
+  } catch {
+    // Corrupt legacy blob — still write an empty manifest so we don't retry.
+    writeManifest({ activeSlotId: null, slots: [] });
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Public API
+// ─────────────────────────────────────────────────────────────────────────────
+
 export const Persistence = {
-  save(): boolean {
+  /**
+   * Override the injectable dependencies. Passing a partial merges over the
+   * current deps. Primarily for tests (in-memory storage, fixed clock/id).
+   */
+  configure(partial: Partial<PersistenceDeps>): void {
+    deps = { ...deps, ...partial };
+  },
+
+  /** Reset to real browser deps (localStorage + Date.now + random ids). */
+  resetDeps(): void {
+    deps = {
+      storage: defaultStorage(),
+      now: () => Date.now(),
+      newId: () =>
+        `slot-${Date.now().toString(36)}-${Math.floor(Math.random() * 1e6).toString(36)}`,
+    };
+  },
+
+  // ── Slot listing / pointers ──────────────────────────────────────────────
+
+  listSlots(): SlotMeta[] {
+    migrateIfNeeded();
+    return readManifest().slots.slice();
+  },
+
+  getActiveSlotId(): string | null {
+    migrateIfNeeded();
+    return readManifest().activeSlotId;
+  },
+
+  setActiveSlotId(id: string | null): void {
+    migrateIfNeeded();
+    const m = readManifest();
+    if (id !== null && !m.slots.some((s) => s.id === id)) return;
+    m.activeSlotId = id;
+    writeManifest(m);
+  },
+
+  hasAnySave(): boolean {
+    migrateIfNeeded();
+    return readManifest().slots.length > 0;
+  },
+
+  // ── Slot CRUD ──────────────────────────────────────────────────────────────
+
+  /**
+   * Create a new slot from the current live stores, set it active, and return
+   * its id.
+   */
+  createSlot(name: string): string {
+    migrateIfNeeded();
+    const m = readManifest();
+    const id = deps.newId();
+    const ts = deps.now();
+    const blob = snapshot();
+    deps.storage.setItem(slotKey(id), JSON.stringify(blob));
+    const meta = metaFromBlob(blob, { id, name, createdAt: ts }, ts);
+    m.slots.push(meta);
+    m.activeSlotId = id;
+    writeManifest(m);
+    return id;
+  },
+
+  /**
+   * Persist the current stores into a slot. Defaults to the active slot; if
+   * none exists yet, transparently creates one named "Session". Returns success.
+   */
+  save(slotId?: string): boolean {
     try {
-      const game = useGameStore.getState();
-      const player = usePlayerStore.getState();
-      const network = useNetworkStore.getState();
-      const blob: SaveBlob = {
-        v: 1,
-        game: {
-          clock: game.clock,
-          credits: game.credits,
-          missions: game.missions,
-          activeMission: game.activeMission,
-          news: game.news,
-          mail: game.mail,
-        },
-        player: {
-          hardware: player.hardware,
-          software: player.software,
-          rating: player.rating,
-          faction: player.faction,
-          completedMissions: player.completedMissions,
-          stocks: player.stocks,
-          vault: player.vault,
-          totalHacks: player.totalHacks,
-          totalTraceEscapes: player.totalTraceEscapes,
-          achievements: (player as { achievements?: string[] }).achievements ?? [],
-          mastery: player.mastery,
-          heat: player.heat,
-        },
-        network: {
-          servers: network.servers,
-          discoveredServerIds: network.discoveredServerIds,
-        },
-      };
-      localStorage.setItem(SAVE_KEY, JSON.stringify(blob));
+      migrateIfNeeded();
+      const m = readManifest();
+      const targetId = slotId ?? m.activeSlotId;
+
+      if (!targetId || !m.slots.some((s) => s.id === targetId)) {
+        // No active/known slot — create one so the auto-save callers keep working.
+        this.createSlot('Session');
+        return true;
+      }
+
+      const blob = snapshot();
+      deps.storage.setItem(slotKey(targetId), JSON.stringify(blob));
+      const idx = m.slots.findIndex((s) => s.id === targetId);
+      const prev = m.slots[idx];
+      m.slots[idx] = metaFromBlob(
+        blob,
+        { id: prev.id, name: prev.name, createdAt: prev.createdAt },
+        deps.now(),
+      );
+      m.activeSlotId = targetId;
+      writeManifest(m);
       return true;
     } catch {
       return false;
     }
   },
 
-  load(): boolean {
-    try {
-      const raw = localStorage.getItem(SAVE_KEY);
-      if (!raw) return false;
-      const blob = JSON.parse(raw) as SaveBlob;
-      if (blob.v !== 1) return false;
+  /** Create a fresh named slot from the current stores. Returns its id. */
+  saveAs(name: string): string {
+    return this.createSlot(name);
+  },
 
-      useGameStore.setState({
-        clock: blob.game.clock,
-        credits: blob.game.credits,
-        missions: blob.game.missions,
-        activeMission: blob.game.activeMission,
-        news: blob.game.news,
-        mail: blob.game.mail,
-        booted: true,
-      });
-      usePlayerStore.setState({
-        // Backfill scanner field on old saves so the discovery system has
-        // something to read from day one.
-        hardware: {
-          ...blob.player.hardware,
-          scanner: blob.player.hardware.scanner ?? 1,
-        },
-        software: blob.player.software,
-        rating: blob.player.rating,
-        faction: blob.player.faction,
-        completedMissions: blob.player.completedMissions,
-        stocks: blob.player.stocks,
-        vault: blob.player.vault ?? [],
-        totalHacks: blob.player.totalHacks,
-        totalTraceEscapes: blob.player.totalTraceEscapes,
-        mastery: blob.player.mastery ?? {
-          proxy_bypass: 0,
-          password_cracker: 0,
-          log_deleter: 0,
-          access_terminal: 0,
-          bank_wash: 0,
-        },
-        heat: blob.player.heat ?? 0,
-      });
-      useNetworkStore.setState({
-        servers: blob.network.servers,
-        session: null,
-        selectedRoute: [],
-        discoveredServerIds: blob.network.discoveredServerIds ?? [
-          'gateway',
-          'isp-alpha',
-          'isp-beta',
-          'darknet-void',
-        ],
-      });
+  /**
+   * Load a slot into the live stores and mark it active. With no argument,
+   * loads the active slot (back-compat behaviour). Returns success.
+   */
+  load(slotId?: string): boolean {
+    try {
+      migrateIfNeeded();
+      const m = readManifest();
+      const targetId = slotId ?? m.activeSlotId;
+      if (!targetId) return false;
+      const blob = readBlob(targetId);
+      if (!blob) return false;
+      restore(blob);
+      if (m.activeSlotId !== targetId) {
+        m.activeSlotId = targetId;
+        writeManifest(m);
+      }
       return true;
     } catch {
       return false;
     }
   },
 
-  clear() {
+  deleteSlot(slotId: string): boolean {
+    migrateIfNeeded();
+    const m = readManifest();
+    const idx = m.slots.findIndex((s) => s.id === slotId);
+    if (idx === -1) return false;
+    m.slots.splice(idx, 1);
+    deps.storage.removeItem(slotKey(slotId));
+    if (m.activeSlotId === slotId) {
+      m.activeSlotId = m.slots.length > 0 ? m.slots[0].id : null;
+    }
+    writeManifest(m);
+    return true;
+  },
+
+  renameSlot(slotId: string, name: string): boolean {
+    migrateIfNeeded();
+    const m = readManifest();
+    const meta = m.slots.find((s) => s.id === slotId);
+    if (!meta) return false;
+    meta.name = name;
+    writeManifest(m);
+    return true;
+  },
+
+  // ── Export / import ──────────────────────────────────────────────────────────
+
+  /** Serialise a slot's payload to a portable string. Empty string if absent. */
+  exportSlot(slotId: string): string {
+    migrateIfNeeded();
+    const raw = deps.storage.getItem(slotKey(slotId));
+    return raw ?? '';
+  },
+
+  /**
+   * Import a slot from an exported string under a fresh id (no collision even
+   * if the source came from this same manifest). Returns the new slot id, or
+   * empty string on parse failure.
+   */
+  importSlot(str: string, name?: string): string {
+    migrateIfNeeded();
     try {
-      localStorage.removeItem(SAVE_KEY);
+      const blob = JSON.parse(str) as AnyBlob;
+      const v2: SaveBlob = { ...blob, v: 2 } as SaveBlob;
+      const m = readManifest();
+      const id = deps.newId();
+      const ts = deps.now();
+      deps.storage.setItem(slotKey(id), JSON.stringify(v2));
+      const meta = metaFromBlob(
+        v2,
+        { id, name: name ?? 'Imported Session', createdAt: ts },
+        ts,
+      );
+      m.slots.push(meta);
+      writeManifest(m);
+      return id;
+    } catch {
+      return '';
+    }
+  },
+
+  // ── Back-compat surface (existing callers) ───────────────────────────────────
+
+  /**
+   * Legacy predicate — true if any save exists. Kept so App.tsx / Taskbar /
+   * GameOver stay green.
+   */
+  hasSave(): boolean {
+    return this.hasAnySave();
+  },
+
+  /**
+   * Legacy clear — removes the active slot (and its blob). If nothing is
+   * active, clears the whole store's slots. Also purges the legacy v1 key.
+   */
+  clear(): void {
+    try {
+      migrateIfNeeded();
+      const m = readManifest();
+      if (m.activeSlotId) {
+        this.deleteSlot(m.activeSlotId);
+      } else {
+        for (const s of m.slots) deps.storage.removeItem(slotKey(s.id));
+        writeManifest({ activeSlotId: null, slots: [] });
+      }
+      deps.storage.removeItem(LEGACY_SAVE_KEY);
     } catch {
       /* ignore */
-    }
-  },
-
-  hasSave(): boolean {
-    try {
-      return localStorage.getItem(SAVE_KEY) !== null;
-    } catch {
-      return false;
     }
   },
 };

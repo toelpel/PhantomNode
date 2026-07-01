@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { useNetworkStore } from '../../store/networkStore';
 import { TraceEngine } from '../../engine/TraceEngine';
+import { TraceFrame, traceColor } from '../os/TraceFrame';
 
 interface HackOverlayProps {
   title: string;
@@ -12,8 +13,9 @@ interface HackOverlayProps {
 }
 
 /**
- * Cinematic full-screen container shared by every hack phase. Dimms the desktop,
- * pins a permanent trace bar to the bottom, and keeps each minigame focused.
+ * Cinematic full-screen container shared by every hack phase. Dims the desktop
+ * and makes the TRACE the star: the screen-edge frame burns clockwise as a
+ * fuse, a giant numeral reads the % top-center, and a 4px bar backs it up.
  */
 export function HackOverlay({
   title,
@@ -25,7 +27,9 @@ export function HackOverlay({
   const session = useNetworkStore((s) => s.session);
   const currentTick = useNetworkStore((s) => s.currentTick);
   const trace = session?.traceProgress ?? 0;
-  const danger = trace >= 70;
+  const fraction = trace / 100;
+  const danger = trace >= 75;
+  const color = traceColor(fraction);
   // Live rate the player is currently paying — climbs with dwell + phase heat.
   const elapsed = session ? currentTick - session.startedAtTick : 0;
   const rate =
@@ -35,7 +39,7 @@ export function HackOverlay({
   const escalating = TraceEngine.dwellMultiplier(elapsed) > 1.05;
 
   return (
-    <div className="fixed inset-0 z-[14000] flex items-center justify-center font-mono">
+    <div className="fixed inset-0 z-[14000] font-mono">
       <div className="absolute inset-0 bg-background/85 backdrop-blur-md" />
       <div
         className="absolute inset-0 pointer-events-none"
@@ -45,7 +49,46 @@ export function HackOverlay({
         }}
       />
 
-      <div className="relative z-10 w-[760px] max-w-[92vw] border border-primary/40 bg-surface/95 p-6 glow-green">
+      {/* The trace IS the frame — a burning fuse clockwise from top-left. */}
+      <TraceFrame fraction={fraction} mode="hack" />
+
+      {/* Giant trace numeral, top-center. Colour ramps with the fuse. */}
+      <div className="absolute top-8 left-1/2 -translate-x-1/2 z-20 flex flex-col items-center pointer-events-none">
+        <div className="type-micro tracking-[0.4em] text-muted mb-1">TRACE</div>
+        <div
+          className={
+            danger
+              ? 'type-display-xl glitch tabular-nums'
+              : 'type-display-xl tabular-nums'
+          }
+          style={{
+            color,
+            textShadow: danger
+              ? '0 0 14px rgba(255,45,85,0.7)'
+              : `0 0 10px ${color}`,
+            transition: 'color 0.4s linear',
+          }}
+        >
+          {Math.round(trace)}%
+        </div>
+        {/* 4px backup linear bar beneath the numeral. */}
+        <div className="mt-2 h-1 w-40 bg-background border border-border overflow-hidden">
+          <div
+            className="h-full"
+            style={{
+              width: `${Math.round(trace)}%`,
+              background: color,
+              transition: 'width 0.4s linear, background-color 0.4s linear',
+            }}
+          />
+        </div>
+      </div>
+
+      {/* Scrollable panel layer — the decorative numeral/frame above stay
+          fixed while a tall panel (file list + shell + side channels) can
+          scroll instead of clipping past the taskbar. */}
+      <div className="absolute inset-0 z-10 overflow-y-auto flex items-start justify-center pt-28 pb-10 px-4">
+      <div className="relative w-[760px] max-w-[92vw] border border-primary/40 bg-surface/95 p-6 glow-green">
         <div className="flex items-start justify-between gap-4 mb-1">
           <div className="flex-1 min-w-0">
             <div className="text-primary text-xs tracking-[0.4em]">{title}</div>
@@ -74,18 +117,9 @@ export function HackOverlay({
               SESSION {session?.id.slice(-6).toUpperCase()}
             </span>
           </div>
-          <div className="h-1 bg-background border border-border">
-            <div
-              className={danger ? 'h-full bg-danger' : 'h-full bg-primary'}
-              style={{
-                width: `${Math.round(trace)}%`,
-                transition: 'width 0.4s linear',
-                boxShadow: danger ? '0 0 8px rgba(255,51,85,0.5)' : undefined,
-              }}
-            />
-          </div>
           {footer}
         </div>
+      </div>
       </div>
     </div>
   );

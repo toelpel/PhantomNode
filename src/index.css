@@ -1,17 +1,26 @@
-@import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Space+Grotesk:wght@400;500;600;700&display=swap');
 
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
 :root {
-  --color-background: #0a0c0f;
-  --color-surface: #111318;
-  --color-border: #1e2430;
-  --color-primary: #00ff88;
+  /* GHOST TERMINAL palette — the single green is split into a luminance ramp
+     so hierarchy emerges for free. Saturated --color-primary is reserved for
+     interactive/active affordances; idle body copy uses --color-text. */
+  --color-background: #07090c;
+  --color-surface: #0e1116;
+  --color-surface-raised: #151a21;
+  --color-border: #232b38;
+  --color-border-hot: #2f3d4f;
+  --color-primary: #33ff99;
+  --color-primary-dim: #0f8f5a;
+  --color-primary-ghost: #0a4d33;
+  --color-text: #c8d4cc;
   --color-accent: #00c8ff;
-  --color-danger: #ff3355;
-  --color-muted: #4a5568;
+  --color-danger: #ff2d55;
+  --color-trace-warm: #ffb020;
+  --color-muted: #5a6b62;
   --color-warn: #ffaa00;
   --color-helix: #00c8ff;
   --color-vance: #e0a020;
@@ -31,8 +40,47 @@ body,
   padding: 0;
   height: 100%;
   background: var(--color-background);
-  color: var(--color-primary);
+  color: var(--color-text);
   overflow: hidden;
+}
+
+/* GHOST TERMINAL type scale — Space Grotesk carries display weight, the
+   mono spine carries data/body. Reusable role classes so every lane applies
+   the same hierarchy. Sharp corners stay; the face just adds contrast. */
+.type-display-xl,
+.type-display-l,
+.type-heading {
+  font-family: 'Space Grotesk', sans-serif;
+  font-weight: 600;
+}
+.type-display-xl {
+  font-size: 56px;
+  line-height: 0.95;
+  letter-spacing: -0.01em;
+}
+.type-display-l {
+  font-size: 32px;
+  line-height: 1;
+  letter-spacing: -0.005em;
+}
+.type-heading {
+  font-size: 18px;
+  line-height: 1.2;
+}
+.type-body {
+  font-family: 'JetBrains Mono', 'Fira Code', monospace;
+  font-size: 14px;
+  line-height: 1.45;
+}
+.type-data {
+  font-family: 'JetBrains Mono', 'Fira Code', monospace;
+  font-size: 13px;
+  line-height: 1.3;
+}
+.type-micro {
+  font-family: 'JetBrains Mono', 'Fira Code', monospace;
+  font-size: 11px;
+  line-height: 1.2;
 }
 
 /* CRT scanline overlay — subtle on top of everything */
@@ -49,12 +97,12 @@ body,
     transparent 3px
   );
   mix-blend-mode: overlay;
-  opacity: 0.6;
+  opacity: 0.25;
 }
 
 /* Neon glow utilities */
 .glow-green {
-  box-shadow: 0 0 8px rgba(0, 255, 136, 0.6), 0 0 20px rgba(0, 255, 136, 0.2);
+  box-shadow: 0 0 8px rgba(51, 255, 153, 0.6), 0 0 20px rgba(51, 255, 153, 0.2);
 }
 .glow-cyan {
   box-shadow: 0 0 8px rgba(0, 200, 255, 0.6), 0 0 20px rgba(0, 200, 255, 0.2);
@@ -70,7 +118,7 @@ body,
 }
 
 .glow-text-green {
-  text-shadow: 0 0 6px rgba(0, 255, 136, 0.7), 0 0 12px rgba(0, 255, 136, 0.3);
+  text-shadow: 0 0 6px rgba(51, 255, 153, 0.7), 0 0 12px rgba(51, 255, 153, 0.3);
 }
 .glow-text-red {
   text-shadow: 0 0 6px rgba(255, 51, 85, 0.8), 0 0 14px rgba(255, 51, 85, 0.4);
@@ -110,6 +158,51 @@ body,
   animation: glitch 0.4s steps(1) infinite;
 }
 
+/* Boot wordmark — a single restrained slice on mount, then it settles clean.
+   One iteration only; not decorative noise. */
+@keyframes wordmark-slice {
+  0% {
+    clip-path: inset(0 0 0 0);
+    transform: translateX(0);
+  }
+  5% {
+    clip-path: inset(18% 0 58% 0);
+    transform: translateX(-4px);
+  }
+  8% {
+    clip-path: inset(62% 0 10% 0);
+    transform: translateX(4px);
+  }
+  11% {
+    clip-path: inset(0 0 0 0);
+    transform: translateX(0);
+  }
+  46% {
+    clip-path: inset(0 0 0 0);
+    transform: translateX(0);
+  }
+  49% {
+    clip-path: inset(44% 0 42% 0);
+    transform: translateX(2px);
+  }
+  52% {
+    clip-path: inset(0 0 0 0);
+    transform: translateX(0);
+  }
+  100% {
+    clip-path: inset(0 0 0 0);
+    transform: translateX(0);
+  }
+}
+.wordmark-glitch {
+  animation: wordmark-slice 2.4s steps(1, end) 1;
+}
+@media (prefers-reduced-motion: reduce) {
+  .wordmark-glitch {
+    animation: none;
+  }
+}
+
 /* Phosphor flicker on primary UI elements — barely perceptible */
 @keyframes phosphor {
   0%,
@@ -129,10 +222,10 @@ body,
 @keyframes border-pulse {
   0%,
   100% {
-    border-color: #00ff88;
+    border-color: #33ff99;
   }
   50% {
-    border-color: rgba(0, 255, 136, 0.3);
+    border-color: rgba(51, 255, 153, 0.3);
   }
 }
 .border-pulse {

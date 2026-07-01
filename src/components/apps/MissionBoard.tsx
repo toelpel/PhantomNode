@@ -3,7 +3,11 @@ import { usePlayerStore } from '../../store/playerStore';
 import { MissionEngine } from '../../engine/MissionEngine';
 import { SoundEngine } from '../../engine/SoundEngine';
 import { getServerById } from '../../data/servers';
+import { FactionEmblem } from '../ui/Sigil';
 import type { Faction } from '../../types/game';
+
+const isEmblemFaction = (f: Faction): f is 'helix' | 'vance' =>
+  f === 'helix' || f === 'vance';
 
 const FACTION_COLOR: Record<Faction, string> = {
   helix: 'text-[#00c8ff]',
@@ -66,6 +70,9 @@ export function MissionBoard() {
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2 mb-1">
+                      {isEmblemFaction(m.faction) && (
+                        <FactionEmblem faction={m.faction} size={18} />
+                      )}
                       <span
                         className={`text-[10px] tracking-widest ${FACTION_COLOR[m.faction]}`}
                       >

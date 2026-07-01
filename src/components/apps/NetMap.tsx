@@ -9,6 +9,8 @@ import { SECTOR_META } from '../../types/sector';
 import { useNemesisStore, isHopMonitored } from '../../store/nemesisStore';
 import type { ServerType, WorldServer } from '../../types/network';
 import { WORLD_SERVERS } from '../../data/servers';
+import { Sigil } from '../ui/Sigil';
+import { generateSigil } from '../../engine/Sigil';
 
 const TYPE_STYLE: Record<
   ServerType,
@@ -655,16 +657,60 @@ export function NetMap() {
                     fill={i < s.securityLevel ? stroke : '#1e2430'}
                   />
                 ))}
-                {/* Sector glyph in the top-left corner of the node card. */}
-                <text
-                  x={s.x - 40}
-                  y={s.y - 8}
-                  fontSize="10"
-                  fill={sectorMeta.accent}
-                  style={{ fontFamily: 'JetBrains Mono', fontWeight: 700 }}
-                >
-                  {sectorMeta.glyph}
-                </text>
+                {/* Per-server sigil badge — type-legible at map scale. Sits
+                    just left of the node card. Ghosts get a masked placeholder
+                    (no real sigil) so probing still reveals identity. */}
+                {isGhost ? (
+                  <g opacity={0.5}>
+                    <polygon
+                      points={[
+                        [s.x - 62, s.y - 11],
+                        [s.x - 51, s.y - 11],
+                        [s.x - 45, s.y],
+                        [s.x - 51, s.y + 11],
+                        [s.x - 62, s.y + 11],
+                        [s.x - 68, s.y],
+                      ]
+                        .map((p) => p.join(','))
+                        .join(' ')}
+                      fill="none"
+                      stroke={baseStroke}
+                      strokeWidth={1}
+                      strokeDasharray="3 2"
+                    />
+                    <text
+                      x={s.x - 56}
+                      y={s.y + 3.5}
+                      fontSize="10"
+                      fill={baseStroke}
+                      textAnchor="middle"
+                      style={{ fontFamily: 'JetBrains Mono', fontWeight: 700 }}
+                    >
+                      ?
+                    </text>
+                  </g>
+                ) : (
+                  <svg
+                    x={s.x - 68}
+                    y={s.y - 13}
+                    width={26}
+                    height={26}
+                    viewBox="0 0 48 48"
+                    style={{ overflow: 'visible' }}
+                  >
+                    <Sigil
+                      sigil={generateSigil({
+                        id: s.id,
+                        type: s.type,
+                        securityLevel: s.securityLevel,
+                        owner: s.owner,
+                        breached: s.hacked,
+                        hardened: !!reinforced,
+                      })}
+                      size={48}
+                    />
+                  </svg>
+                )}
                 {/* Tiny "hacked" tick mark — owned access persists visually. */}
                 {hackedRing && (
                   <circle
@@ -785,7 +831,7 @@ export function NetMap() {
         </svg>
       </div>
 
-      <div className="mt-2 border border-border bg-background p-2 min-h-[60px]">
+      <div className="mt-2 shrink-0 h-[64px] border border-border bg-background px-2 flex flex-col justify-center overflow-hidden">
         {session?.connected ? (
           <SessionStatus />
         ) : hoveredServer ? (
@@ -849,17 +895,41 @@ function ServerInfo({
       </div>
     );
   }
+  const baseline = WORLD_SERVERS.find((b) => b.id === server.id);
+  const reinforced =
+    baseline &&
+    (server.proxies > baseline.proxies ||
+      server.passwordStrength > baseline.passwordStrength ||
+      server.securityLevel > baseline.securityLevel);
   return (
     <div className="flex items-center justify-between text-[11px]">
-      <div>
-        <span className="text-primary tracking-widest">{server.name}</span>
-        <span className="text-muted ml-2">{server.ip}</span>
-        <span
-          className="ml-3 text-[10px] tracking-widest"
-          style={{ color: SECTOR_META[server.sector].accent }}
-        >
-          {SECTOR_META[server.sector].glyph} {SECTOR_META[server.sector].label}
+      <div className="flex items-center gap-3">
+        {/* Hero sigil — larger, hand-drawn identity of the hovered node. */}
+        <span className="shrink-0 border border-border p-0.5 bg-background">
+          <Sigil
+            sigil={generateSigil({
+              id: server.id,
+              type: server.type,
+              securityLevel: server.securityLevel,
+              owner: server.owner,
+              breached: server.hacked,
+              hardened: !!reinforced,
+            })}
+            size={44}
+          />
         </span>
+        <div>
+          <div>
+            <span className="text-primary tracking-widest">{server.name}</span>
+            <span className="text-muted ml-2">{server.ip}</span>
+          </div>
+          <span
+            className="text-[10px] tracking-widest"
+            style={{ color: SECTOR_META[server.sector].accent }}
+          >
+            {SECTOR_META[server.sector].glyph} {SECTOR_META[server.sector].label}
+          </span>
+        </div>
       </div>
       <div className="flex items-center gap-4 text-muted text-[10px]">
         <span>

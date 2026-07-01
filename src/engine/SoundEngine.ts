@@ -8,6 +8,12 @@ export class SoundEngine {
   private static ambientNode: { osc: OscillatorNode; gain: GainNode } | null = null;
   private static enabled = true;
 
+  // Single master bus sitting between every source and ctx.destination. Volume
+  // and mute are applied here so one gain change affects all sounds at once.
+  private static master: GainNode | null = null;
+  private static masterVolume = 0.8;
+  private static muted = false;
+
   static init() {
     if (this.ctx) return;
     try {
@@ -16,14 +22,39 @@ export class SoundEngine {
         (window as unknown as { webkitAudioContext: typeof AudioContext })
           .webkitAudioContext;
       this.ctx = new Ctx();
+      this.master = this.ctx.createGain();
+      this.master.gain.value = this.muted ? 0 : this.masterVolume;
+      this.master.connect(this.ctx.destination);
     } catch {
       this.ctx = null;
+      this.master = null;
     }
+  }
+
+  /**
+   * Destination every source connects to — the master bus when initialised,
+   * else the raw destination as a fallback. Sources route here instead of
+   * ctx.destination so master volume/mute apply globally.
+   */
+  private static bus(): AudioNode | null {
+    if (!this.ctx) return null;
+    return this.master ?? this.ctx.destination;
   }
 
   static setEnabled(v: boolean) {
     this.enabled = v;
     if (!v) this.stopAmbient();
+  }
+
+  /** 0..1 master output level. Applied live via the master gain node. */
+  static setMasterVolume(v: number) {
+    this.masterVolume = Math.max(0, Math.min(1, v));
+    if (this.master) this.master.gain.value = this.muted ? 0 : this.masterVolume;
+  }
+
+  static setMuted(v: boolean) {
+    this.muted = v;
+    if (this.master) this.master.gain.value = v ? 0 : this.masterVolume;
   }
 
   private static beep(
@@ -41,7 +72,7 @@ export class SoundEngine {
     osc.type = type;
     osc.frequency.value = freq;
     g.gain.value = 0;
-    osc.connect(g).connect(ctx.destination);
+    osc.connect(g).connect(this.bus()!);
     const now = ctx.currentTime;
     g.gain.setValueAtTime(0, now);
     g.gain.linearRampToValueAtTime(gain, now + 0.005);
@@ -66,7 +97,7 @@ export class SoundEngine {
     const filter = ctx.createBiquadFilter();
     filter.type = 'highpass';
     filter.frequency.value = 1200;
-    src.connect(filter).connect(g).connect(ctx.destination);
+    src.connect(filter).connect(g).connect(this.bus()!);
     src.start();
   }
 
@@ -96,7 +127,7 @@ export class SoundEngine {
     filter.type = 'lowpass';
     filter.frequency.value = 1400;
     filter.Q.value = 1.4;
-    src.connect(filter).connect(g).connect(ctx.destination);
+    src.connect(filter).connect(g).connect(this.bus()!);
     src.start();
   }
 
@@ -121,7 +152,7 @@ export class SoundEngine {
     const filter = ctx.createBiquadFilter();
     filter.type = 'highpass';
     filter.frequency.value = 1800;
-    src.connect(filter).connect(g).connect(ctx.destination);
+    src.connect(filter).connect(g).connect(this.bus()!);
     src.start();
 
     // Arpeggio 220 → 440 → 660 → 880 (4 tones, square wave, telephony feel).
@@ -137,7 +168,7 @@ export class SoundEngine {
       osc.type = 'sine';
       osc.frequency.value = 1320;
       gg.gain.value = 0;
-      osc.connect(gg).connect(ctx.destination);
+      osc.connect(gg).connect(this.bus()!);
       const now = ctx.currentTime;
       gg.gain.linearRampToValueAtTime(0.05, now + 0.04);
       gg.gain.exponentialRampToValueAtTime(0.0001, now + 0.5);
@@ -158,7 +189,7 @@ export class SoundEngine {
     osc.type = 'sawtooth';
     osc.frequency.value = 110;
     g.gain.value = 0.05;
-    osc.connect(g).connect(ctx.destination);
+    osc.connect(g).connect(this.bus()!);
     const now = ctx.currentTime;
     osc.frequency.exponentialRampToValueAtTime(440, now + 0.18);
     g.gain.linearRampToValueAtTime(0, now + 0.22);
@@ -231,7 +262,7 @@ export class SoundEngine {
     osc.type = 'sawtooth';
     osc.frequency.value = 880;
     g.gain.value = 0.08;
-    osc.connect(g).connect(ctx.destination);
+    osc.connect(g).connect(this.bus()!);
     const now = ctx.currentTime;
     osc.frequency.exponentialRampToValueAtTime(60, now + 1.4);
     g.gain.linearRampToValueAtTime(0, now + 1.5);
@@ -257,10 +288,10 @@ export class SoundEngine {
     filter.frequency.value = 380;
     filter.Q.value = 0.6;
     gain.gain.value = 0.028;
-    osc.connect(filter).connect(gain).connect(ctx.destination);
+    osc.connect(filter).connect(gain).connect(this.bus()!);
     const harmGain = ctx.createGain();
     harmGain.gain.value = 0.006;
-    harm.connect(harmGain).connect(ctx.destination);
+    harm.connect(harmGain).connect(this.bus()!);
     osc.start();
     harm.start();
     this.ambientNode = { osc, gain };

@@ -185,7 +185,7 @@ export function Window({
           ? 'inset 0 0 0 1px rgba(0,255,136,0.20)'
           : undefined,
       }}
-      className="bg-surface border border-border font-mono text-primary flex flex-col select-none"
+      className="bg-surface border border-border font-mono text-text flex flex-col select-none"
     >
       <div
         onPointerDown={onDragPointerDown}
@@ -230,7 +230,7 @@ export function Window({
           />
         </div>
         <span
-          className={`${titleColor} text-[10px] tracking-[0.2em] uppercase pointer-events-none`}
+          className={`${titleColor} font-display text-[11px] font-semibold tracking-[0.18em] uppercase pointer-events-none`}
         >
           {windowState.title}
         </span>

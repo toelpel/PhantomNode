@@ -342,6 +342,91 @@ function runRemote(cmd: string, args: string[], server: WorldServer): ShellResul
   }
 }
 
+// ── tab completion ──────────────────────────────────────────────────────────
+
+// The commands each mode offers to Tab-completion. Kept beside the switch
+// statements above — add a command there, add its name here.
+const GATEWAY_COMMANDS = [
+  'help', 'ls', 'cat', 'less', 'more', 'whoami', 'hostname', 'id', 'pwd',
+  'status', 'rep', 'wallet', 'cash', 'balance', 'tools', 'software', 'ps',
+  'ifconfig', 'ip', 'scan', 'nmap', 'targets', 'neofetch', 'motd', 'echo',
+  'date', 'clock', 'uptime', 'clear', 'cls', 'sudo', 'rm', 'hack', 'matrix',
+  'ping', 'konami', 'exit', 'logout', 'quit', 'man',
+];
+const REMOTE_COMMANDS = [
+  'help', 'ls', 'dir', 'cat', 'less', 'more', 'download', 'get', 'cp', 'scp',
+  'logs', 'last', 'whoami', 'hostname', 'pwd', 'id', 'clear', 'cls',
+  'disconnect', 'exit', 'logout', 'sudo', 'rm', 'echo',
+];
+// Commands whose argument is a filename — completed against the file table.
+const FILE_ARG_COMMANDS = new Set(['cat', 'less', 'more', 'download', 'get', 'cp', 'scp']);
+
+export interface ShellCompletion {
+  /** The input line after applying the best completion (unchanged if none). */
+  line: string;
+  /** Remaining candidates when the completion is ambiguous — else empty. */
+  suggestions: string[];
+}
+
+function commonPrefix(items: string[]): string {
+  if (items.length === 0) return '';
+  let p = items[0]!;
+  for (const s of items.slice(1)) {
+    let i = 0;
+    while (i < p.length && i < s.length && p[i]!.toLowerCase() === s[i]!.toLowerCase()) i++;
+    p = p.slice(0, i);
+  }
+  return p;
+}
+
+/**
+ * The raw completion candidates for the word under the cursor, plus the
+ * verbatim `head` of the line to prepend when applying one. This is the
+ * primitive both `complete` (prefix-style) and the UI's Tab/Shift+Tab menu
+ * cycling build on.
+ */
+function candidatesFor(
+  input: string,
+  ctx: ShellContext,
+): { head: string; word: string; matches: string[] } {
+  const remote = ctx.mode === 'remote' && !!ctx.server;
+  const commands = remote ? REMOTE_COMMANDS : GATEWAY_COMMANDS;
+
+  // Split the line into the verbatim head and the word under the cursor.
+  const word = input.match(/(\S*)$/)![1]!;
+  const head = input.slice(0, input.length - word.length);
+  const firstToken = input.trim().split(/\s+/)[0] ?? '';
+  const completingCommand = head.trim() === '';
+  const lower = word.toLowerCase();
+
+  let matches: string[];
+  if (completingCommand) {
+    matches = commands.filter((c) => c.startsWith(lower));
+  } else if (FILE_ARG_COMMANDS.has(firstToken.toLowerCase())) {
+    const files = remote
+      ? FileSystemEngine.filesFor(ctx.server!)
+      : FileSystemEngine.gatewayFiles();
+    matches = files
+      // Hidden files only surface once the user commits to a leading dot.
+      .filter((f) => (word.startsWith('.') ? true : !f.name.startsWith('.')))
+      .map((f) => f.name)
+      .filter((n) => n.toLowerCase().startsWith(lower));
+  } else {
+    matches = [];
+  }
+  return { head, word, matches };
+}
+
+function complete(input: string, ctx: ShellContext): ShellCompletion {
+  const { head, word, matches } = candidatesFor(input, ctx);
+  if (matches.length === 0) return { line: input, suggestions: [] };
+  if (matches.length === 1) return { line: head + matches[0] + ' ', suggestions: [] };
+
+  const cp = commonPrefix(matches);
+  const newWord = cp.length > word.length ? cp : word;
+  return { line: head + newWord, suggestions: matches };
+}
+
 // ── public API ──────────────────────────────────────────────────────────────
 
 function ratingTier(r: number): string {
@@ -364,5 +449,18 @@ export const ShellEngine = {
     const args = tokens.slice(1);
     if (ctx.mode === 'remote' && ctx.server) return runRemote(cmd, args, ctx.server);
     return runGateway(cmd, args);
+  },
+
+  /** Tab-completion (prefix-style) for the current input line. */
+  complete,
+
+  /**
+   * Raw completion candidates for the current word — powers Tab / Shift+Tab
+   * menu cycling in the UI. `head` is the line prefix to keep; apply a match
+   * as `head + match`.
+   */
+  candidates(input: string, ctx: ShellContext): { head: string; matches: string[] } {
+    const { head, matches } = candidatesFor(input, ctx);
+    return { head, matches };
   },
 };

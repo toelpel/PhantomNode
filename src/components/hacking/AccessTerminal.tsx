@@ -9,10 +9,12 @@ import { LootForge } from '../../engine/LootForge';
 import { FileSystemEngine } from '../../engine/FileSystemEngine';
 import { ShellEngine, type ShellLine } from '../../engine/ShellEngine';
 import { SoundEngine } from '../../engine/SoundEngine';
+import { useShellCompletion } from '../../hooks/useShellCompletion';
 import type { ServerFile } from '../../types/filesystem';
 import type { StolenAsset } from '../../types/loot';
 import { HackOverlay } from './HackOverlay';
 import { AutopilotButton } from './AutopilotButton';
+import { ServerSigil } from '../ui/Sigil';
 import { useUIStore } from '../../store/uiStore';
 import { SECTOR_META, SECTOR_SIDE_CHANNELS } from '../../types/sector';
 import type { MissionType } from '../../types/game';
@@ -212,6 +214,31 @@ export function AccessTerminal() {
         )
       }
     >
+      {/* Draw-on-connect: the target's generative sigil sweeps itself in as the
+          connection lands. Mounts fresh per session so the reveal plays once. */}
+      <div className="flex items-center gap-3 mb-3 pb-3 border-b border-border/60">
+        <ServerSigil
+          key={session?.id}
+          input={{
+            id: target.id,
+            type: target.type,
+            securityLevel: target.securityLevel,
+            owner: target.owner,
+            breached: true,
+          }}
+          size={44}
+          draw
+        />
+        <div className="min-w-0">
+          <div className="text-primary text-[11px] tracking-widest truncate">
+            {target.name}
+          </div>
+          <div className="text-muted text-[9px] tracking-widest">
+            {target.type.toUpperCase()} · SEC {target.securityLevel} · {target.ip}
+          </div>
+        </div>
+      </div>
+
       {isStealContract && wantedFile && (
         <div className="border border-accent/50 bg-background p-2 mb-3 text-[11px]">
           <span className="text-accent tracking-widest">◈ CONTRACT TARGET</span>
@@ -357,7 +384,19 @@ function RemoteShell({
     scrollRef.current?.scrollTo(0, scrollRef.current.scrollHeight);
   }, [lines]);
 
+  const { cycle, reset: resetCompletion } = useShellCompletion(
+    input,
+    setInput,
+    { mode: 'remote', server: target },
+    (typed, matches) =>
+      setLines((l) => [
+        ...l,
+        { prompt: typed, body: [{ text: '  ' + matches.join('   '), tone: 'muted' }] },
+      ]),
+  );
+
   const submit = () => {
+    resetCompletion();
     const raw = input;
     setInput('');
     SoundEngine.keyThock?.();
@@ -406,9 +445,15 @@ function RemoteShell({
             spellCheck={false}
             autoComplete="off"
             value={input}
-            onChange={(e) => setInput(e.target.value)}
+            onChange={(e) => {
+              resetCompletion();
+              setInput(e.target.value);
+            }}
             onKeyDown={(e) => {
-              if (e.key === 'Enter') submit();
+              if (e.key === 'Tab') {
+                e.preventDefault();
+                cycle(e.shiftKey); // Shift+Tab cycles backward
+              } else if (e.key === 'Enter') submit();
             }}
             className="flex-1 bg-transparent outline-none text-primary ml-1"
           />

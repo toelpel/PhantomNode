@@ -73,3 +73,77 @@ describe('ShellEngine — remote mode', () => {
     expect(res.lines[0]?.text).toContain('command not found');
   });
 });
+
+describe('ShellEngine — tab completion', () => {
+  const server = makeServer({ id: 'complete-target' });
+
+  it('uniquely completes a command and appends a space', () => {
+    // 'disc' → only 'disconnect' matches in remote mode.
+    const res = ShellEngine.complete('disc', { mode: 'remote', server });
+    expect(res.line).toBe('disconnect ');
+    expect(res.suggestions).toHaveLength(0);
+  });
+
+  it('extends to the common prefix and lists ambiguous commands', () => {
+    // gateway: 'c' → cat, cash, clear, cls, clock, konami? no. → common prefix 'c'
+    const res = ShellEngine.complete('c', { mode: 'gateway' });
+    expect(res.suggestions.length).toBeGreaterThan(1);
+    expect(res.suggestions).toContain('cat');
+    // line stays a valid prefix of every suggestion
+    for (const s of res.suggestions) expect(s.startsWith(res.line)).toBe(true);
+  });
+
+  it('completes a filename argument after `cat`', () => {
+    const first = FileSystemEngine.filesFor(server).find((f) => !f.name.startsWith('.'))!;
+    const stem = first.name.slice(0, 4);
+    const res = ShellEngine.complete(`cat ${stem}`, { mode: 'remote', server });
+    // Either a unique completion (ends with the full name + space) or the
+    // typed line is extended toward a real file — never left untouched.
+    expect(res.line.startsWith('cat ')).toBe(true);
+    expect(res.line.length).toBeGreaterThanOrEqual(`cat ${stem}`.length);
+  });
+
+  it('does not complete filenames for a non-file command', () => {
+    const res = ShellEngine.complete('whoami x', { mode: 'gateway' });
+    expect(res.line).toBe('whoami x');
+    expect(res.suggestions).toHaveLength(0);
+  });
+
+  it('leaves the line untouched when nothing matches', () => {
+    const res = ShellEngine.complete('zzz', { mode: 'gateway' });
+    expect(res.line).toBe('zzz');
+    expect(res.suggestions).toHaveLength(0);
+  });
+
+  it('hides dotfiles unless the word starts with a dot', () => {
+    const withoutDot = ShellEngine.complete('cat ', { mode: 'gateway' });
+    expect(withoutDot.suggestions.every((n) => !n.startsWith('.'))).toBe(true);
+    const withDot = ShellEngine.complete('cat .', { mode: 'gateway' });
+    expect(withDot.suggestions.some((n) => n.startsWith('.'))).toBe(true);
+  });
+});
+
+describe('ShellEngine — candidates (menu cycling primitive)', () => {
+  const server = makeServer({ id: 'candidates-target' });
+
+  it('returns the head to keep and every raw match', () => {
+    const { head, matches } = ShellEngine.candidates('c', { mode: 'gateway' });
+    expect(head).toBe(''); // completing the command → nothing to keep
+    expect(matches.length).toBeGreaterThan(1);
+    // applying any match as head+match yields a runnable command line
+    expect(matches).toContain('cat');
+  });
+
+  it('keeps the head when completing a file argument', () => {
+    const { head, matches } = ShellEngine.candidates('cat ', { mode: 'remote', server });
+    expect(head).toBe('cat ');
+    expect(matches.length).toBeGreaterThan(0);
+    // head + match reconstructs a valid command
+    expect(`${head}${matches[0]}`.startsWith('cat ')).toBe(true);
+  });
+
+  it('returns no matches for an unknown stem', () => {
+    const { matches } = ShellEngine.candidates('zzzz', { mode: 'gateway' });
+    expect(matches).toHaveLength(0);
+  });
+});

@@ -6,5 +6,8 @@ export default defineConfig({
   test: {
     environment: 'node',
     include: ['src/**/*.{test,spec}.ts'],
+    // Store tests share the Zustand store singletons; running test files in
+    // parallel workers races their module init. Serial files keep it green.
+    fileParallelism: false,
   },
 });

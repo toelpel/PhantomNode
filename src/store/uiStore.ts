@@ -1,4 +1,13 @@
 import { create } from 'zustand';
+import { SoundEngine } from '../engine/SoundEngine';
+import {
+  type GameSpeed,
+  type Settings,
+  loadSettings,
+  saveSettings,
+  setDefaultSpeedSnapshot,
+  setReducedMotionSnapshot,
+} from './settings';
 
 export type ToastKind = 'info' | 'success' | 'warning' | 'achievement' | 'event';
 
@@ -14,54 +23,161 @@ interface UIState {
   toasts: Toast[];
   achievements: string[];
   showHotkeys: boolean;
+
+  // ── Settings (persisted under phantomnode_settings_v1, not save slots) ──────
+  crtEnabled: boolean;
+  reducedMotion: boolean;
+  masterVolume: number; // 0..1
+  muted: boolean;
+  defaultSpeed: GameSpeed;
+
+  // Shared open flag — the pause-menu slice (#17) reuses this same contract to
+  // surface the single global SettingsPanel.
+  settingsOpen: boolean;
+
   pushToast: (t: Omit<Toast, 'id' | 'ttl'> & { ttl?: number }) => void;
   removeToast: (id: string) => void;
   tickToasts: (deltaMs: number) => void;
   unlockAchievement: (id: string, title: string, body?: string) => boolean;
   toggleHotkeys: () => void;
+
+  toggleCrt: () => void;
+  setReducedMotion: (v: boolean) => void;
+  setMasterVolume: (v: number) => void;
+  setMuted: (v: boolean) => void;
+  setDefaultSpeed: (v: GameSpeed) => void;
+
+  openSettings: () => void;
+  closeSettings: () => void;
+
+  /** Apply the persisted settings to the audio engine + reduced-motion snapshot. */
+  applySettings: () => void;
+
   resetUI: () => void;
 }
 
 let SEQ = 0;
 
-export const useUIStore = create<UIState>((set, get) => ({
-  toasts: [],
-  achievements: [],
-  showHotkeys: false,
+// Load persisted settings once at module init so the store starts with the
+// user's saved preferences (falls back to OS-derived defaults on first run).
+const INITIAL: Settings = loadSettings();
+// Keep the module-level snapshots aligned with the initial store values so the
+// shared accessors are correct before applySettings() runs on boot.
+setReducedMotionSnapshot(INITIAL.reducedMotion);
+setDefaultSpeedSnapshot(INITIAL.defaultSpeed);
 
-  pushToast: (t) => {
-    const id = `toast-${++SEQ}`;
-    set((s) => ({
-      toasts: [
-        ...s.toasts.slice(-4),
-        { id, kind: t.kind, title: t.title, body: t.body, ttl: t.ttl ?? 5000 },
-      ],
-    }));
-  },
-
-  removeToast: (id) =>
-    set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })),
-
-  tickToasts: (deltaMs) =>
-    set((s) => ({
-      toasts: s.toasts
-        .map((t) => ({ ...t, ttl: t.ttl - deltaMs }))
-        .filter((t) => t.ttl > 0),
-    })),
-
-  unlockAchievement: (id, title, body) => {
-    if (get().achievements.includes(id)) return false;
-    set((s) => ({ achievements: [...s.achievements, id] }));
-    get().pushToast({
-      kind: 'achievement',
-      title: `ACHIEVEMENT — ${title}`,
-      body,
-      ttl: 6500,
+export const useUIStore = create<UIState>((set, get) => {
+  const persist = () => {
+    const s = get();
+    saveSettings({
+      crtEnabled: s.crtEnabled,
+      reducedMotion: s.reducedMotion,
+      masterVolume: s.masterVolume,
+      muted: s.muted,
+      defaultSpeed: s.defaultSpeed,
     });
-    return true;
-  },
+  };
 
-  toggleHotkeys: () => set((s) => ({ showHotkeys: !s.showHotkeys })),
+  return {
+    toasts: [],
+    achievements: [],
+    showHotkeys: false,
 
-  resetUI: () => set({ toasts: [], achievements: [], showHotkeys: false }),
-}));
+    crtEnabled: INITIAL.crtEnabled,
+    reducedMotion: INITIAL.reducedMotion,
+    masterVolume: INITIAL.masterVolume,
+    muted: INITIAL.muted,
+    defaultSpeed: INITIAL.defaultSpeed,
+    settingsOpen: false,
+
+    pushToast: (t) => {
+      const id = `toast-${++SEQ}`;
+      set((s) => ({
+        toasts: [
+          ...s.toasts.slice(-4),
+          { id, kind: t.kind, title: t.title, body: t.body, ttl: t.ttl ?? 5000 },
+        ],
+      }));
+    },
+
+    removeToast: (id) =>
+      set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })),
+
+    tickToasts: (deltaMs) =>
+      set((s) => ({
+        toasts: s.toasts
+          .map((t) => ({ ...t, ttl: t.ttl - deltaMs }))
+          .filter((t) => t.ttl > 0),
+      })),
+
+    unlockAchievement: (id, title, body) => {
+      if (get().achievements.includes(id)) return false;
+      set((s) => ({ achievements: [...s.achievements, id] }));
+      get().pushToast({
+        kind: 'achievement',
+        title: `ACHIEVEMENT — ${title}`,
+        body,
+        ttl: 6500,
+      });
+      return true;
+    },
+
+    toggleHotkeys: () => set((s) => ({ showHotkeys: !s.showHotkeys })),
+
+    toggleCrt: () => {
+      set((s) => ({ crtEnabled: !s.crtEnabled }));
+      persist();
+    },
+
+    setReducedMotion: (v) => {
+      set({ reducedMotion: v });
+      setReducedMotionSnapshot(v);
+      persist();
+    },
+
+    setMasterVolume: (v) => {
+      const vol = Math.max(0, Math.min(1, v));
+      set({ masterVolume: vol });
+      SoundEngine.setMasterVolume(vol);
+      persist();
+    },
+
+    setMuted: (v) => {
+      set({ muted: v });
+      SoundEngine.setMuted(v);
+      persist();
+    },
+
+    setDefaultSpeed: (v) => {
+      set({ defaultSpeed: v });
+      setDefaultSpeedSnapshot(v);
+      persist();
+    },
+
+    openSettings: () => set({ settingsOpen: true }),
+    closeSettings: () => set({ settingsOpen: false }),
+
+    applySettings: () => {
+      const s = get();
+      SoundEngine.setMasterVolume(s.masterVolume);
+      SoundEngine.setMuted(s.muted);
+      setReducedMotionSnapshot(s.reducedMotion);
+      setDefaultSpeedSnapshot(s.defaultSpeed);
+    },
+
+    resetUI: () =>
+      set((s) => ({
+        toasts: [],
+        achievements: [],
+        showHotkeys: false,
+        settingsOpen: false,
+        // Keep every accessibility/preference setting across identity resets —
+        // these are user preferences, not game state.
+        crtEnabled: s.crtEnabled,
+        reducedMotion: s.reducedMotion,
+        masterVolume: s.masterVolume,
+        muted: s.muted,
+        defaultSpeed: s.defaultSpeed,
+      })),
+  };
+});

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useGameStore } from '../../store/gameStore';
+import { Wordmark } from '../ui/Wordmark';
 
 const BOOT_LINES = [
   'INITIALIZING PHANTOM_NODE.OS v2.0.26',
@@ -16,18 +17,19 @@ const BOOT_LINES = [
   'connection established.',
 ];
 
-export function BootSequence({ onBooted }: { onBooted: () => void }) {
+export function BootSequence({ onBooted }: { onBooted?: () => void }) {
   const [lineCount, setLineCount] = useState(0);
   const [done, setDone] = useState(false);
-  const setBooted = useGameStore((s) => s.setBooted);
+  const setAppScreen = useGameStore((s) => s.setAppScreen);
 
   useEffect(() => {
     if (lineCount >= BOOT_LINES.length) {
       const settle = window.setTimeout(() => setDone(true), 500);
-      // Let the opacity transition (500ms) play before parent unmounts us.
+      // Let the opacity transition (500ms) play before we hand off. Cold boot
+      // lands on the gateway power-on menu, NOT straight to the desktop.
       const finalise = window.setTimeout(() => {
-        setBooted();
-        onBooted();
+        setAppScreen('menu');
+        onBooted?.();
       }, 1020);
       return () => {
         window.clearTimeout(settle);
@@ -36,15 +38,15 @@ export function BootSequence({ onBooted }: { onBooted: () => void }) {
     }
     const t = window.setTimeout(() => setLineCount((c) => c + 1), 110);
     return () => window.clearTimeout(t);
-  }, [lineCount, onBooted, setBooted]);
+  }, [lineCount, onBooted, setAppScreen]);
 
   return (
     <div
       className={`fixed inset-0 z-[20000] bg-background flex items-center justify-center font-mono text-xs transition-opacity duration-500 ${done ? 'opacity-0 pointer-events-none' : 'opacity-100'}`}
     >
       <div className="w-[640px] max-w-[90vw] p-6">
-        <div className="text-primary text-2xl tracking-[0.4em] font-bold mb-1 glow-text-green">
-          PHANTOM//NODE
+        <div className="mb-2">
+          <Wordmark height={64} />
         </div>
         <div className="text-muted text-[10px] tracking-widest mb-6">
           BLACK MARKET SYSTEMS · GATEWAY OS · v2.0.26

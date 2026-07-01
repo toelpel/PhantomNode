@@ -4,6 +4,7 @@ import { usePlayerStore } from '../../store/playerStore';
 import { getServerById } from '../../data/servers';
 import { SoundEngine } from '../../engine/SoundEngine';
 import { MasteryEngine } from '../../engine/MasteryEngine';
+import { buildKey } from '../../engine/proxyCipher';
 import { disabledToolId } from '../../engine/Nemesis';
 import { HackOverlay } from './HackOverlay';
 import { AutopilotButton } from './AutopilotButton';
@@ -26,14 +27,17 @@ function pickN<T>(arr: T[], n: number): T[] {
 }
 
 /**
- * Cipher-style ProxyBreaker.
+ * Substitution-cipher ProxyBreaker.
  *
- * Each proxy layer presents a 4-symbol target sequence. The player must
- * click the matching symbols in order from a candidate pool. Software
- * version shrinks the pool (8 → 6 → 4) and extends the per-layer time.
- * Wrong click reshuffles the pool and bumps the trace. Time-out also bumps
- * trace and resets that layer.
+ * Each proxy layer shows a KEY (a cyclic substitution, so no glyph maps to
+ * itself) and a 4-glyph CIPHER code. The player must *decode* each glyph via
+ * the key and click the plaintext in order — the answer is never shown, you
+ * work it out. Software version pre-decodes some positions and shrinks the
+ * pool; mastery pre-decodes one more. The layer always leaves at least two
+ * positions to solve by hand. Wrong click reshuffles the pool + bumps trace;
+ * timeout bumps trace and rebuilds the layer.
  */
+const MAX_PRESOLVE = SEQUENCE_LENGTH - 2; // always ≥2 positions to decode
 export function ProxyBreaker() {
   const session = useNetworkStore((s) => s.session);
   const setPhase = useNetworkStore((s) => s.setPhase);
@@ -62,7 +66,9 @@ export function ProxyBreaker() {
   );
 
   const [currentLayer, setCurrentLayer] = useState(0);
-  const [sequence, setSequence] = useState<string[]>([]);
+  const [sequence, setSequence] = useState<string[]>([]); // decoded plaintext
+  const [code, setCode] = useState<string[]>([]); // shown cipher glyphs
+  const [cipherKey, setCipherKey] = useState<Record<string, string>>({});
   const [pool, setPool] = useState<string[]>([]);
   const [progress, setProgress] = useState(0); // 0..SEQUENCE_LENGTH
   const [timeLeft, setTimeLeft] = useState(layerTimeMs);
@@ -74,6 +80,15 @@ export function ProxyBreaker() {
   const allDone = layerCount === 0 || currentLayer >= layerCount;
 
   const mastery = usePlayerStore((s) => s.mastery.proxy_bypass);
+  // How many code positions the tool + muscle memory pre-decode for you.
+  const preSolved = useMemo(
+    () =>
+      Math.min(
+        MAX_PRESOLVE,
+        Math.max(0, version - 2) + MasteryEngine.proxyPreSolveBonus(mastery),
+      ),
+    [version, mastery],
+  );
   const eligibility = useMemo(
     () =>
       MasteryEngine.canAutopilot({
@@ -92,10 +107,14 @@ export function ProxyBreaker() {
 
   const buildLayer = useCallback(() => {
     const poolSyms = pickN(FULL_POOL, poolSize);
-    const seq = pickN(poolSyms, SEQUENCE_LENGTH);
-    // Shuffle pool for display
+    const key = buildKey(poolSyms);
+    // The cipher code is drawn from the *cipher* glyphs (the key's domain).
+    const cipher = pickN(poolSyms, SEQUENCE_LENGTH);
+    const decoded = cipher.map((c) => key[c]!);
     const display = [...poolSyms].sort(() => Math.random() - 0.5);
-    setSequence(seq);
+    setCipherKey(key);
+    setCode(cipher);
+    setSequence(decoded);
     setPool(display);
     setProgress(0);
     setTimeLeft(layerTimeMs);
@@ -204,7 +223,14 @@ export function ProxyBreaker() {
       subtitle={
         <>
           target <span className="text-primary">{target.name}</span> ·{' '}
-          {layerCount}-layer proxy · cipher pool <span className="text-accent">{poolSize}</span> · tool:{' '}
+          {layerCount}-layer proxy · cipher pool <span className="text-accent">{poolSize}</span>
+          {preSolved > 0 && (
+            <>
+              {' '}
+              · <span className="text-primary">{preSolved}</span> pre-decoded
+            </>
+          )}{' '}
+          · tool:{' '}
           <span className="text-accent">
             {proxySoftware?.name ?? 'NONE — install Proxy-Bypass'}
           </span>
@@ -236,27 +262,64 @@ export function ProxyBreaker() {
             LAYER {currentLayer + 1} / {layerCount}
           </div>
 
-          {/* Sequence display */}
-          <div className="flex items-center gap-2">
-            {sequence.map((sym, i) => {
-              const done = i < progress;
-              const active = i === progress;
-              return (
-                <div
-                  key={i}
-                  className={[
-                    'w-14 h-14 border flex items-center justify-center text-2xl',
-                    done
-                      ? 'border-primary text-primary bg-[#0a1a0f]'
-                      : active
-                        ? 'border-accent text-accent'
-                        : 'border-border text-muted',
-                  ].join(' ')}
-                >
-                  {done ? sym : active ? sym : '?'}
-                </div>
-              );
-            })}
+          {/* KEY legend — decode each cipher glyph with this substitution. */}
+          <div className="flex flex-col items-center gap-1">
+            <div className="text-[9px] tracking-[0.3em] text-muted">
+              SUBSTITUTION KEY
+            </div>
+            <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 max-w-[460px]">
+              {Object.entries(cipherKey).map(([c, p]) => (
+                <span key={c} className="text-sm text-muted tabular-nums">
+                  <span className="text-accent">{c}</span>
+                  <span className="text-muted/60">→</span>
+                  <span className="text-primary">{p}</span>
+                </span>
+              ))}
+            </div>
+          </div>
+
+          {/* CIPHER code — apply the key, click the plaintext below in order. */}
+          <div className="flex flex-col items-center gap-1">
+            <div className="text-[9px] tracking-[0.3em] text-muted">
+              CIPHER — DECODE &amp; CLICK PLAINTEXT
+            </div>
+            <div className="flex items-center gap-2">
+              {code.map((c, i) => {
+                const done = i < progress;
+                const active = i === progress;
+                const isPreSolved = i < preSolved;
+                const plain = sequence[i];
+                return (
+                  <div
+                    key={i}
+                    className={[
+                      'w-14 flex flex-col items-center border',
+                      done
+                        ? 'border-primary bg-[#0a1a0f]'
+                        : active
+                          ? 'border-accent'
+                          : 'border-border',
+                    ].join(' ')}
+                  >
+                    <div className="text-lg text-accent h-8 flex items-center">
+                      {c}
+                    </div>
+                    <div
+                      className={[
+                        'text-2xl h-10 flex items-center border-t w-full justify-center',
+                        done
+                          ? 'border-primary/40 text-primary'
+                          : isPreSolved
+                            ? 'border-border text-primary/50'
+                            : 'border-border text-muted',
+                      ].join(' ')}
+                    >
+                      {done ? plain : isPreSolved ? plain : '?'}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
           </div>
 
           {/* Time bar */}

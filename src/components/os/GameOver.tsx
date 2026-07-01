@@ -3,6 +3,7 @@ import { useGameStore } from '../../store/gameStore';
 import { useNetworkStore } from '../../store/networkStore';
 import { usePlayerStore } from '../../store/playerStore';
 import { SoundEngine } from '../../engine/SoundEngine';
+import { ConfirmDialog } from './ConfirmDialog';
 
 export function GameOver() {
   const seized = useNetworkStore((s) => s.trace.gatewaySeized);
@@ -13,6 +14,7 @@ export function GameOver() {
   const [phase, setPhase] = useState<'glitch' | 'reveal' | 'stats' | 'idle'>(
     'idle',
   );
+  const [confirmReset, setConfirmReset] = useState(false);
 
   useEffect(() => {
     if (!seized) {
@@ -76,15 +78,37 @@ export function GameOver() {
               type="button"
               onClick={() => {
                 SoundEngine.uiClick();
-                hardReset();
+                setConfirmReset(true);
               }}
               className="px-8 py-3 border border-primary text-primary tracking-[0.3em] uppercase hover:bg-primary hover:text-background transition-colors glow-green text-xs"
             >
-              [ INITIALIZE NEW IDENTITY ]
+              [ RETURN TO GATEWAY ]
             </button>
           </>
         )}
       </div>
+
+      {/* hardReset wipes this run and lands on the gateway menu, where the
+          player can start a new identity or load another slot. Gated so a
+          stray click can't discard the seizure screen. */}
+      <ConfirmDialog
+        open={confirmReset}
+        title="RETURN TO GATEWAY"
+        body={
+          <>
+            This run is over — the gateway was seized. Returning powers down to
+            the gateway menu, where you can re-roll a new identity or load
+            another session.
+          </>
+        }
+        confirmLabel="RETURN TO GATEWAY"
+        cancelLabel="STAY"
+        onConfirm={() => {
+          setConfirmReset(false);
+          hardReset();
+        }}
+        onCancel={() => setConfirmReset(false)}
+      />
     </div>
   );
 }

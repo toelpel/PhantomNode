@@ -43,6 +43,13 @@ interface GameState {
   news: NewsItem[];
   mail: MailItem[];
   booted: boolean;
+  /**
+   * Top-level screen the app renders. 'boot' plays the cold-start boot
+   * sequence, 'menu' shows the gateway power-on StartMenu, 'playing' is the
+   * live Desktop. `booted` is kept as a derived compatibility flag (true once
+   * we've reached menu or playing) for readers that predate this machine.
+   */
+  appScreen: 'boot' | 'menu' | 'playing';
   _clockIntervalId: number | null;
 
   tick: () => void;
@@ -89,6 +96,7 @@ interface GameState {
   ) => { ok: boolean; reason?: 'wrong_payload' | 'no_mail' | 'no_asset' };
 
   setBooted: () => void;
+  setAppScreen: (screen: 'boot' | 'menu' | 'playing') => void;
   initGameClock: () => void;
   stopGameClock: () => void;
   hardReset: () => void;
@@ -159,6 +167,7 @@ export const useGameStore = create<GameState>((set, get) => ({
   news: SEED_NEWS.map((n) => ({ ...n })),
   mail: SEED_MAIL.map((m) => ({ ...m })),
   booted: false,
+  appScreen: 'boot',
   _clockIntervalId: null,
 
   tick: () => {
@@ -620,7 +629,14 @@ export const useGameStore = create<GameState>((set, get) => ({
       mail: s.mail.filter((m) => m.id !== id),
     })),
 
-  setBooted: () => set({ booted: true }),
+  // Cold-boot finished: keep `booted` for legacy readers and hand off to the
+  // gateway power-on menu (NOT straight to the desktop).
+  setBooted: () => set({ booted: true, appScreen: 'menu' }),
+
+  // Explicit screen control. Entering 'playing'/'menu' implies we're past boot,
+  // so keep the compatibility `booted` flag coherent.
+  setAppScreen: (screen) =>
+    set({ appScreen: screen, booted: screen !== 'boot' }),
 
   initGameClock: () => {
     if (get()._clockIntervalId !== null) return;
@@ -656,7 +672,10 @@ export const useGameStore = create<GameState>((set, get) => ({
       activeMission: null,
       news: SEED_NEWS.map((n) => ({ ...n })),
       mail: SEED_MAIL.map((m) => ({ ...m })),
-      booted: false,
+      // Fresh game data. Land on the gateway menu — the caller (StartMenu new
+      // identity, or GameOver) decides whether to jump straight into 'playing'.
+      booted: true,
+      appScreen: 'menu',
     });
   },
 

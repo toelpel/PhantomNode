@@ -2,7 +2,11 @@ import { useMemo, useState } from 'react';
 import { useGameStore } from '../../store/gameStore';
 import { usePlayerStore } from '../../store/playerStore';
 import { SoundEngine } from '../../engine/SoundEngine';
+import { FactionEmblem } from '../ui/Sigil';
 import type { Faction, MailItem } from '../../types/game';
+
+const isEmblemFaction = (f: Faction): f is 'helix' | 'vance' =>
+  f === 'helix' || f === 'vance';
 
 const FACTION_COLOR: Record<Faction, string> = {
   helix: 'text-[#00c8ff]',
@@ -247,7 +251,12 @@ export function MailClient() {
           <>
             <div className="border-b border-border pb-2 mb-2">
               <div className="flex items-center justify-between mb-1 gap-2 flex-wrap">
-                <span className={`text-[11px] ${FACTION_COLOR[selected.faction]}`}>
+                <span
+                  className={`text-[11px] flex items-center gap-2 ${FACTION_COLOR[selected.faction]}`}
+                >
+                  {isEmblemFaction(selected.faction) && (
+                    <FactionEmblem faction={selected.faction} size={20} />
+                  )}
                   {selected.outgoing
                     ? `${handle} → ${selected.to ?? '?'}`
                     : selected.from}
