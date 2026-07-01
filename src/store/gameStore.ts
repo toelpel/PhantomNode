@@ -587,6 +587,10 @@ export const useGameStore = create<GameState>((set, get) => ({
       }
       // World hardens after a breach — the target tightens security so the
       // same path is harder next time. Stack to a cap of 5.
+      // (The foothold that lets you skip the front door next time is planted the
+      // moment access is granted — see networkStore.setPhase — so it's left even
+      // on jobs you bail before finishing. Hardening raises the FRONT door; the
+      // foothold is the BACK door, only pulled once they detect you.)
       useNetworkStore.getState().hardenServer(mission.targetServerId);
     }
     const headline = MissionEngine.generateNewsHeadline(mission.type, targetServer);

@@ -1,5 +1,6 @@
 import { useNemesisStore } from '../store/nemesisStore';
 import { useGameStore } from '../store/gameStore';
+import { useNetworkStore } from '../store/networkStore';
 import { usePlayerStore } from '../store/playerStore';
 import { useUIStore } from '../store/uiStore';
 import { getServerById } from '../data/servers';
@@ -141,6 +142,16 @@ your next move tells me whether you adapt or you panic. — G_7`,
     body: `${pick.name} disabled for ${duration} ticks by GHOST_7`,
     ttl: 6000,
   });
+  // She rips out any footholds you were coasting on — no more free re-entry.
+  const burned = useNetworkStore.getState().closeAllBackdoors();
+  if (burned > 0) {
+    useUIStore.getState().pushToast({
+      kind: 'warning',
+      title: 'FOOTHOLDS BURNED',
+      body: `GHOST_7 pulled ${burned} of your implants — those hosts want the front door again.`,
+      ttl: 6000,
+    });
+  }
 }
 
 function secondStrike() {

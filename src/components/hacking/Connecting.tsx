@@ -27,25 +27,36 @@ export function Connecting() {
   const [n, setN] = useState(0);
   const [locked, setLocked] = useState(false);
 
+  // A live foothold skips the front-door bypass: the last handshake line reads
+  // as a re-auth against our own implant, and we drop straight to access.
+  const skipBypass = session?.skipBypass ?? false;
+  const lines = skipBypass
+    ? [...LINES.slice(0, 4), '> re-authenticating via foothold ... OK']
+    : LINES;
+
   // Schedule the whole handshake once on mount, locked to the audio timeline.
   useEffect(() => {
     SoundEngine.modemHandshake();
     const timers: number[] = [];
-    LINES.forEach((_, i) => {
+    lines.forEach((_, i) => {
       timers.push(window.setTimeout(() => setN(i + 1), lineTime(i)));
     });
     timers.push(
       window.setTimeout(() => setLocked(true), MODEM_TIMELINE.carrierAtMs),
     );
     timers.push(
-      window.setTimeout(() => setPhase('proxies'), MODEM_TIMELINE.totalMs),
+      window.setTimeout(
+        () => setPhase(skipBypass ? 'access' : 'proxies'),
+        MODEM_TIMELINE.totalMs,
+      ),
     );
     return () => timers.forEach((t) => window.clearTimeout(t));
-  }, [setPhase]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [setPhase, skipBypass]);
 
   if (!session) return null;
   const target = getServerById(session.targetServerId);
-  const allShown = n >= LINES.length;
+  const allShown = n >= lines.length;
 
   return (
     <HackOverlay
@@ -66,7 +77,7 @@ export function Connecting() {
       }
     >
       <div className="border border-border bg-background p-3 min-h-[140px] text-[11px] font-mono">
-        {LINES.slice(0, n).map((l, i) => (
+        {lines.slice(0, n).map((l, i) => (
           <div key={i} className="text-muted">
             {l}
           </div>
@@ -74,7 +85,7 @@ export function Connecting() {
         {!allShown && (
           <div>
             <span className="text-muted">
-              {LINES[n]?.replace(' OK', ' …')}
+              {lines[n]?.replace(' OK', ' …')}
             </span>{' '}
             <span className="text-primary cursor-blink">▌</span>
           </div>
