@@ -107,18 +107,22 @@ export function HackOverlay({
       {/* Scrollable panel layer — the decorative numeral/frame above stay
           fixed while a tall panel (file list + shell + side channels) can
           scroll instead of clipping past the taskbar. */}
-      <div className="absolute inset-0 z-10 overflow-y-auto flex items-start justify-center pt-28 pb-10 px-4">
-      <div className="relative w-[760px] max-w-[92vw] border border-primary/40 bg-surface/95 p-6 glow-green">
-        <div className="flex items-start justify-between gap-4 mb-1">
+      <div className="absolute inset-0 z-10 overflow-y-auto flex items-start justify-center pt-24 pb-10 px-2 sm:pt-28 sm:px-4">
+      <div className="relative w-[760px] max-w-[96vw] sm:max-w-[92vw] border border-primary/40 bg-surface/95 p-3 sm:p-6 glow-green">
+        {/* Header stacks on a phone so the title/subtitle get full width and the
+            controls don't overlap or force one-word-per-line wrapping. */}
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between sm:gap-4 mb-1">
           <div className="flex-1 min-w-0">
-            <div className="text-primary text-xs tracking-[0.4em]">{title}</div>
+            <div className="text-primary text-sm sm:text-xs tracking-[0.2em] sm:tracking-[0.4em]">
+              {title}
+            </div>
             {subtitle && (
               <div className="text-muted text-[11px] tracking-widest mt-1">
                 {subtitle}
               </div>
             )}
           </div>
-          <div className="shrink-0 flex items-center gap-2">
+          <div className="shrink-0 flex items-center gap-2 w-full sm:w-auto justify-end">
             {autopilot}
             <button
               type="button"

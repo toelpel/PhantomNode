@@ -276,9 +276,9 @@ export function ProxyBreaker() {
             <div className="text-[9px] tracking-[0.3em] text-muted">
               SUBSTITUTION KEY
             </div>
-            <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 max-w-[460px]">
+            <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2 max-w-[460px]">
               {Object.entries(cipherKey).map(([c, p]) => (
-                <span key={c} className="text-sm text-muted tabular-nums">
+                <span key={c} className="text-2xl sm:text-sm text-muted tabular-nums">
                   <span className="text-accent">{c}</span>
                   <span className="text-muted/60">→</span>
                   <span className="text-primary">{p}</span>
@@ -310,12 +310,12 @@ export function ProxyBreaker() {
                           : 'border-border',
                     ].join(' ')}
                   >
-                    <div className="text-lg text-accent h-8 flex items-center">
+                    <div className="text-2xl sm:text-lg text-accent h-9 sm:h-8 flex items-center">
                       {c}
                     </div>
                     <div
                       className={[
-                        'text-2xl h-10 flex items-center border-t w-full justify-center',
+                        'text-3xl sm:text-2xl h-12 sm:h-10 flex items-center border-t w-full justify-center',
                         done
                           ? 'border-primary/40 text-primary'
                           : isPreSolved
@@ -352,7 +352,7 @@ export function ProxyBreaker() {
                 key={`${sym}-${i}`}
                 type="button"
                 onClick={() => handlePick(sym)}
-                className="tap aspect-square w-full min-w-0 border border-border bg-background text-2xl text-primary hover:border-accent hover:text-accent active:border-accent active:text-accent transition-colors"
+                className="tap aspect-square w-full min-w-0 border border-border bg-background text-3xl sm:text-2xl text-primary hover:border-accent hover:text-accent active:border-accent active:text-accent transition-colors"
               >
                 {sym}
               </button>
