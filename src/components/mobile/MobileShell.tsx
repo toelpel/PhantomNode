@@ -17,6 +17,7 @@ import { ToastStack } from '../os/ToastStack';
 import { GameOver } from '../os/GameOver';
 import { GhostInterrupt } from '../os/GhostInterrupt';
 import { HackSession } from '../hacking/HackSession';
+import { Phishing } from '../hacking/Phishing';
 
 /**
  * Mobile Shell (PRD #21) — the touch-first sibling of Desktop. Same engines,
@@ -30,6 +31,7 @@ export function MobileShell() {
   const traceActive = useNetworkStore((s) => s.trace.active);
   const traceProgress = useNetworkStore((s) => s.trace.progress);
   const crtEnabled = useUIStore((s) => s.crtEnabled);
+  const phishingTargetId = useUIStore((s) => s.phishingTargetId);
 
   const hackActive =
     !!sessionPhase &&
@@ -66,6 +68,8 @@ export function MobileShell() {
       {!hackActive && <TraceFrame fraction={traceProgress / 100} mode="idle" />}
       <ToastStack />
       {hackActive && <HackSession />}
+      {/* Social-engineering overlay — keyed by target so each open is fresh. */}
+      <Phishing key={phishingTargetId ?? 'closed'} />
       {traceActive && <TraceEscalationOverlay />}
       {!hackActive && <GhostInterrupt />}
       <MobileSystemMenu />
