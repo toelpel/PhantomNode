@@ -1,10 +1,10 @@
 import { useEffect, useRef } from 'react';
 import { Desktop } from './components/os/Desktop';
 import { BootSequence } from './components/os/BootSequence';
+import { StartMenu } from './components/os/StartMenu';
 import { useGameStore } from './store/gameStore';
 import { useUIStore } from './store/uiStore';
 import { SoundEngine } from './engine/SoundEngine';
-import { Persistence } from './engine/Persistence';
 import { useNetworkStore } from './store/networkStore';
 import { useScreenZoom } from './hooks/useScreenZoom';
 
@@ -38,29 +38,30 @@ function App() {
   useScreenZoom();
   const initGameClock = useGameStore((s) => s.initGameClock);
   const stopGameClock = useGameStore((s) => s.stopGameClock);
-  const booted = useGameStore((s) => s.booted);
+  const appScreen = useGameStore((s) => s.appScreen);
   const togglePause = useGameStore((s) => s.togglePause);
   const toggleHotkeys = useUIStore((s) => s.toggleHotkeys);
-  const previousBooted = useRef(false);
+  const previousScreen = useRef<typeof appScreen>('boot');
 
   useEffect(() => {
-    // Attempt to resume from disk before starting clock. Both calls are
-    // idempotent (Persistence.load only reads; initGameClock no-ops when an
-    // interval already exists), so the StrictMode mount→unmount→mount cycle in
-    // dev is safe: the cleanup clears the interval and the second mount
-    // recreates it. (A ref-guard here would skip that recreate and freeze the
-    // game clock — see the create→clear→no-recreate trap.)
-    Persistence.load();
+    // The clock runs across every screen (boot lines / menu idle / play). It is
+    // idempotent (no-ops when an interval already exists), so the StrictMode
+    // mount→unmount→mount cycle in dev is safe: cleanup clears the interval and
+    // the second mount recreates it. (A ref-guard here would skip that recreate
+    // and freeze the game clock — see the create→clear→no-recreate trap.)
+    // NOTE: loading is now menu-driven (StartMenu) — no Persistence.load here.
     initGameClock();
     return () => stopGameClock();
   }, [initGameClock, stopGameClock]);
 
   useEffect(() => {
-    if (booted && !previousBooted.current) {
+    // Open the default cockpit windows exactly once, on the transition into
+    // 'playing' (from boot→menu→playing, or GameOver's reset back to menu).
+    if (appScreen === 'playing' && previousScreen.current !== 'playing') {
       openDefaultCockpit();
     }
-    previousBooted.current = booted;
-  }, [booted]);
+    previousScreen.current = appScreen;
+  }, [appScreen]);
 
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
@@ -94,8 +95,9 @@ function App() {
 
   return (
     <div onClick={handleFirstInteraction} onKeyDown={handleFirstInteraction}>
-      {!booted && <BootSequence onBooted={() => undefined} />}
-      <Desktop />
+      {appScreen === 'boot' && <BootSequence />}
+      {appScreen === 'menu' && <StartMenu />}
+      {appScreen === 'playing' && <Desktop />}
     </div>
   );
 }

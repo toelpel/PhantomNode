@@ -17,18 +17,19 @@ const BOOT_LINES = [
   'connection established.',
 ];
 
-export function BootSequence({ onBooted }: { onBooted: () => void }) {
+export function BootSequence({ onBooted }: { onBooted?: () => void }) {
   const [lineCount, setLineCount] = useState(0);
   const [done, setDone] = useState(false);
-  const setBooted = useGameStore((s) => s.setBooted);
+  const setAppScreen = useGameStore((s) => s.setAppScreen);
 
   useEffect(() => {
     if (lineCount >= BOOT_LINES.length) {
       const settle = window.setTimeout(() => setDone(true), 500);
-      // Let the opacity transition (500ms) play before parent unmounts us.
+      // Let the opacity transition (500ms) play before we hand off. Cold boot
+      // lands on the gateway power-on menu, NOT straight to the desktop.
       const finalise = window.setTimeout(() => {
-        setBooted();
-        onBooted();
+        setAppScreen('menu');
+        onBooted?.();
       }, 1020);
       return () => {
         window.clearTimeout(settle);
@@ -37,7 +38,7 @@ export function BootSequence({ onBooted }: { onBooted: () => void }) {
     }
     const t = window.setTimeout(() => setLineCount((c) => c + 1), 110);
     return () => window.clearTimeout(t);
-  }, [lineCount, onBooted, setBooted]);
+  }, [lineCount, onBooted, setAppScreen]);
 
   return (
     <div
