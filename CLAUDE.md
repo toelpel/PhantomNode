@@ -232,13 +232,27 @@ Original plan: Crypto wallet + exchange, IoT mesh missions, Cloud bucket leaks, 
 - Real LAN suite (Scan/Probe/Spoof/Force).
 - Crypto wallet + on-chain exchange proper (StockMarket + BrokerMarket are the stepping stones).
 
+### Phase 5.5 — Loop deepening (game-critic pass) ✅ DONE (2026-07-01)
+A ruthless game-critic review said the loop was "four isolated skill-check tollbooths" and the meta-systems *simulated* decisions rather than creating them. Six fixes, each committed + unit-tested:
+- **M1 — file-puzzle.** `steal_file` contracts want ONE specific document, identified by a "subject of record" embedded only in file *contents* (never the name). Player must `cat`/peek to find it; wrong file off the right host = `wrong_payload`. `FileSystemEngine.targetFileFor`, `StolenAsset.sourceFileName`, validated in `gameStore.sendReply`.
+- **M2 — dynamic continuous trace.** Trace rate is recomputed every tick from live state: `TraceEngine.effectiveSpeed = base × dwellMultiplier(elapsed) × phaseFactor(phase)` (hottest mid-breach). `HackOverlay` shows the live `↑X/t · ⚠ ESCALATING` readout. Time is now the currency.
+- **M3 — monitored hops.** Reused bounce hops (histogram ≥ `MONITOR_THRESHOLD`) speed the trace via `routeFamiliarityMultiplier` (in `nemesisStore`), folded into `startHack`; NetMap tags them `◉ WATCHED`. Forces route variation.
+- **M4 — mastery repointed.** Removed the "get good → skip the minigame" path. `canAutopilot` only skips via OUTCLASS (software ≫ target). Mastery now widens the PasswordCracker sweet-spot (`sweetSpotBonus`, "muscle memory") — changes how you play, never whether.
+- **M5 — persistent heat.** `playerStore.heat` (0..100, persisted) rises on forced disconnects (+18) and rejected payloads (+8), decays slowly, and adds up to +50% base trace (`TraceEngine.heatMultiplier`) across hacks. At heat ≥ 85 a forced disconnect burns your best tool (`burnBestSoftware`). Taskbar HEAT readout.
+- **Stock market teeth.** Short-selling (`openShort`/`closeShort`, `shortPnl`) lets you profit from crashing a company you hack — but trading a stock you sabotage adds insider heat (ties to M5). Long cap ¢50k → ¢150k.
+
+Test suite grew to **89 tests** (`rng`, `TraceEngine`, `MissionEngine`, `IrcEngine`, `FileSystemEngine`, `ShellEngine`, `MasteryEngine`, `nemesisStore`, `stocks`).
+
+**Deferred from the critic pass:** ProxyBreaker still shows its answer (Simon-Says) and AccessTerminal's verb buttons remain a reading check — the file-puzzle is the real decision there now. Modem-dial audio still unsynced.
+
 ### Phase 6+ — Polish & Live
 Save/load: **localStorage persistence is live** (`engine/Persistence.ts`, `Persistence.load()` on boot) — IndexedDB migration still pending. Remaining: multiple agent slots, async ghost data, Steam/itch deploy, mobile/touch. (Achievements already exist, see Phase 5.)
 
-### Known gaps / debt (audited 2026-07-01)
-- **Test coverage is thin.** Vitest is set up (`npm test`, `vitest.config.ts`, node env) with 38 tests covering `rng`, `TraceEngine`, `MissionEngine`, and `IrcEngine` pure helpers. Still uncovered: NetworkEngine, Nemesis ladder, BrokerMarket rotation, WorldEvents, the store reducers, and all components. Engines that mutate stores need a store-reset harness before they're testable.
+### Known gaps / debt (updated 2026-07-01)
+- **Test coverage is growing but partial.** Vitest (`npm test`, `vitest.config.ts`, node env) now has **89 tests** across `rng`, `TraceEngine`, `MissionEngine`, `IrcEngine`, `FileSystemEngine`, `ShellEngine`, `MasteryEngine`, `nemesisStore` (pure helpers), and `stocks`. Still uncovered: NetworkEngine, the Nemesis ladder, BrokerMarket rotation, WorldEvents, store reducers, and all components. Store-mutating engines need a store-reset harness before they're testable.
+- **In-hack UI is not screenshot-verifiable** — reaching the access/trace phases needs playing the timed proxy/password minigames, which don't script reliably. M1–M4 are unit-verified; M5 (Taskbar HEAT) and the stock market ARE screenshot-verified from the desktop.
 - **Modem-dial audio (Phase 4.5) not synced** to the Connecting text LINES.
-- **Lint debt (pre-existing):** `AccessTerminal.tsx` has a rules-of-hooks error; PasswordCracker/BankWash have exhaustive-deps warnings; WorldEvents has a useless-escape warning.
+- **Lint debt (pre-existing):** PasswordCracker/BankWash have exhaustive-deps warnings; WorldEvents has a useless-escape warning. (The AccessTerminal rules-of-hooks error was fixed during M1.)
 
 ---
 
