@@ -105,9 +105,10 @@ export function NetView() {
 
       <RouteBar />
 
-      {/* Sort / filter controls. */}
-      <div className="flex-none flex items-center gap-3 px-3 py-2 border-b border-border">
-        <div className="flex items-center gap-1">
+      {/* Sort / filter controls — one horizontally-scrollable strip so nothing
+          clips on a narrow phone. */}
+      <div className="flex-none flex items-center gap-2 px-3 py-2 border-b border-border overflow-x-auto whitespace-nowrap">
+        <div className="flex items-center gap-1 shrink-0">
           <span className="type-micro text-muted mr-1">SORT</span>
           {SORTS.map((s) => (
             <button
@@ -128,8 +129,8 @@ export function NetView() {
             </button>
           ))}
         </div>
-        <div className="flex-1" />
-        <div className="flex items-center gap-1">
+        <span className="text-border shrink-0">|</span>
+        <div className="flex items-center gap-1 shrink-0">
           {FILTERS.map((f) => (
             <button
               key={f}

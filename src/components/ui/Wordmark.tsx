@@ -73,6 +73,10 @@ export function Wordmark({
       aria-label="PHANTOM NODE"
       className={`${glitch ? 'wordmark-glitch' : ''} ${className}`}
       style={{
+        // Scale down to fit narrow (mobile) containers instead of overflowing;
+        // the intrinsic height/width attrs keep the aspect ratio on desktop.
+        maxWidth: '100%',
+        height: 'auto',
         overflow: 'visible',
         filter: 'drop-shadow(0 0 6px rgba(51,255,153,0.45))',
       }}
