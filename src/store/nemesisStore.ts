@@ -54,6 +54,43 @@ const INITIAL_COUNTER = {
   untilTick: 0,
 };
 
+/**
+ * A hop the player has leaned on this many times is "monitored" — the FSB
+ * traffic team (and GHOST_7) fingerprint it, so routing through it speeds the
+ * trace. Forces route variation instead of one memorised bounce path.
+ */
+export const MONITOR_THRESHOLD = 3;
+const PER_MONITORED = 0.2;
+const FAMILIARITY_CAP = 1.8;
+
+/** Pure: is this hop worn enough to be flagged? Exported for the NetMap + tests. */
+export function isHopMonitored(
+  hopId: string,
+  histogram: Record<string, number>,
+): boolean {
+  return (histogram[hopId] ?? 0) >= MONITOR_THRESHOLD;
+}
+
+/**
+ * Pure: trace-speed multiplier (≥1) for reusing worn hops. Grows with how many
+ * monitored hops the route contains and how over-used each is; capped so a
+ * familiar route is a real cost, never an instant loss. Exported for tests.
+ */
+export function routeFamiliarityMultiplier(
+  route: string[],
+  histogram: Record<string, number>,
+): number {
+  let mult = 1;
+  for (const hop of route) {
+    if (hop === 'gateway') continue;
+    const c = histogram[hop] ?? 0;
+    if (c >= MONITOR_THRESHOLD) {
+      mult += PER_MONITORED * (1 + (c - MONITOR_THRESHOLD) * 0.1);
+    }
+  }
+  return Math.min(FAMILIARITY_CAP, mult);
+}
+
 export const useNemesisStore = create<NemesisState>((set, get) => ({
   hopHistogram: {},
   observedHacks: 0,

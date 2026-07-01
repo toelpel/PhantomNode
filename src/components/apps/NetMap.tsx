@@ -6,7 +6,7 @@ import { SoundEngine } from '../../engine/SoundEngine';
 import { TraceEngine } from '../../engine/TraceEngine';
 import { DiscoveryEngine } from '../../engine/DiscoveryEngine';
 import { SECTOR_META } from '../../types/sector';
-import { useNemesisStore } from '../../store/nemesisStore';
+import { useNemesisStore, isHopMonitored } from '../../store/nemesisStore';
 import type { ServerType, WorldServer } from '../../types/network';
 import { WORLD_SERVERS } from '../../data/servers';
 
@@ -63,6 +63,7 @@ export function NetMap() {
   const scannerLevel = usePlayerStore((s) => s.hardware.scanner);
   const hostility = useNemesisStore((s) => s.hostility);
   const nemesisContacted = useNemesisStore((s) => s.contacted);
+  const hopHistogram = useNemesisStore((s) => s.hopHistogram);
 
   const discoveredSet = useMemo(() => new Set(discovered), [discovered]);
   const scannerRange = useMemo(
@@ -436,6 +437,10 @@ export function NetMap() {
             const hackedRing = s.hacked && !isInRoute;
             const isGhost = !discoveredSet.has(s.id);
             const isProbing = probe?.serverId === s.id;
+            // Worn hop the FSB has fingerprinted — routing through it speeds
+            // the trace (see routeFamiliarityMultiplier). Telegraph it so the
+            // route stays a spatial decision, not a memorised path.
+            const monitored = !isGhost && isHopMonitored(s.id, hopHistogram);
             // Hardening telegraph — compare current proxies/pwStrength against
             // the baseline so the player sees which servers have got tougher.
             const baseline = WORLD_SERVERS.find((b) => b.id === s.id);
@@ -520,6 +525,46 @@ export function NetMap() {
                         attributeName="opacity"
                         values="0.5;0;0.5"
                         dur="2.2s"
+                        repeatCount="indefinite"
+                      />
+                    </circle>
+                  </g>
+                )}
+                {monitored && (
+                  <g>
+                    <text
+                      x={s.x - 32}
+                      y={s.y - 20}
+                      fontSize="8"
+                      fill="#ff3355"
+                      textAnchor="middle"
+                      style={{ fontFamily: 'JetBrains Mono', letterSpacing: 1 }}
+                    >
+                      ◉ WATCHED
+                      <title>
+                        MONITORED HOP · used {hopHistogram[s.id]} times · routing
+                        through here speeds the trace. Vary your route.
+                      </title>
+                    </text>
+                    <circle
+                      cx={s.x - 41}
+                      cy={s.y - 21}
+                      r={4}
+                      fill="none"
+                      stroke="#ff3355"
+                      strokeWidth={1}
+                      opacity={0.5}
+                    >
+                      <animate
+                        attributeName="r"
+                        values="3;7;3"
+                        dur="1.8s"
+                        repeatCount="indefinite"
+                      />
+                      <animate
+                        attributeName="opacity"
+                        values="0.6;0;0.6"
+                        dur="1.8s"
                         repeatCount="indefinite"
                       />
                     </circle>

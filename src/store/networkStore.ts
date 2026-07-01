@@ -11,9 +11,14 @@ import { WORLD_SERVERS, getServerById } from '../data/servers';
 import { NPC_COLORS, NPC_HANDLES } from '../data/npc';
 import { TraceEngine } from '../engine/TraceEngine';
 import { SoundEngine } from '../engine/SoundEngine';
-import { useNemesisStore } from './nemesisStore';
+import {
+  useNemesisStore,
+  routeFamiliarityMultiplier,
+  isHopMonitored,
+} from './nemesisStore';
 import { DiscoveryEngine } from '../engine/DiscoveryEngine';
 import { usePlayerStore } from './playerStore';
+import { useUIStore } from './uiStore';
 
 const MAX_ROUTE_LENGTH = 8;
 
@@ -360,10 +365,18 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
     // e.g. -20% for accepting her route-swap variant.
     const ghostMult =
       useNemesisStore.getState().consumePendingTraceMult() ?? 1;
+    // Reusing worn hops the FSB has fingerprinted speeds the trace — routing
+    // through monitored nodes is a real, escalating cost.
+    const histogram = useNemesisStore.getState().hopHistogram;
+    const familiarity = routeFamiliarityMultiplier(route, histogram);
+    const monitoredHops = route.filter(
+      (id) => id !== 'gateway' && isHopMonitored(id, histogram),
+    );
     const speed =
       TraceEngine.getTraceSpeed(target.securityLevel) *
       TraceEngine.routeMitigation(route.length, ownedHops) *
-      ghostMult;
+      ghostMult *
+      familiarity;
 
     const session: HackSession = {
       id: `sess-${Date.now()}`,
@@ -387,6 +400,15 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
       warnedAt70: false,
     });
     SoundEngine.startAmbient();
+    if (monitoredHops.length > 0) {
+      const pct = Math.round((familiarity - 1) * 100);
+      useUIStore.getState().pushToast({
+        kind: 'warning',
+        title: 'MONITORED ROUTE',
+        body: `${monitoredHops.length} worn hop${monitoredHops.length === 1 ? '' : 's'} on this route — trace +${pct}%. GHOST_7 knows this path. Vary it.`,
+        ttl: 5000,
+      });
+    }
   },
 
   setPhase: (phase) =>
