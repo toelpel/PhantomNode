@@ -1,0 +1,54 @@
+# Git
+.git
+.gitignore
+.gitattributes
+
+# Node
+node_modules
+**/node_modules
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
+
+# Build outputs (rebuilt inside container)
+dist
+dist-ssr
+build
+**/dist
+.vite
+
+# Local env / data (NEVER ship into image)
+.env
+.env.*
+!.env.example
+
+# IDE / OS
+.vscode
+.idea
+.claude
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
+
+# Test artifacts
+coverage
+playwright-report
+test-results
+
+# Docs / meta (not needed at runtime)
+docs
+*.md
+!README.md
+LICENSE
+
+# Docker meta
+Dockerfile
+docker-compose*.yml
+.dockerignore
+
+# Cache
+.cache
+.temp
+.tmp
+*.log

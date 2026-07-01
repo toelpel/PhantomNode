@@ -96,6 +96,15 @@ export class MasteryEngine {
   }
 
   /**
+   * How many extra ProxyBreaker cipher positions your muscle memory pre-decodes
+   * (0 below 75 mastery, 1 at/above). Like sweetSpotBonus: mastery makes the
+   * puzzle easier to solve, never skipped. The layer always leaves ≥2 to decode.
+   */
+  static proxyPreSolveBonus(mastery: number): number {
+    return mastery >= 75 ? 1 : 0;
+  }
+
+  /**
    * Points to award when the player hand-plays a minigame to completion.
    * Scales with target security so high-sec hacks reward more progress.
    * Perfect runs (no errors / no trace bumps) double the award.

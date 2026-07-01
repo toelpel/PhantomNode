@@ -47,6 +47,15 @@ describe('MasteryEngine.sweetSpotBonus', () => {
   });
 });
 
+describe('MasteryEngine.proxyPreSolveBonus', () => {
+  it('pre-decodes one extra cipher position from 75 mastery up', () => {
+    expect(MasteryEngine.proxyPreSolveBonus(0)).toBe(0);
+    expect(MasteryEngine.proxyPreSolveBonus(74)).toBe(0);
+    expect(MasteryEngine.proxyPreSolveBonus(75)).toBe(1);
+    expect(MasteryEngine.proxyPreSolveBonus(100)).toBe(1);
+  });
+});
+
 describe('MasteryEngine.gainForCompletion', () => {
   it('scales with security and doubles on a perfect run', () => {
     expect(MasteryEngine.gainForCompletion(1, false)).toBe(2);
