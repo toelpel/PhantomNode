@@ -28,6 +28,43 @@ const ALL_ACTIONS: Array<{ type: MissionType; label: string }> = [
   { type: 'trace_hacker', label: 'TRACE SOURCE' },
 ];
 
+/**
+ * Verbs that operate on a *specific record* — the contract names one, and the
+ * player must identify it (peek/cat) among decoys. Sabotage is deliberately
+ * whole-server (you crash a service, not a record), so it stays a verb button.
+ */
+const RECORD_TARGETED = new Set<MissionType>([
+  'steal_file',
+  'delete_record',
+  'plant_evidence',
+  'trace_hacker',
+  'bank_transfer',
+]);
+
+/** Per-verb action label shown on each record row. */
+const VERB_ROW_LABEL: Record<MissionType, string> = {
+  steal_file: '↓ copy',
+  delete_record: 'delete',
+  plant_evidence: 'plant',
+  trace_hacker: 'trace',
+  bank_transfer: 'drain',
+  sabotage: 'sabotage',
+};
+
+/** How the contract-target banner phrases the objective. */
+const VERB_PHRASE: Record<MissionType, string> = {
+  steal_file: 'copy the record on',
+  delete_record: 'delete the record on',
+  plant_evidence: 'plant evidence on',
+  trace_hacker: 'trace the handle behind',
+  bank_transfer: 'drain the account of',
+  sabotage: 'sabotage',
+};
+
+/** Immediate verbs complete in-terminal (no mail delivery), so a wrong record
+ * must be caught at click time. Deliverables are validated at delivery instead. */
+const IMMEDIATE_VERBS = new Set<MissionType>(['delete_record', 'bank_transfer']);
+
 export function AccessTerminal() {
   const session = useNetworkStore((s) => s.session);
   const setPhase = useNetworkStore((s) => s.setPhase);
@@ -75,13 +112,17 @@ export function AccessTerminal() {
   // Real, deterministic file table for this box (see FileSystemEngine). What
   // the player sees listed is exactly what they can `cat` and download.
   const files = FileSystemEngine.filesFor(target);
-  // A steal_file contract on this exact host wants ONE specific document,
+  // A record-targeted contract on this exact host wants ONE specific record,
   // identified by its "subject of record" (only visible when you cat/peek).
-  const isStealContract =
-    !!activeMission && isRightTarget && activeMission.type === 'steal_file';
-  const wantedFile = isStealContract
+  const recordTargeted =
+    !!activeMission && isRightTarget && RECORD_TARGETED.has(activeMission.type);
+  const wantedFile = recordTargeted
     ? FileSystemEngine.targetFileFor(target, activeMission!.id)
     : undefined;
+  const rowVerb = recordTargeted
+    ? VERB_ROW_LABEL[activeMission!.type]
+    : '↓ download';
+  const immediateVerb = !!activeMission && IMMEDIATE_VERBS.has(activeMission.type);
   const togglePeek = (name: string) => {
     SoundEngine.keyThock?.();
     setPeeked((prev) => {
@@ -175,13 +216,60 @@ export function AccessTerminal() {
     deliverAsset(asset);
   };
 
+  // Apply the contract verb to a chosen record. Immediate verbs (delete/drain)
+  // validate the record now; deliverables (copy/trace/plant) go to the vault and
+  // are validated at mail-delivery, so a wrong pick isn't spoiled here.
+  const onRecordAction = (file: ServerFile) => {
+    SoundEngine.uiClick();
+    if (!recordTargeted) {
+      grabFile(file);
+      return;
+    }
+    if (immediateVerb && wantedFile && file.subject !== wantedFile.subject) {
+      wrongActionsRef.current += 1;
+      bumpTrace(8);
+      useUIStore.getState().pushToast({
+        kind: 'warning',
+        title: 'WRONG RECORD',
+        body: `That's not the record ${activeMission!.employer} named. +8% trace — read the subjects.`,
+        ttl: 4000,
+      });
+      return;
+    }
+    const tick = useGameStore.getState().clock.tick;
+    const asset = LootForge.fromFile({
+      server: target,
+      file,
+      tick,
+      missionType: activeMission!.type,
+      missionId: activeMission!.id,
+    });
+    deliverAsset(asset);
+  };
+
   // Plain function (not a hook) — it's declared after the `if (!target)` early
   // return, so a useCallback here would be a conditional hook. A fresh closure
   // per render is fine for a button handler.
   const engageAutopilot = () => {
     autopilotRef.current = true;
-    // Diegetic: muscle memory acts instantly. A steal contract (or freelance)
-    // grabs the first file off the box; anything else fires its verb.
+    // Muscle memory acts instantly and correctly: a record-targeted contract
+    // auto-picks the *right* record; sabotage/freelance fire the verb button.
+    if (recordTargeted) {
+      const rec = wantedFile ?? files[0];
+      if (rec) {
+        const tick = useGameStore.getState().clock.tick;
+        deliverAsset(
+          LootForge.fromFile({
+            server: target,
+            file: rec,
+            tick,
+            missionType: activeMission!.type,
+            missionId: activeMission!.id,
+          }),
+        );
+        return;
+      }
+    }
     if ((!requiredAction || requiredAction === 'COPY FILE') && files[0]) {
       grabFile(files[0]);
     } else {
@@ -239,15 +327,17 @@ export function AccessTerminal() {
         </div>
       </div>
 
-      {isStealContract && wantedFile && (
+      {recordTargeted && wantedFile && (
         <div className="border border-accent/50 bg-background p-2 mb-3 text-[11px]">
           <span className="text-accent tracking-widest">◈ CONTRACT TARGET</span>
           <span className="text-muted">
-            {' '}— {activeMission!.employer} wants the record on{' '}
+            {' '}— {activeMission!.employer} wants you to{' '}
+            {VERB_PHRASE[activeMission!.type]}{' '}
           </span>
           <span className="text-primary">"{wantedFile.subject}"</span>
           <div className="text-muted text-[9px] italic mt-0.5">
-            the filename won't tell you which — peek/cat each file to read its subject, then download the match
+            the filename won't tell you which — peek/cat each record to read its
+            subject, then <span className="text-accent">{rowVerb}</span> the match
           </div>
         </div>
       )}
@@ -260,7 +350,7 @@ export function AccessTerminal() {
           {files.map((f) => {
             const isPeeked = peeked.has(f.name);
             const isMatch =
-              isStealContract && wantedFile && f.subject === wantedFile.subject;
+              recordTargeted && wantedFile && f.subject === wantedFile.subject;
             return (
               <div key={f.name} className="px-1 py-0.5">
                 <div className="flex w-full items-center justify-between">
@@ -273,18 +363,22 @@ export function AccessTerminal() {
                     <button
                       type="button"
                       onClick={() => togglePeek(f.name)}
-                      title="cat — read this file without downloading"
+                      title="cat — read this record without acting on it"
                       className="border border-border px-1 hover:border-accent hover:text-accent text-[9px]"
                     >
                       {isPeeked ? 'hide' : 'peek'}
                     </button>
                     <button
                       type="button"
-                      onClick={() => grabFile(f)}
-                      title="download this file → vault"
+                      onClick={() => onRecordAction(f)}
+                      title={
+                        recordTargeted
+                          ? `${rowVerb} this record (contract action)`
+                          : 'download this file → vault'
+                      }
                       className="border border-border px-1 hover:border-primary hover:text-primary text-[9px]"
                     >
-                      ↓ download
+                      {rowVerb}
                     </button>
                   </span>
                 </div>
@@ -311,11 +405,13 @@ export function AccessTerminal() {
           })}
         </div>
         <div className="mt-1 text-muted text-[9px] italic">
-          peek to read · download to pull into your vault · or use the shell below
+          {recordTargeted
+            ? `peek to read each record · ${rowVerb} the one the contract named · or use the shell`
+            : 'peek to read · download to pull into your vault · or use the shell below'}
         </div>
       </div>
 
-      {buttonActions.length > 0 && (
+      {!recordTargeted && buttonActions.length > 0 && (
         <div className="flex items-center justify-center gap-2 flex-wrap">
           {buttonActions.map((a) => (
             <button
@@ -330,7 +426,9 @@ export function AccessTerminal() {
         </div>
       )}
       <div className="text-center text-[9px] text-muted mt-4 tracking-widest italic">
-        wrong action = +8% trace · read the briefing
+        {recordTargeted
+          ? 'wrong record = +8% trace · read the subjects before you act'
+          : 'wrong action = +8% trace · read the briefing'}
       </div>
 
       <RemoteShell

@@ -1,0 +1,81 @@
+import { describe, it, expect } from 'vitest';
+import { LootForge } from './LootForge';
+import type { ServerFile } from '../types/filesystem';
+import type { SecurityLevel, WorldServer } from '../types/network';
+import type { Sector } from '../types/sector';
+
+function makeServer(over: Partial<WorldServer> = {}): WorldServer {
+  return {
+    id: 'srv-loot',
+    name: 'Loot Node',
+    ip: '10.9.9.9',
+    type: 'corporate',
+    sector: 'finance' as Sector,
+    securityLevel: 3 as SecurityLevel,
+    proxies: 1,
+    passwordStrength: 1,
+    logs: [],
+    x: 0,
+    y: 0,
+    owner: 'ACME',
+    connections: [],
+    hacked: false,
+    owned: false,
+    ...over,
+  };
+}
+
+const file: ServerFile = {
+  name: 'employee_records_4821.db',
+  sizeKb: 128,
+  kind: 'file',
+  contents: 'roster\nsubject of record: Mara Vance',
+  saleValue: 900,
+  subject: 'Mara Vance',
+};
+
+describe('LootForge.fromFile', () => {
+  it('records the exact source file so delivery can validate it', () => {
+    const asset = LootForge.fromFile({
+      server: makeServer(),
+      file,
+      tick: 100,
+      missionType: 'steal_file',
+      missionId: 'm-1',
+    });
+    expect(asset.sourceFileName).toBe(file.name);
+    expect(asset.filename).toBe(file.name);
+    expect(asset.contents).toBe(file.contents);
+  });
+
+  it('derives the asset kind from the verb, not the file', () => {
+    const wipe = LootForge.fromFile({
+      server: makeServer(),
+      file,
+      tick: 101,
+      missionType: 'delete_record',
+      missionId: 'm-2',
+    });
+    expect(wipe.kind).toBe('record_wipe');
+
+    const dossier = LootForge.fromFile({
+      server: makeServer(),
+      file,
+      tick: 102,
+      missionType: 'trace_hacker',
+      missionId: 'm-3',
+    });
+    expect(dossier.kind).toBe('trace');
+  });
+
+  it('falls back to the file kind for a freelance grab (no mission type)', () => {
+    const asset = LootForge.fromFile({
+      server: makeServer(),
+      file,
+      tick: 103,
+      missionType: null,
+      missionId: null,
+    });
+    expect(asset.kind).toBe('file');
+  });
+});

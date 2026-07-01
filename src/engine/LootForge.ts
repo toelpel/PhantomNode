@@ -188,9 +188,12 @@ export const LootForge = {
     missionId?: string | null;
   }): StolenAsset {
     const seqId = ++SEQ;
+    // Kind follows the verb (record_wipe / evidence / transfer / trace …) when a
+    // mission type is known, so acting on a record produces the right receipt;
+    // falls back to the file's own kind for freelance grabs.
     return {
       id: `asset-${seqId}-${shortToken(opts.tick * 1009 + seqId * 17)}`,
-      kind: opts.file.kind,
+      kind: opts.missionType ? kindForMission(opts.missionType) : opts.file.kind,
       filename: opts.file.name,
       sourceServerId: opts.server.id,
       sourceServerName: opts.server.name,

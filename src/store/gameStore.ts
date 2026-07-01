@@ -717,11 +717,16 @@ export const useGameStore = create<GameState>((set, get) => ({
     // mission A's file in response to mission B's request even if the host
     // happens to match.
     // steal_file contracts want ONE specific document — the wanted file is
-    // deterministic per (host, mission). Grabbing the wrong file off the right
-    // host no longer counts. Other deliverable types (trace/plant) are not
-    // file-specific, so they keep the host-only check.
+    // deterministic per (host, mission). Every record-targeted deliverable
+    // (steal / trace / plant) wants ONE specific record — grabbing the wrong
+    // one off the right host no longer counts.
+    const RECORD_VALIDATED = new Set<MissionType>([
+      'steal_file',
+      'trace_hacker',
+      'plant_evidence',
+    ]);
     let rightFile = true;
-    if (mission && mission.type === 'steal_file') {
+    if (mission && RECORD_VALIDATED.has(mission.type)) {
       const server = getServerById(mission.targetServerId);
       const wanted = server
         ? FileSystemEngine.targetFileFor(server, mission.id)
