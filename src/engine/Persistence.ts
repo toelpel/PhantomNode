@@ -65,6 +65,7 @@ interface SaveBlob {
     achievements: string[];
     mastery?: ReturnType<typeof usePlayerStore.getState>['mastery'];
     heat?: number;
+    credentials?: ReturnType<typeof usePlayerStore.getState>['credentials'];
   };
   network: {
     servers: ReturnType<typeof useNetworkStore.getState>['servers'];
@@ -119,6 +120,7 @@ function snapshot(): SaveBlob {
       achievements: (player as { achievements?: string[] }).achievements ?? [],
       mastery: player.mastery,
       heat: player.heat,
+      credentials: player.credentials,
     },
     network: {
       servers: network.servers,
@@ -165,6 +167,7 @@ function restore(blob: AnyBlob): void {
       bank_wash: 0,
     },
     heat: blob.player.heat ?? 0,
+    credentials: blob.player.credentials ?? [],
   });
   useNetworkStore.setState({
     servers: blob.network.servers,

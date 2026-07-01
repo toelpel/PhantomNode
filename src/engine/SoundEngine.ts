@@ -126,6 +126,18 @@ export class SoundEngine {
     this.beep(880, 0.04, 'sine', 0.04);
   }
 
+  /** Phishing lure landed — soft rising two-tone chime. */
+  static phishLand() {
+    this.beep(523, 0.09, 'sine', 0.05);
+    setTimeout(() => this.beep(784, 0.14, 'sine', 0.05), 90);
+  }
+
+  /** Phishing lure bounced — low descending buzz. */
+  static phishBounce() {
+    this.beep(220, 0.12, 'sawtooth', 0.045);
+    setTimeout(() => this.beep(150, 0.18, 'sawtooth', 0.04), 100);
+  }
+
   static keystroke() {
     this.noiseBurst(0.02, 0.02);
   }

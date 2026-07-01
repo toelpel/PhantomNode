@@ -5,6 +5,7 @@ import { useUIStore } from '../../store/uiStore';
 import { getServerById } from '../../data/servers';
 import { SoundEngine } from '../../engine/SoundEngine';
 import { MasteryEngine } from '../../engine/MasteryEngine';
+import { PhishingEngine } from '../../engine/PhishingEngine';
 import { disabledToolId } from '../../engine/Nemesis';
 import { HackOverlay } from './HackOverlay';
 import { AutopilotButton } from './AutopilotButton';
@@ -48,6 +49,17 @@ export function PasswordCracker() {
   const slotCount = Math.max(3, strength * 2);
   const version = cracker?.version ?? 1;
 
+  // Phished credentials pre-solve part (or all) of the key. Read once,
+  // non-consuming, so the StrictMode double-mount can't drop it; the credential
+  // is only *consumed* when the phase actually resolves (see the allDone effect).
+  const [cred] = useState(() =>
+    target ? usePlayerStore.getState().credentialFor(target.id) : undefined,
+  );
+  const credPreSolved = cred
+    ? PhishingEngine.authPreSolve(cred.quality, slotCount)
+    : 0;
+  const fullyPhished = credPreSolved >= slotCount;
+
   /**
    * Lockout mode — entered after MISS_LIMIT misses on a single slot. The
    * cursor doubles speed and the sweet spot halves. No escape, no abort.
@@ -72,9 +84,10 @@ export function PasswordCracker() {
     return lockout ? Math.max(16, withPerk / 2) : withPerk;
   }, [version, strength, lockout, masteryForWidth]);
 
-  const [activeSlot, setActiveSlot] = useState(0);
+  const [activeSlot, setActiveSlot] = useState(credPreSolved);
   const [autopilot, setAutopilot] = useState(false);
   const totalMissesRef = useRef(0);
+  const credConsumedRef = useRef(false);
 
   const [cursorX, setCursorX] = useState(0);
   const cursorXRef = useRef(0);
@@ -89,7 +102,7 @@ export function PasswordCracker() {
   const [hitFlash, setHitFlash] = useState<'hit' | 'miss' | null>(null);
   const [misses, setMisses] = useState(0);
   const lockedRef = useRef<boolean[]>(
-    Array.from({ length: slotCount }, () => false),
+    Array.from({ length: slotCount }, (_, i) => i < credPreSolved),
   );
 
   const mastery = usePlayerStore((s) => s.mastery.password_cracker);
@@ -192,10 +205,12 @@ export function PasswordCracker() {
   }, [attemptLock]);
 
   // Auto-advance phase when done. Awards mastery if hand-played (perfect =
-  // no missed clicks anywhere in the lockpick).
+  // no missed clicks) — but not when phished credentials solved the whole key
+  // (you didn't play it). The phished credential is *consumed* here, at genuine
+  // completion, so a StrictMode throwaway mount can't spend it early.
   useEffect(() => {
     if (!allDone) return;
-    if (!autopilot && target) {
+    if (!autopilot && !fullyPhished && target) {
       usePlayerStore
         .getState()
         .gainMastery(
@@ -204,9 +219,15 @@ export function PasswordCracker() {
           totalMissesRef.current === 0,
         );
     }
-    const t = setTimeout(() => setPhase('access'), 500);
+    const t = setTimeout(() => {
+      if (cred && target && !credConsumedRef.current) {
+        credConsumedRef.current = true;
+        usePlayerStore.getState().consumeCredential(target.id);
+      }
+      setPhase('access');
+    }, fullyPhished ? 700 : 500);
     return () => clearTimeout(t);
-  }, [allDone, autopilot, setPhase, target]);
+  }, [allDone, autopilot, fullyPhished, cred, setPhase, target]);
 
   // Lockout = harder play, not an abort. Earlier code branched to
   // disconnect() — that was a free exit and removed all tension. Keep going.
@@ -227,6 +248,12 @@ export function PasswordCracker() {
             <span className="text-primary">
               {' '}
               · muscle memory +{MasteryEngine.sweetSpotBonus(masteryForWidth)}px
+            </span>
+          )}
+          {credPreSolved > 0 && (
+            <span className="text-accent">
+              {' '}
+              · phished creds pre-solved {credPreSolved}/{slotCount}
             </span>
           )}
         </>

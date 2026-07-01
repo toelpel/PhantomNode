@@ -7,6 +7,7 @@ import { TraceEngine } from '../../engine/TraceEngine';
 import { DiscoveryEngine } from '../../engine/DiscoveryEngine';
 import { SECTOR_META } from '../../types/sector';
 import { useNemesisStore, isHopMonitored } from '../../store/nemesisStore';
+import { useUIStore } from '../../store/uiStore';
 import type { ServerType, WorldServer } from '../../types/network';
 import { WORLD_SERVERS } from '../../data/servers';
 import { Sigil } from '../ui/Sigil';
@@ -53,6 +54,7 @@ export function NetMap() {
   const npcs = useNetworkStore((s) => s.npcAgents);
   const activeMission = useGameStore((s) => s.activeMission);
   const openOrFocusApp = useGameStore((s) => s.openOrFocusApp);
+  const openPhishing = useUIStore((s) => s.openPhishing);
   const discovered = useNetworkStore((s) => s.discoveredServerIds);
   const probe = useNetworkStore((s) => s.probe);
   // Read the live clock tick directly from gameStore — it's the source of
@@ -876,6 +878,10 @@ export function NetMap() {
             route={route}
             canConnect={canConnect}
             onConnect={handleConnect}
+            onPhish={() => {
+              SoundEngine.uiClick();
+              openPhishing(targetServer.id);
+            }}
           />
         ) : route.length === 1 ? (
           <div className="flex items-center justify-between text-[11px]">
@@ -988,11 +994,13 @@ function RouteSummary({
   route,
   canConnect,
   onConnect,
+  onPhish,
 }: {
   target: WorldServer;
   route: string[];
   canConnect: boolean;
   onConnect: () => void;
+  onPhish: () => void;
 }) {
   return (
     <div className="flex items-center justify-between text-[11px]">
@@ -1004,19 +1012,29 @@ function RouteSummary({
           via {route.length - 1} hop{route.length - 1 === 1 ? '' : 's'}
         </span>
       </div>
-      <button
-        type="button"
-        onClick={onConnect}
-        disabled={!canConnect}
-        className={[
-          'px-4 py-1 text-[11px] tracking-[0.3em] uppercase border',
-          canConnect
-            ? 'border-primary text-primary glow-green hover:bg-primary hover:text-background'
-            : 'border-border text-muted',
-        ].join(' ')}
-      >
-        [ CONNECT ]
-      </button>
+      <div className="flex items-center gap-2">
+        <button
+          type="button"
+          onClick={onPhish}
+          title="Social-engineer this target's staff for credentials (no trace)"
+          className="px-3 py-1 text-[11px] tracking-[0.3em] uppercase border border-accent/70 text-accent hover:bg-accent hover:text-background"
+        >
+          [ PHISH ]
+        </button>
+        <button
+          type="button"
+          onClick={onConnect}
+          disabled={!canConnect}
+          className={[
+            'px-4 py-1 text-[11px] tracking-[0.3em] uppercase border',
+            canConnect
+              ? 'border-primary text-primary glow-green hover:bg-primary hover:text-background'
+              : 'border-border text-muted',
+          ].join(' ')}
+        >
+          [ CONNECT ]
+        </button>
+      </div>
     </div>
   );
 }

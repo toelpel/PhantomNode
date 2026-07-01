@@ -7,6 +7,7 @@ import type {
 } from '../types/player';
 import type { Faction, StockTicker } from '../types/game';
 import type { StolenAsset } from '../types/loot';
+import type { Credential } from '../types/phishing';
 import { SOFTWARE_CATALOG, STARTER_SOFTWARE_IDS, getSoftwareById } from '../data/software';
 import {
   STOCK_TICKERS,
@@ -35,6 +36,11 @@ interface PlayerState {
    * penalty on future hacks (see TraceEngine.heatMultiplier).
    */
   heat: number;
+  /**
+   * Credentials obtained by phishing a server's staff. Each pre-solves part (or
+   * all) of that server's auth phase and is consumed on use. Persisted.
+   */
+  credentials: Credential[];
 
   hasSoftware: (category: Software['category']) => Software | undefined;
   gainMastery: (
@@ -72,6 +78,12 @@ interface PlayerState {
   decayHeat: () => void;
   /** Lose the single best (highest-version) tool as a "burned identity" cost. */
   burnBestSoftware: () => string | null;
+  /** Store a phished credential (replaces any existing one for that server). */
+  addCredential: (c: Credential) => void;
+  /** Non-consuming lookup of a held credential for a server. */
+  credentialFor: (serverId: string) => Credential | undefined;
+  /** Take + remove the credential for a server (used at the auth phase). */
+  consumeCredential: (serverId: string) => Credential | undefined;
   resetAll: () => void;
 }
 
@@ -128,6 +140,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
   totalTraceEscapes: 0,
   mastery: { ...DEFAULT_MASTERY },
   heat: 0,
+  credentials: [],
 
   gainMastery: (category, targetSecurity, perfect) => {
     const prev = get().mastery[category];
@@ -332,6 +345,26 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
 
   decayHeat: () => set((s) => (s.heat > 0 ? { heat: s.heat - 1 } : s)),
 
+  addCredential: (c) =>
+    set((s) => ({
+      credentials: [
+        ...s.credentials.filter((x) => x.serverId !== c.serverId),
+        c,
+      ],
+    })),
+
+  credentialFor: (serverId) =>
+    get().credentials.find((c) => c.serverId === serverId),
+
+  consumeCredential: (serverId) => {
+    const cred = get().credentials.find((c) => c.serverId === serverId);
+    if (!cred) return undefined;
+    set((s) => ({
+      credentials: s.credentials.filter((c) => c.serverId !== serverId),
+    }));
+    return cred;
+  },
+
   burnBestSoftware: () => {
     const sw = get().software;
     // Keep at least one tool per starter category so the player is crippled,
@@ -365,5 +398,6 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
       totalTraceEscapes: 0,
       mastery: { ...DEFAULT_MASTERY },
       heat: 0,
+      credentials: [],
     }),
 }));

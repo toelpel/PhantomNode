@@ -35,6 +35,9 @@ interface UIState {
   // surface the single global SettingsPanel.
   settingsOpen: boolean;
 
+  /** Server id whose phishing overlay is open (null = closed). */
+  phishingTargetId: string | null;
+
   pushToast: (t: Omit<Toast, 'id' | 'ttl'> & { ttl?: number }) => void;
   removeToast: (id: string) => void;
   tickToasts: (deltaMs: number) => void;
@@ -49,6 +52,9 @@ interface UIState {
 
   openSettings: () => void;
   closeSettings: () => void;
+
+  openPhishing: (serverId: string) => void;
+  closePhishing: () => void;
 
   /** Apply the persisted settings to the audio engine + reduced-motion snapshot. */
   applySettings: () => void;
@@ -89,6 +95,7 @@ export const useUIStore = create<UIState>((set, get) => {
     muted: INITIAL.muted,
     defaultSpeed: INITIAL.defaultSpeed,
     settingsOpen: false,
+    phishingTargetId: null,
 
     pushToast: (t) => {
       const id = `toast-${++SEQ}`;
@@ -157,6 +164,9 @@ export const useUIStore = create<UIState>((set, get) => {
     openSettings: () => set({ settingsOpen: true }),
     closeSettings: () => set({ settingsOpen: false }),
 
+    openPhishing: (serverId) => set({ phishingTargetId: serverId }),
+    closePhishing: () => set({ phishingTargetId: null }),
+
     applySettings: () => {
       const s = get();
       SoundEngine.setMasterVolume(s.masterVolume);
@@ -171,6 +181,7 @@ export const useUIStore = create<UIState>((set, get) => {
         achievements: [],
         showHotkeys: false,
         settingsOpen: false,
+        phishingTargetId: null,
         // Keep every accessibility/preference setting across identity resets —
         // these are user preferences, not game state.
         crtEnabled: s.crtEnabled,
