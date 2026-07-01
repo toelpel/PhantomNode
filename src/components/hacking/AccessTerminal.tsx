@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useGameStore } from '../../store/gameStore';
 import { useNetworkStore } from '../../store/networkStore';
 import { usePlayerStore } from '../../store/playerStore';
@@ -66,12 +66,29 @@ export function AccessTerminal() {
   );
   const wrongActionsRef = useRef(0);
   const autopilotRef = useRef(false);
+  const [peeked, setPeeked] = useState<Set<string>>(() => new Set());
 
   if (!target) return null;
 
   // Real, deterministic file table for this box (see FileSystemEngine). What
   // the player sees listed is exactly what they can `cat` and download.
   const files = FileSystemEngine.filesFor(target);
+  // A steal_file contract on this exact host wants ONE specific document,
+  // identified by its "subject of record" (only visible when you cat/peek).
+  const isStealContract =
+    !!activeMission && isRightTarget && activeMission.type === 'steal_file';
+  const wantedFile = isStealContract
+    ? FileSystemEngine.targetFileFor(target, activeMission!.id)
+    : undefined;
+  const togglePeek = (name: string) => {
+    SoundEngine.keyThock?.();
+    setPeeked((prev) => {
+      const next = new Set(prev);
+      if (next.has(name)) next.delete(name);
+      else next.add(name);
+      return next;
+    });
+  };
   // Copying a file is the steal_file action; keep it out of the verb buttons —
   // the file rows are its affordance.
   const buttonActions = visibleActions.filter((a) => a.type !== 'steal_file');
@@ -156,7 +173,10 @@ export function AccessTerminal() {
     deliverAsset(asset);
   };
 
-  const engageAutopilot = useCallback(() => {
+  // Plain function (not a hook) — it's declared after the `if (!target)` early
+  // return, so a useCallback here would be a conditional hook. A fresh closure
+  // per render is fine for a button handler.
+  const engageAutopilot = () => {
     autopilotRef.current = true;
     // Diegetic: muscle memory acts instantly. A steal contract (or freelance)
     // grabs the first file off the box; anything else fires its verb.
@@ -165,8 +185,7 @@ export function AccessTerminal() {
     } else {
       handleAction(requiredAction ?? buttonActions[0]?.label ?? 'COPY FILE');
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [requiredAction, visibleActions]);
+  };
 
   return (
     <HackOverlay
@@ -193,32 +212,79 @@ export function AccessTerminal() {
         )
       }
     >
+      {isStealContract && wantedFile && (
+        <div className="border border-accent/50 bg-background p-2 mb-3 text-[11px]">
+          <span className="text-accent tracking-widest">◈ CONTRACT TARGET</span>
+          <span className="text-muted">
+            {' '}— {activeMission!.employer} wants the record on{' '}
+          </span>
+          <span className="text-primary">"{wantedFile.subject}"</span>
+          <div className="text-muted text-[9px] italic mt-0.5">
+            the filename won't tell you which — peek/cat each file to read its subject, then download the match
+          </div>
+        </div>
+      )}
+
       <div className="border border-border bg-background p-3 text-[11px] text-primary font-mono mb-4">
         <div className="text-muted mb-1">
           {'> '}ls {path}/
         </div>
-        <div className="max-h-40 overflow-y-auto">
-          {files.map((f) => (
-            <button
-              key={f.name}
-              type="button"
-              onClick={() => grabFile(f)}
-              title="download this file → vault"
-              className="group flex w-full items-center justify-between text-left px-1 py-0.5 text-primary hover:bg-surface hover:text-accent"
-            >
-              <span>
-                {'  '}
-                {f.name}
-              </span>
-              <span className="text-muted group-hover:text-accent">
-                {f.sizeKb.toLocaleString()} KB{' '}
-                <span className="opacity-0 group-hover:opacity-100">↓ download</span>
-              </span>
-            </button>
-          ))}
+        <div className="max-h-44 overflow-y-auto">
+          {files.map((f) => {
+            const isPeeked = peeked.has(f.name);
+            const isMatch =
+              isStealContract && wantedFile && f.subject === wantedFile.subject;
+            return (
+              <div key={f.name} className="px-1 py-0.5">
+                <div className="flex w-full items-center justify-between">
+                  <span className="text-primary">
+                    {'  '}
+                    {f.name}
+                  </span>
+                  <span className="flex items-center gap-2 text-muted">
+                    <span>{f.sizeKb.toLocaleString()} KB</span>
+                    <button
+                      type="button"
+                      onClick={() => togglePeek(f.name)}
+                      title="cat — read this file without downloading"
+                      className="border border-border px-1 hover:border-accent hover:text-accent text-[9px]"
+                    >
+                      {isPeeked ? 'hide' : 'peek'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => grabFile(f)}
+                      title="download this file → vault"
+                      className="border border-border px-1 hover:border-primary hover:text-primary text-[9px]"
+                    >
+                      ↓ download
+                    </button>
+                  </span>
+                </div>
+                {isPeeked && (
+                  <div className="ml-3 mt-0.5 mb-1 border-l border-border pl-2 text-[9px]">
+                    {f.subject ? (
+                      <span
+                        className={isMatch ? 'text-primary' : 'text-muted'}
+                      >
+                        subject of record: {f.subject}
+                        {isMatch && ' ✓ matches contract'}
+                      </span>
+                    ) : (
+                      <span className="text-[#e0a020]">
+                        {f.isEasterEgg
+                          ? '✶ no record subject — this is something else entirely'
+                          : '(no record subject)'}
+                      </span>
+                    )}
+                  </div>
+                )}
+              </div>
+            );
+          })}
         </div>
         <div className="mt-1 text-muted text-[9px] italic">
-          click a file to download it — or drop into the shell below
+          peek to read · download to pull into your vault · or use the shell below
         </div>
       </div>
 

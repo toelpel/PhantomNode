@@ -65,4 +65,36 @@ describe('FileSystemEngine', () => {
     expect(files.length).toBeGreaterThan(0);
     expect(files.some((f) => f.name.startsWith('.'))).toBe(true);
   });
+
+  it('gives every ordinary file a subject embedded only in the contents', () => {
+    const files = FileSystemEngine.filesFor(makeServer({ id: 'subject-check' }));
+    for (const f of files.filter((x) => !x.isEasterEgg)) {
+      expect(f.subject).toBeTruthy();
+      // The subject is in the body (so cat reveals it)...
+      expect(f.contents).toContain(f.subject!);
+      // ...but never leaks into the filename (so ls alone can't solve it).
+      expect(f.name).not.toContain(f.subject!);
+    }
+  });
+
+  it('targetFileFor is deterministic and always a real, subject-bearing file', () => {
+    const s = makeServer({ id: 'target-check' });
+    const a = FileSystemEngine.targetFileFor(s, 'm-42');
+    const b = FileSystemEngine.targetFileFor(s, 'm-42');
+    expect(a).toBe(b); // same contract → same wanted file
+    expect(a).toBeDefined();
+    expect(a!.isEasterEgg).toBeFalsy();
+    expect(a!.subject).toBeTruthy();
+  });
+
+  it('targetFileFor can want different files for different contracts', () => {
+    const s = makeServer({ id: 'target-variety' });
+    const picks = new Set(
+      ['m-1', 'm-2', 'm-3', 'm-4', 'm-5', 'm-6', 'm-7', 'm-8'].map(
+        (seed) => FileSystemEngine.targetFileFor(s, seed)?.name,
+      ),
+    );
+    // With several contracts against a multi-file host, not all pick the same.
+    expect(picks.size).toBeGreaterThan(1);
+  });
 });

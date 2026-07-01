@@ -23,6 +23,12 @@ export interface StolenAsset {
   fromMissionType: MissionType | null;
   /** Which contract this was stolen *for*. Used to validate email delivery. */
   forMissionId?: string | null;
+  /**
+   * The exact filename this asset was pulled from (set by LootForge.fromFile).
+   * steal_file delivery validates this against the contract's wanted file, so
+   * grabbing the wrong document off the right host no longer counts.
+   */
+  sourceFileName?: string;
   /** Already delivered via mail reply — can't be resold or re-sent. */
   delivered?: boolean;
 }

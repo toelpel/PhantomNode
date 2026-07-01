@@ -400,13 +400,20 @@ function buildFiles(server: WorldServer): ServerFile[] {
     const t = pool[i]!;
     const ext = pick(rng, t.exts);
     const name = `${t.base}_${num(rng, 1000, 9999)}.${ext}`;
-    const contents = t.gen(rng, server, name);
+    // The "subject of record" lives only in the contents footer — never the
+    // filename — so a steal_file contract that names a subject forces the
+    // player to `cat` files to find the match.
+    const subject = fakeName(rng);
+    const contents =
+      t.gen(rng, server, name) +
+      `\n\n${rule()}\nsubject of record: ${subject}`;
     files.push({
       name,
       sizeKb: num(rng, 40, 64000),
       kind: 'file',
       contents,
       saleValue: Math.round(300 + server.securityLevel * 280 + rng() * 220),
+      subject,
     });
   }
 
@@ -435,6 +442,19 @@ export const FileSystemEngine = {
   findFile(server: WorldServer, name: string): ServerFile | undefined {
     const lower = name.toLowerCase();
     return this.filesFor(server).find((f) => f.name.toLowerCase() === lower);
+  },
+
+  /**
+   * The specific file a steal_file contract wants off this box. Deterministic
+   * per (server, seed) — the same contract always wants the same document, and
+   * it's always a real, subject-bearing file (never an easter egg). Returns
+   * undefined only if the box somehow has no ordinary files.
+   */
+  targetFileFor(server: WorldServer, seed: string): ServerFile | undefined {
+    const pool = this.filesFor(server).filter((f) => !f.isEasterEgg && f.subject);
+    if (pool.length === 0) return undefined;
+    const idx = hashString(`${server.id}:${seed}`) % pool.length;
+    return pool[idx];
   },
 
   /** The player's own gateway filesystem — read-only flavour for the console. */

@@ -200,6 +200,7 @@ export const LootForge = {
       sold: false,
       fromMissionType: opts.missionType,
       forMissionId: opts.missionId ?? null,
+      sourceFileName: opts.file.name,
     };
   },
 };

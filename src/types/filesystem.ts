@@ -24,4 +24,10 @@ export interface ServerFile {
   saleValue: number;
   /** A hidden reference (film / game / lore / hacker-culture). Rare. */
   isEasterEgg?: boolean;
+  /**
+   * The person/record this file is *about* — embedded in the contents footer,
+   * not the filename. A steal_file contract names this subject, so the player
+   * must `cat` files to find the one that matches. Absent on easter eggs.
+   */
+  subject?: string;
 }

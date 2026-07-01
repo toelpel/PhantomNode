@@ -18,6 +18,7 @@ import { useUIStore } from './uiStore';
 import { MissionEngine } from '../engine/MissionEngine';
 import { NetworkEngine } from '../engine/NetworkEngine';
 import { getServerById } from '../data/servers';
+import { FileSystemEngine } from '../engine/FileSystemEngine';
 import { checkAchievements } from '../engine/Achievements';
 import { maybeFireWorldEvent } from '../engine/WorldEvents';
 import { Persistence } from '../engine/Persistence';
@@ -674,10 +675,24 @@ export const useGameStore = create<GameState>((set, get) => ({
     // for a different mission. Mission-tag check stops a player from delivering
     // mission A's file in response to mission B's request even if the host
     // happens to match.
+    // steal_file contracts want ONE specific document — the wanted file is
+    // deterministic per (host, mission). Grabbing the wrong file off the right
+    // host no longer counts. Other deliverable types (trace/plant) are not
+    // file-specific, so they keep the host-only check.
+    let rightFile = true;
+    if (mission && mission.type === 'steal_file') {
+      const server = getServerById(mission.targetServerId);
+      const wanted = server
+        ? FileSystemEngine.targetFileFor(server, mission.id)
+        : undefined;
+      if (wanted) rightFile = asset.sourceFileName === wanted.name;
+    }
+
     const isCorrect =
       !!mission &&
       asset.sourceServerId === mission.targetServerId &&
-      (asset.forMissionId == null || asset.forMissionId === mission.id);
+      (asset.forMissionId == null || asset.forMissionId === mission.id) &&
+      rightFile;
 
     if (!isCorrect) {
       const attempts = (mission?.deliveryAttempts ?? 0) + 1;
