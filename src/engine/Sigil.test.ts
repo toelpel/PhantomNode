@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   generateSigil,
   generateFactionEmblem,
+  destabilizeSigil,
   outerFormForType,
   hueKeyForServer,
   saturationForSecurity,
@@ -158,6 +159,74 @@ describe('state-overlay marker', () => {
   it('breached takes precedence over hardened', () => {
     const s = base({ breached: true, hardened: true });
     expect(s.overlay?.kind).toBe('breached');
+  });
+});
+
+describe('destabilizeSigil (GHOST_7)', () => {
+  const ghost = () =>
+    generateSigil({
+      id: 'ghost-7',
+      type: 'darknet',
+      securityLevel: 5,
+      owner: 'GHOST_7',
+    });
+
+  function maxDisplacement(hostility: number, time = 42): number {
+    const base = ghost();
+    const d = destabilizeSigil(base, time, hostility);
+    let max = 0;
+    for (let i = 0; i < base.vertices.length; i++) {
+      const dx = d.vertices[i]!.x - base.vertices[i]!.x;
+      const dy = d.vertices[i]!.y - base.vertices[i]!.y;
+      max = Math.max(max, Math.hypot(dx, dy));
+    }
+    return max;
+  }
+
+  it('is deterministic for a fixed (time, hostility)', () => {
+    const a = destabilizeSigil(ghost(), 17, 60);
+    const b = destabilizeSigil(ghost(), 17, 60);
+    expect(a).toEqual(b);
+  });
+
+  it('leaves vertices untouched at hostility 0', () => {
+    const base = ghost();
+    const d = destabilizeSigil(base, 123, 0);
+    expect(d.vertices).toEqual(base.vertices);
+    expect(d.outer.points).toEqual(base.outer.points);
+  });
+
+  it('actually moves vertices once hostility > 0', () => {
+    const base = ghost();
+    const d = destabilizeSigil(base, 5, 50);
+    expect(d.vertices).not.toEqual(base.vertices);
+  });
+
+  it('does not mutate the input sigil', () => {
+    const base = ghost();
+    const snapshot = JSON.parse(JSON.stringify(base));
+    destabilizeSigil(base, 9, 90);
+    expect(base).toEqual(snapshot);
+  });
+
+  it('displacement magnitude grows monotonically with hostility', () => {
+    const levels = [0, 20, 40, 60, 80, 100];
+    const maxes = levels.map((h) => maxDisplacement(h));
+    for (let i = 1; i < maxes.length; i++) {
+      // Higher hostility → strictly larger displacement cap. Because the same
+      // seed stream is scaled by amp, a larger amp yields a strictly larger
+      // per-vertex magnitude wherever the raw jitter is non-zero.
+      expect(maxes[i]!).toBeGreaterThan(maxes[i - 1]!);
+    }
+  });
+
+  it('preserves structural fields (id, colors, edges, overlay)', () => {
+    const base = ghost();
+    const d = destabilizeSigil(base, 3, 70);
+    expect(d.id).toBe(base.id);
+    expect(d.colors).toEqual(base.colors);
+    expect(d.edges).toEqual(base.edges);
+    expect(d.vertices).toHaveLength(base.vertices.length);
   });
 });
 

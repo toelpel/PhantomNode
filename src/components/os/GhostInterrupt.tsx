@@ -1,8 +1,94 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNemesisStore } from '../../store/nemesisStore';
 import { useGameStore } from '../../store/gameStore';
 import { useUIStore } from '../../store/uiStore';
 import { SoundEngine } from '../../engine/SoundEngine';
+import {
+  generateSigil,
+  destabilizeSigil,
+  type Sigil as SigilData,
+} from '../../engine/Sigil';
+import { Sigil } from '../ui/Sigil';
+
+/**
+ * GHOST_7 has no drawn avatar — it *is* a destabilized server sigil. We seed a
+ * stable 'ghost-7' sigil, then a requestAnimationFrame loop feeds a rising
+ * `time` into the pure `destabilizeSigil` helper so the form jitters. Two
+ * offset copies tinted accent (cyan) and danger (red) give a chromatic channel
+ * split. Both jitter amplitude and the split widen with nemesis hostility.
+ */
+function GhostForm({ hostility, size = 150 }: { hostility: number; size?: number }) {
+  const base = useMemo<SigilData>(
+    () =>
+      generateSigil({
+        id: 'ghost-7',
+        type: 'darknet',
+        securityLevel: 5,
+        owner: 'GHOST_7',
+      }),
+    [],
+  );
+
+  const [frame, setFrame] = useState(0);
+  const rafRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    let running = true;
+    const loop = (t: number) => {
+      if (!running) return;
+      // Quantize to ~30fps of distinct jitter frames — the helper floors time.
+      setFrame(Math.floor(t / 33));
+      rafRef.current = requestAnimationFrame(loop);
+    };
+    rafRef.current = requestAnimationFrame(loop);
+    return () => {
+      running = false;
+      if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
+    };
+  }, []);
+
+  // Deterministic destabilized geometry for this frame + hostility.
+  const jittered = useMemo(
+    () => destabilizeSigil(base, frame, hostility),
+    [base, frame, hostility],
+  );
+
+  // Chromatic split widens with hostility: ~1px at 60 → ~5px near 100.
+  const split = 0.5 + (Math.min(100, hostility) / 100) * 5;
+
+  const tint = (sigil: SigilData, color: string): SigilData => ({
+    ...sigil,
+    colors: { stroke: color, fill: 'transparent', edge: color },
+    overlay: null,
+  });
+
+  return (
+    <div
+      className="relative"
+      style={{ width: size, height: size }}
+      aria-hidden
+    >
+      {/* Cyan channel, offset one way. */}
+      <div
+        className="absolute inset-0"
+        style={{ transform: `translate(${-split}px, ${split * 0.4}px)`, mixBlendMode: 'screen', opacity: 0.8 }}
+      >
+        <Sigil sigil={tint(jittered, 'var(--accent, #00c8ff)')} size={size} />
+      </div>
+      {/* Red channel, offset the other way. */}
+      <div
+        className="absolute inset-0"
+        style={{ transform: `translate(${split}px, ${-split * 0.4}px)`, mixBlendMode: 'screen', opacity: 0.8 }}
+      >
+        <Sigil sigil={tint(jittered, 'var(--danger, #ff3355)')} size={size} />
+      </div>
+      {/* Core form on top. */}
+      <div className="absolute inset-0">
+        <Sigil sigil={jittered} size={size} />
+      </div>
+    </div>
+  );
+}
 
 /**
  * GHOST_7 takes over the desktop briefly. When hostility ≥ 60 and the
@@ -61,7 +147,10 @@ export function GhostInterrupt() {
     >
       <div className="absolute inset-0 pointer-events-none scanline" />
       <div className="relative border border-danger bg-surface p-6 w-[560px] max-w-[92vw] glow-red">
-        <div className="text-danger text-[10px] tracking-[0.4em] mb-2 glitch">
+        <div className="flex justify-center mb-3">
+          <GhostForm hostility={hostility} size={140} />
+        </div>
+        <div className="text-danger text-[10px] tracking-[0.4em] mb-2 glitch text-center">
           ⛬ GHOST_7 IS ON YOUR MACHINE
         </div>
         <div className="text-primary text-base tracking-widest mb-3">
