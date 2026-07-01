@@ -249,7 +249,9 @@ Test suite grew to **89 tests** (`rng`, `TraceEngine`, `MissionEngine`, `IrcEngi
 
 Test suite now at **170 tests** (adds `proxyCipher`, `LootForge`, and more `MasteryEngine`/`stocks` cases).
 
-**Still deferred:** Modem-dial audio (Phase 4.5) not synced to the Connecting text LINES. In-hack minigame UIs (ProxyBreaker/PasswordCracker/AccessTerminal) are unit-verified, not screenshot-verified — reaching a live hack phase needs playing the timed minigames, which don't script reliably.
+**Modem-dial audio — synced (2026-07-01).** `SoundEngine.MODEM_TIMELINE` is now the shared source of truth; the Connecting text lands on the arpeggio tones and the phase advances on the carrier lock. Phase 4.5 is fully closed.
+
+**Still deferred:** In-hack minigame UIs (Connecting/ProxyBreaker/PasswordCracker/AccessTerminal) are unit-verified, not screenshot-verified — reaching a live hack phase needs playing the timed minigames, which don't script reliably.
 
 ### Phase 6+ — Polish & Live
 Save/load: **localStorage persistence is live** (`engine/Persistence.ts`, `Persistence.load()` on boot) — IndexedDB migration still pending. Remaining: multiple agent slots, async ghost data, Steam/itch deploy, mobile/touch. (Achievements already exist, see Phase 5.)
