@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNetworkStore } from '../../store/networkStore';
 import { useUIStore } from '../../store/uiStore';
+import { usePlayerStore } from '../../store/playerStore';
 import { getServerById } from '../../data/servers';
 import { SoundEngine } from '../../engine/SoundEngine';
 import { LanEngine } from '../../engine/LanEngine';
@@ -30,6 +31,8 @@ export function LanView() {
   const setPhase = useNetworkStore((s) => s.setPhase);
   const disconnect = useNetworkStore((s) => s.disconnect);
   const bumpTrace = useNetworkStore((s) => s.bumpTrace);
+  const lanTool = usePlayerStore((s) => s.hasSoftware('lan'));
+  const toolVersion = lanTool?.version;
 
   const target = session ? getServerById(session.targetServerId) : null;
   const graph = useMemo(
@@ -72,7 +75,7 @@ export function LanView() {
   if (!target || !graph || !lan) return null;
 
   const act = (verb: LanVerb, nodeId: string) => {
-    const r = LanEngine.applyAction(lan, { verb, nodeId });
+    const r = LanEngine.applyAction(lan, { verb, nodeId }, { toolVersion });
     if (!r.ok) return;
     if (r.spiked) {
       SoundEngine.traceWarning();
@@ -99,8 +102,11 @@ export function LanView() {
       title="INTERNAL LAN — INFILTRATION"
       subtitle={
         <>
-          inside <span className="text-primary">{target.name}</span> ·{' '}
-          objective:{' '}
+          inside <span className="text-primary">{target.name}</span> · suite:{' '}
+          <span className={lanTool ? 'text-accent' : 'text-danger'}>
+            {lanTool ? lanTool.name : 'NONE — verbs cost more'}
+          </span>{' '}
+          · objective:{' '}
           <span className="text-accent">
             {lan.breached.includes(graph.objectiveId)
               ? 'REACHED'

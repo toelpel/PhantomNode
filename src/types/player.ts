@@ -27,7 +27,8 @@ export type SoftwareCategory =
   | 'trace_tracker'
   | 'ip_spoofer'
   | 'file_copier'
-  | 'bank_tool';
+  | 'bank_tool'
+  | 'lan';
 
 export interface Software {
   id: string;

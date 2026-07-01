@@ -104,6 +104,31 @@ describe('LanEngine.graphFor (procgen)', () => {
   });
 });
 
+describe('LanEngine tool scaling', () => {
+  it('a better LAN suite makes verbs cheaper; no tool is the most expensive', () => {
+    const none = LanEngine.verbCost('force');
+    const v1 = LanEngine.verbCost('force', 1);
+    const v5 = LanEngine.verbCost('force', 5);
+    expect(none).toBeGreaterThan(v1);
+    expect(v5).toBeLessThan(v1);
+  });
+
+  it('force stays louder than spoof at any tool version', () => {
+    for (const v of [undefined, 1, 3, 5]) {
+      expect(LanEngine.verbCost('force', v)).toBeGreaterThan(
+        LanEngine.verbCost('spoof', v),
+      );
+    }
+  });
+
+  it('applyAction charges the tool-scaled cost', () => {
+    const s = apply(fresh(), 'scan', 'entry').state;
+    const cheap = LanEngine.applyAction(s, { verb: 'force', nodeId: 'g1' }, { toolVersion: 5 });
+    const dear = LanEngine.applyAction(s, { verb: 'force', nodeId: 'g1' }, { toolVersion: 1 });
+    expect(cheap.traceCost).toBeLessThan(dear.traceCost);
+  });
+});
+
 describe('LanEngine.applyAction (fixed graph)', () => {
   it('Scan reveals neighbours; Probe identifies a node', () => {
     let s = apply(fresh(), 'scan', 'entry').state;

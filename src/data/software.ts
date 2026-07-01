@@ -224,6 +224,38 @@ export const SOFTWARE_CATALOG: Software[] = [
     price: 12000,
     description: 'Faster transfers, bypasses 2FA.',
   },
+  // LAN Suite — Scan/Probe/Spoof/Force inside a breached target's internal
+  // network. Higher versions make every verb quieter (less trace per action).
+  {
+    id: 'lan-1',
+    name: 'LAN-Suite v1',
+    version: 1,
+    category: 'lan',
+    cpuCost: 2,
+    price: 4200,
+    description: 'Scan/Probe/Spoof/Force an internal LAN. Baseline noise.',
+  },
+  {
+    id: 'lan-2',
+    name: 'LAN-Suite v2',
+    version: 2,
+    category: 'lan',
+    cpuCost: 3,
+    ramCost: 8,
+    price: 8600,
+    description: 'Quieter traversal — less trace per verb.',
+  },
+  {
+    id: 'lan-3',
+    name: 'LAN-Suite v3',
+    version: 3,
+    category: 'lan',
+    cpuCost: 4,
+    ramCost: 16,
+    gpuCost: 1,
+    price: 16000,
+    description: 'Near-silent Scan/Probe/Spoof; muffled Force.',
+  },
 ];
 
 export const STARTER_SOFTWARE_IDS = [

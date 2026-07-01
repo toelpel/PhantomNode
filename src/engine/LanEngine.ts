@@ -24,11 +24,14 @@ import { mulberry32, hashString } from './rng';
  * graph so Probe/Spoof/honeypots have something to act on.)
  */
 
-const SCAN_COST = 2;
-const PROBE_COST = 1;
-const SPOOF_COST = 3; // quiet
-const FORCE_COST = 7; // loud
-const WRONG_COST = 10; // wrong verb / honeypot — a real spike
+/** Base trace cost per verb before LAN-tool scaling. */
+const BASE_COST: Record<'scan' | 'probe' | 'spoof' | 'force', number> = {
+  scan: 2,
+  probe: 1,
+  spoof: 3, // quiet
+  force: 7, // loud
+};
+const WRONG_COST = 10; // wrong verb / honeypot — a real spike (never scaled)
 
 /** High-value targets (sec ≥ this) open into an internal LAN. */
 const LAN_MIN_SECURITY = 4;
@@ -122,8 +125,13 @@ export const LanEngine = {
     );
   },
 
-  applyAction(state: LanState, action: LanAction): LanActionResult {
+  applyAction(
+    state: LanState,
+    action: LanAction,
+    opts?: { toolVersion?: number },
+  ): LanActionResult {
     const { verb, nodeId } = action;
+    const v = opts?.toolVersion;
     const node = state.graph.nodes.find((n) => n.id === nodeId);
     if (!node) return { state, traceCost: 0, revealed: [], ok: false };
 
@@ -136,7 +144,7 @@ export const LanEngine = {
       );
       return {
         state: { ...state, discovered: [...state.discovered, ...revealed] },
-        traceCost: SCAN_COST,
+        traceCost: this.verbCost('scan', v),
         revealed,
         ok: true,
       };
@@ -148,7 +156,7 @@ export const LanEngine = {
       }
       return {
         state: { ...state, probed: [...state.probed, nodeId] },
-        traceCost: PROBE_COST,
+        traceCost: this.verbCost('probe', v),
         revealed: [],
         ok: true,
       };
@@ -165,7 +173,7 @@ export const LanEngine = {
         (verb === 'spoof' && node.lock === 'spoof'));
 
     if (!rightVerb) {
-      // Wrong verb or a honeypot — spikes the trace, no breach.
+      // Wrong verb or a honeypot — spikes the trace, no breach (unscaled).
       return {
         state,
         traceCost: WRONG_COST,
@@ -183,7 +191,7 @@ export const LanEngine = {
         breached,
         objectiveReached: state.objectiveReached || isObjective,
       },
-      traceCost: verb === 'spoof' ? SPOOF_COST : FORCE_COST,
+      traceCost: this.verbCost(verb, v),
       revealed: [],
       ok: true,
     };
@@ -191,5 +199,22 @@ export const LanEngine = {
 
   isObjectiveReached(state: LanState): boolean {
     return state.objectiveReached;
+  },
+
+  /**
+   * Trace-cost multiplier for the player's LAN-tool version. Higher version =
+   * quieter (cheaper). No tool (undefined/0) is clumsy and *more* expensive.
+   */
+  toolFactor(toolVersion?: number): number {
+    if (!toolVersion) return 1.6;
+    return Math.max(0.4, 1 - (toolVersion - 1) * 0.12);
+  },
+
+  /** Scaled trace cost for a successful verb given the LAN-tool version. */
+  verbCost(
+    verb: 'scan' | 'probe' | 'spoof' | 'force',
+    toolVersion?: number,
+  ): number {
+    return Math.max(1, Math.round(BASE_COST[verb] * this.toolFactor(toolVersion)));
   },
 };
