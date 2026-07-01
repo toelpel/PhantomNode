@@ -14,6 +14,7 @@ describe('settings serialization', () => {
       masterVolume: 0.42,
       muted: true,
       defaultSpeed: 4,
+      hapticsEnabled: false,
     };
     expect(parseSettings(serializeSettings(s))).toEqual(s);
   });

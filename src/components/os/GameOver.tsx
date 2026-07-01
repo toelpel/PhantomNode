@@ -47,8 +47,8 @@ export function GameOver() {
           <div
             className={
               phase === 'glitch'
-                ? 'text-danger text-7xl font-bold tracking-[0.4em] glitch glow-text-red'
-                : 'text-danger text-7xl font-bold tracking-[0.4em] glow-text-red'
+                ? 'text-danger text-4xl sm:text-7xl font-bold tracking-[0.3em] sm:tracking-[0.4em] glitch glow-text-red'
+                : 'text-danger text-4xl sm:text-7xl font-bold tracking-[0.3em] sm:tracking-[0.4em] glow-text-red'
             }
           >
             GATEWAY SEIZED

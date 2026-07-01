@@ -5,6 +5,7 @@ import { useMobileStore } from '../../store/mobileStore';
 import { MobileStatusBar } from './MobileStatusBar';
 import { MobileBottomNav } from './MobileBottomNav';
 import { MobileSystemMenu } from './MobileSystemMenu';
+import { MobileOrientationHint } from './MobileOrientationHint';
 import { NetView } from './views/NetView';
 import { ContractsView } from './views/ContractsView';
 import { MailView } from './views/MailView';
@@ -69,6 +70,7 @@ export function MobileShell() {
       {!hackActive && <GhostInterrupt />}
       <MobileSystemMenu />
       <GameOver />
+      <MobileOrientationHint />
       {crtEnabled && !hackActive && <div className="scanline" />}
     </div>
   );

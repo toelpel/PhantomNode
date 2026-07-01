@@ -1,11 +1,13 @@
 import { create } from 'zustand';
 import { SoundEngine } from '../engine/SoundEngine';
+import { Haptics } from '../engine/Haptics';
 import {
   type GameSpeed,
   type Settings,
   loadSettings,
   saveSettings,
   setDefaultSpeedSnapshot,
+  setHapticsSnapshot,
   setReducedMotionSnapshot,
 } from './settings';
 
@@ -30,6 +32,7 @@ interface UIState {
   masterVolume: number; // 0..1
   muted: boolean;
   defaultSpeed: GameSpeed;
+  hapticsEnabled: boolean;
 
   // Shared open flag — the pause-menu slice (#17) reuses this same contract to
   // surface the single global SettingsPanel.
@@ -49,6 +52,7 @@ interface UIState {
   setMasterVolume: (v: number) => void;
   setMuted: (v: boolean) => void;
   setDefaultSpeed: (v: GameSpeed) => void;
+  setHapticsEnabled: (v: boolean) => void;
 
   openSettings: () => void;
   closeSettings: () => void;
@@ -71,6 +75,7 @@ const INITIAL: Settings = loadSettings();
 // shared accessors are correct before applySettings() runs on boot.
 setReducedMotionSnapshot(INITIAL.reducedMotion);
 setDefaultSpeedSnapshot(INITIAL.defaultSpeed);
+setHapticsSnapshot(INITIAL.hapticsEnabled);
 
 export const useUIStore = create<UIState>((set, get) => {
   const persist = () => {
@@ -81,6 +86,7 @@ export const useUIStore = create<UIState>((set, get) => {
       masterVolume: s.masterVolume,
       muted: s.muted,
       defaultSpeed: s.defaultSpeed,
+      hapticsEnabled: s.hapticsEnabled,
     });
   };
 
@@ -94,6 +100,7 @@ export const useUIStore = create<UIState>((set, get) => {
     masterVolume: INITIAL.masterVolume,
     muted: INITIAL.muted,
     defaultSpeed: INITIAL.defaultSpeed,
+    hapticsEnabled: INITIAL.hapticsEnabled,
     settingsOpen: false,
     phishingTargetId: null,
 
@@ -161,6 +168,13 @@ export const useUIStore = create<UIState>((set, get) => {
       persist();
     },
 
+    setHapticsEnabled: (v) => {
+      set({ hapticsEnabled: v });
+      setHapticsSnapshot(v);
+      if (v) Haptics.tick(); // confirm the toggle with a buzz
+      persist();
+    },
+
     openSettings: () => set({ settingsOpen: true }),
     closeSettings: () => set({ settingsOpen: false }),
 
@@ -173,6 +187,7 @@ export const useUIStore = create<UIState>((set, get) => {
       SoundEngine.setMuted(s.muted);
       setReducedMotionSnapshot(s.reducedMotion);
       setDefaultSpeedSnapshot(s.defaultSpeed);
+      setHapticsSnapshot(s.hapticsEnabled);
     },
 
     resetUI: () =>
@@ -189,6 +204,7 @@ export const useUIStore = create<UIState>((set, get) => {
         masterVolume: s.masterVolume,
         muted: s.muted,
         defaultSpeed: s.defaultSpeed,
+        hapticsEnabled: s.hapticsEnabled,
       })),
   };
 });

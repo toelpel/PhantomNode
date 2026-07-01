@@ -20,6 +20,8 @@ export interface Settings {
   masterVolume: number; // 0..1
   muted: boolean;
   defaultSpeed: GameSpeed;
+  /** Vibration feedback on key beats (mobile / capable devices). */
+  hapticsEnabled: boolean;
 }
 
 /**
@@ -53,6 +55,7 @@ export function defaultSettings(): Settings {
     masterVolume: 0.8,
     muted: false,
     defaultSpeed: 1,
+    hapticsEnabled: true,
   };
 }
 
@@ -80,6 +83,10 @@ export function parseSettings(raw: string | null): Settings {
           : base.masterVolume,
       muted: typeof obj.muted === 'boolean' ? obj.muted : base.muted,
       defaultSpeed: coerceSpeed(obj.defaultSpeed),
+      hapticsEnabled:
+        typeof obj.hapticsEnabled === 'boolean'
+          ? obj.hapticsEnabled
+          : base.hapticsEnabled,
     };
   } catch {
     return base;
@@ -94,6 +101,7 @@ export function serializeSettings(s: Settings): string {
     masterVolume: s.masterVolume,
     muted: s.muted,
     defaultSpeed: s.defaultSpeed,
+    hapticsEnabled: s.hapticsEnabled,
   });
 }
 
@@ -136,4 +144,17 @@ export function getDefaultSpeed(): GameSpeed {
 
 export function setDefaultSpeedSnapshot(v: GameSpeed): void {
   defaultSpeedSnapshot = v;
+}
+
+// ── Shared haptics accessor ──────────────────────────────────────────────────
+// The Haptics engine reads this snapshot (no store subscription) so it can fire
+// vibration from anywhere. uiStore keeps it in sync with the live setting.
+let hapticsSnapshot = true;
+
+export function hapticsEnabled(): boolean {
+  return hapticsSnapshot;
+}
+
+export function setHapticsSnapshot(v: boolean): void {
+  hapticsSnapshot = v;
 }
