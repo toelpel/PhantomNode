@@ -1,0 +1,325 @@
+import { describe, it, expect, beforeEach, afterAll } from 'vitest';
+import { Persistence } from './Persistence';
+import { MemoryStorage } from './storage';
+import { useGameStore } from '../store/gameStore';
+import { usePlayerStore } from '../store/playerStore';
+import { useNetworkStore } from '../store/networkStore';
+
+// ── Deterministic fixtures ───────────────────────────────────────────────────
+
+const LEGACY_KEY = 'phantomnode_save_v1';
+const MANIFEST_KEY = 'phantomnode_manifest_v2';
+
+/** Monotonic clock so createdAt/updatedAt are predictable. */
+function fixedClock(start = 1000) {
+  let t = start;
+  return () => (t += 1);
+}
+
+/** Sequential id source so slot ids are predictable and collision-free. */
+function seqIds(prefix = 'id') {
+  let n = 0;
+  return () => `${prefix}-${++n}`;
+}
+
+function useMemory(overrides: { now?: () => number; newId?: () => string } = {}) {
+  const storage = new MemoryStorage();
+  Persistence.configure({
+    storage,
+    now: overrides.now ?? fixedClock(),
+    newId: overrides.newId ?? seqIds(),
+  });
+  return storage;
+}
+
+/** Set the live stores to a known state so snapshots are deterministic. */
+function seedStores(over: {
+  tick?: number;
+  credits?: number;
+  rating?: number;
+  faction?: 'neutral' | 'helix' | 'vance';
+} = {}) {
+  useGameStore.setState({
+    clock: { tick: over.tick ?? 4321, speed: 1, paused: false },
+    credits: over.credits ?? 12345,
+  });
+  usePlayerStore.setState({
+    rating: over.rating ?? 7,
+    faction: over.faction ?? 'helix',
+  });
+}
+
+beforeEach(() => {
+  useMemory();
+  seedStores();
+});
+
+afterAll(() => {
+  Persistence.resetDeps();
+});
+
+// ── Slot CRUD + metadata ─────────────────────────────────────────────────────
+
+describe('slot CRUD + metadata', () => {
+  it('creates a slot with metadata derived from the current stores', () => {
+    seedStores({ tick: 2880, credits: 999, rating: 3, faction: 'vance' });
+    const id = Persistence.createSlot('First Run');
+    const slots = Persistence.listSlots();
+    expect(slots).toHaveLength(1);
+    const meta = slots[0];
+    expect(meta.id).toBe(id);
+    expect(meta.name).toBe('First Run');
+    expect(meta.tick).toBe(2880);
+    expect(meta.dayCount).toBe(2); // floor(2880 / 1440)
+    expect(meta.credits).toBe(999);
+    expect(meta.rating).toBe(3);
+    expect(meta.faction).toBe('vance');
+    expect(meta.createdAt).toBeLessThanOrEqual(meta.updatedAt);
+    expect(Persistence.getActiveSlotId()).toBe(id);
+  });
+
+  it('dayCount floors to a minimum of 1', () => {
+    seedStores({ tick: 0 });
+    Persistence.createSlot('Fresh');
+    expect(Persistence.listSlots()[0].dayCount).toBe(1);
+  });
+
+  it('renames and deletes slots, updating the active pointer', () => {
+    const a = Persistence.createSlot('Alpha');
+    const b = Persistence.createSlot('Beta');
+    expect(Persistence.getActiveSlotId()).toBe(b);
+
+    expect(Persistence.renameSlot(a, 'Alpha Prime')).toBe(true);
+    expect(Persistence.listSlots().find((s) => s.id === a)?.name).toBe('Alpha Prime');
+
+    // Delete the active slot → pointer falls back to a surviving slot.
+    expect(Persistence.deleteSlot(b)).toBe(true);
+    expect(Persistence.listSlots()).toHaveLength(1);
+    expect(Persistence.getActiveSlotId()).toBe(a);
+
+    // Deleting the last slot leaves no active pointer.
+    expect(Persistence.deleteSlot(a)).toBe(true);
+    expect(Persistence.listSlots()).toHaveLength(0);
+    expect(Persistence.getActiveSlotId()).toBeNull();
+    expect(Persistence.hasAnySave()).toBe(false);
+  });
+
+  it('rename/delete on unknown slot returns false', () => {
+    expect(Persistence.renameSlot('nope', 'x')).toBe(false);
+    expect(Persistence.deleteSlot('nope')).toBe(false);
+  });
+
+  it('updates updatedAt + metadata on save without touching createdAt', () => {
+    seedStores({ credits: 100 });
+    const id = Persistence.createSlot('Run');
+    const created = Persistence.listSlots()[0];
+
+    // Advance game state and save again into the same slot.
+    seedStores({ credits: 500, rating: 9, tick: 5000 });
+    expect(Persistence.save(id)).toBe(true);
+
+    const after = Persistence.listSlots()[0];
+    expect(after.id).toBe(id);
+    expect(after.createdAt).toBe(created.createdAt);
+    expect(after.updatedAt).toBeGreaterThan(created.updatedAt);
+    expect(after.credits).toBe(500);
+    expect(after.rating).toBe(9);
+    expect(after.tick).toBe(5000);
+  });
+});
+
+// ── save/load round-trip ─────────────────────────────────────────────────────
+
+describe('save/load round-trip fidelity', () => {
+  it('restores game/player/network state', () => {
+    useGameStore.setState({
+      clock: { tick: 777, speed: 2, paused: false },
+      credits: 8888,
+    });
+    usePlayerStore.setState({ rating: 42, faction: 'vance', heat: 33, totalHacks: 5 });
+    useNetworkStore.setState({ discoveredServerIds: ['gateway', 'bank-x'] });
+
+    const id = Persistence.createSlot('Snapshot');
+
+    // Mutate live state, then load the slot back.
+    useGameStore.setState({ clock: { tick: 0, speed: 1, paused: true }, credits: 0 });
+    usePlayerStore.setState({ rating: 0, faction: 'neutral', heat: 0, totalHacks: 0 });
+    useNetworkStore.setState({ discoveredServerIds: [] });
+
+    expect(Persistence.load(id)).toBe(true);
+
+    expect(useGameStore.getState().credits).toBe(8888);
+    expect(useGameStore.getState().clock.tick).toBe(777);
+    expect(useGameStore.getState().booted).toBe(true);
+    expect(usePlayerStore.getState().rating).toBe(42);
+    expect(usePlayerStore.getState().faction).toBe('vance');
+    expect(usePlayerStore.getState().heat).toBe(33);
+    expect(usePlayerStore.getState().totalHacks).toBe(5);
+    expect(useNetworkStore.getState().discoveredServerIds).toEqual(['gateway', 'bank-x']);
+    // Session/route always reset on load.
+    expect(useNetworkStore.getState().session).toBeNull();
+    expect(useNetworkStore.getState().selectedRoute).toEqual([]);
+  });
+
+  it('load(missing) returns false', () => {
+    expect(Persistence.load('ghost')).toBe(false);
+  });
+});
+
+// ── active-slot targeting ────────────────────────────────────────────────────
+
+describe('active-slot targeting', () => {
+  it('save() with no arg targets the active slot', () => {
+    const a = Persistence.createSlot('A');
+    seedStores({ credits: 1 });
+    Persistence.save(); // targets active (a)
+    Persistence.setActiveSlotId(a);
+
+    seedStores({ credits: 2 });
+    Persistence.save();
+    expect(Persistence.listSlots().find((s) => s.id === a)?.credits).toBe(2);
+  });
+
+  it('save() with no active slot creates one', () => {
+    expect(Persistence.hasAnySave()).toBe(false);
+    expect(Persistence.save()).toBe(true);
+    expect(Persistence.listSlots()).toHaveLength(1);
+    expect(Persistence.getActiveSlotId()).not.toBeNull();
+  });
+
+  it('load() with no arg loads the active slot', () => {
+    seedStores({ credits: 4242 });
+    Persistence.createSlot('Active');
+    useGameStore.setState({ credits: 0 });
+    expect(Persistence.load()).toBe(true);
+    expect(useGameStore.getState().credits).toBe(4242);
+  });
+
+  it('setActiveSlotId ignores unknown ids', () => {
+    const a = Persistence.createSlot('A');
+    Persistence.setActiveSlotId('bogus');
+    expect(Persistence.getActiveSlotId()).toBe(a);
+  });
+});
+
+// ── migration ────────────────────────────────────────────────────────────────
+
+describe('legacy v1 migration', () => {
+  function writeLegacy(storage: MemoryStorage, tick = 1440, credits = 500) {
+    const legacy = {
+      v: 1,
+      game: {
+        clock: { tick, speed: 1, paused: false },
+        credits,
+        missions: [],
+        activeMission: null,
+        news: [],
+        mail: [],
+      },
+      player: {
+        hardware: { cpuSlots: 1, cpuLevel: 1, ramGb: 1, modemSpeed: 1 },
+        software: [],
+        rating: 5,
+        faction: 'helix',
+        completedMissions: [],
+        stocks: [],
+        vault: [],
+        totalHacks: 2,
+        totalTraceEscapes: 1,
+        achievements: [],
+      },
+      network: { servers: [], discoveredServerIds: ['gateway'] },
+    };
+    storage.setItem(LEGACY_KEY, JSON.stringify(legacy));
+  }
+
+  it('imports a legacy save as one active "Recovered Session" slot', () => {
+    const storage = useMemory();
+    writeLegacy(storage, 2880, 750);
+
+    const slots = Persistence.listSlots(); // triggers migration
+    expect(slots).toHaveLength(1);
+    expect(slots[0].name).toBe('Recovered Session');
+    expect(slots[0].credits).toBe(750);
+    expect(slots[0].tick).toBe(2880);
+    expect(Persistence.getActiveSlotId()).toBe(slots[0].id);
+
+    // Payload is loadable and normalised to v2 on disk.
+    expect(Persistence.load(slots[0].id)).toBe(true);
+    expect(usePlayerStore.getState().rating).toBe(5);
+    const blob = JSON.parse(storage.getItem(`phantomnode_slot_v2_${slots[0].id}`)!);
+    expect(blob.v).toBe(2);
+  });
+
+  it('migration is a no-op on re-run (does not duplicate)', () => {
+    const storage = useMemory();
+    writeLegacy(storage);
+
+    Persistence.listSlots();
+    const first = Persistence.listSlots();
+    // Re-writing the legacy key must not re-trigger migration now a manifest exists.
+    writeLegacy(storage);
+    expect(Persistence.hasAnySave()).toBe(true);
+    const second = Persistence.listSlots();
+    expect(second).toHaveLength(1);
+    expect(second[0].id).toBe(first[0].id);
+    expect(storage.getItem(MANIFEST_KEY)).not.toBeNull();
+  });
+
+  it('does nothing when no legacy save exists', () => {
+    const storage = useMemory();
+    expect(Persistence.listSlots()).toHaveLength(0);
+    // A manifest is only written lazily; no legacy → still no manifest.
+    expect(storage.getItem(MANIFEST_KEY)).toBeNull();
+  });
+});
+
+// ── export / import ──────────────────────────────────────────────────────────
+
+describe('export → import round-trip', () => {
+  it('imports under a fresh id with no collision and preserves payload', () => {
+    seedStores({ credits: 5555, rating: 8, faction: 'vance', tick: 1440 });
+    const srcId = Persistence.createSlot('Original');
+    const exported = Persistence.exportSlot(srcId);
+    expect(exported).not.toBe('');
+
+    const newId = Persistence.importSlot(exported, 'Copy');
+    expect(newId).not.toBe('');
+    expect(newId).not.toBe(srcId);
+
+    const slots = Persistence.listSlots();
+    expect(slots).toHaveLength(2);
+    const copy = slots.find((s) => s.id === newId)!;
+    expect(copy.name).toBe('Copy');
+    expect(copy.credits).toBe(5555);
+    expect(copy.rating).toBe(8);
+    expect(copy.faction).toBe('vance');
+
+    // Loading the imported copy restores identical game state.
+    useGameStore.setState({ credits: 0 });
+    Persistence.load(newId);
+    expect(useGameStore.getState().credits).toBe(5555);
+  });
+
+  it('exportSlot on unknown id returns empty; importSlot on garbage returns empty', () => {
+    expect(Persistence.exportSlot('nope')).toBe('');
+    expect(Persistence.importSlot('{not json')).toBe('');
+    expect(Persistence.listSlots()).toHaveLength(0);
+  });
+});
+
+// ── back-compat surface ──────────────────────────────────────────────────────
+
+describe('back-compat methods', () => {
+  it('hasSave mirrors hasAnySave', () => {
+    expect(Persistence.hasSave()).toBe(false);
+    Persistence.createSlot('X');
+    expect(Persistence.hasSave()).toBe(true);
+  });
+
+  it('clear() removes the active slot', () => {
+    Persistence.createSlot('X');
+    Persistence.clear();
+    expect(Persistence.hasSave()).toBe(false);
+  });
+});
