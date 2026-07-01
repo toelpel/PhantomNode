@@ -77,6 +77,10 @@ export interface StockTicker {
   price: number;
   change: number;
   sharesOwned: number;
+  /** Open short position size (0 / undefined = none). */
+  shortShares?: number;
+  /** Volume-weighted price the short was opened at. */
+  shortBasis?: number;
 }
 
 export interface NewsItem {

@@ -498,7 +498,23 @@ export const useGameStore = create<GameState>((set, get) => ({
     if (targetServer && targetServer.type !== 'gateway') {
       // Crash the target's stock.
       const drop = 8 + Math.floor(Math.random() * 15);
+      // Insider check BEFORE the shock — were you already short this company?
+      // Profiting from a crash you caused is textbook insider trading: heat.
+      const shorted = usePlayerStore
+        .getState()
+        .stocks.find(
+          (s) => s.companyId === mission.targetServerId && (s.shortShares ?? 0) > 0,
+        );
       usePlayerStore.getState().shockStock(mission.targetServerId, drop);
+      if (shorted) {
+        usePlayerStore.getState().addHeat(12);
+        useUIStore.getState().pushToast({
+          kind: 'warning',
+          title: 'INSIDER PATTERN FLAGGED',
+          body: `You were short ${shorted.ticker} when it crashed. SEC forensics noted it — heat +12.`,
+          ttl: 6000,
+        });
+      }
       // World hardens after a breach — the target tightens security so the
       // same path is harder next time. Stack to a cap of 5.
       useNetworkStore.getState().hardenServer(mission.targetServerId);

@@ -8,7 +8,12 @@ import type {
 import type { Faction, StockTicker } from '../types/game';
 import type { StolenAsset } from '../types/loot';
 import { SOFTWARE_CATALOG, STARTER_SOFTWARE_IDS, getSoftwareById } from '../data/software';
-import { STOCK_TICKERS, STOCK_PORTFOLIO_CAP } from '../data/stocks';
+import {
+  STOCK_TICKERS,
+  STOCK_PORTFOLIO_CAP,
+  SHORT_EXPOSURE_CAP,
+  shortPnl,
+} from '../data/stocks';
 import { MasteryEngine } from '../engine/MasteryEngine';
 import { useUIStore } from './uiStore';
 
@@ -46,6 +51,12 @@ interface PlayerState {
   buySoftware: (id: string) => { ok: boolean; cost: number };
   buyStock: (id: string, shares: number) => { ok: boolean; cost: number };
   sellStock: (id: string, shares: number) => { ok: boolean; revenue: number };
+  /** Open a short position (a bet the price will fall — e.g. before you hack it). */
+  openShort: (id: string, shares: number) => { ok: boolean };
+  /** Cover part/all of a short. Returns realised P/L (negative = loss). */
+  closeShort: (id: string, shares: number) => { ok: boolean; pnl: number };
+  /** Total open short notional (shares × basis). */
+  shortExposure: () => number;
   setStockPrices: (next: { id: string; price: number; change: number }[]) => void;
   shockStock: (companyId: string, dropPercent: number) => void;
   portfolioValue: () => number;
@@ -208,6 +219,53 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
     });
     return { ok: true, revenue };
   },
+
+  openShort: (id, shares) => {
+    const stock = get().stocks.find((s) => s.companyId === id);
+    if (!stock || shares <= 0) return { ok: false };
+    const notional = stock.price * shares;
+    if (get().shortExposure() + notional > SHORT_EXPOSURE_CAP) {
+      return { ok: false };
+    }
+    set({
+      stocks: get().stocks.map((s) => {
+        if (s.companyId !== id) return s;
+        const prevShares = s.shortShares ?? 0;
+        const prevBasis = s.shortBasis ?? 0;
+        const nextShares = prevShares + shares;
+        // Volume-weighted average basis across adds.
+        const nextBasis =
+          (prevBasis * prevShares + s.price * shares) / nextShares;
+        return { ...s, shortShares: nextShares, shortBasis: +nextBasis.toFixed(2) };
+      }),
+    });
+    return { ok: true };
+  },
+
+  closeShort: (id, shares) => {
+    const stock = get().stocks.find((s) => s.companyId === id);
+    const held = stock?.shortShares ?? 0;
+    if (!stock || shares <= 0 || held < shares) return { ok: false, pnl: 0 };
+    const pnl = shortPnl(stock.shortBasis ?? stock.price, stock.price, shares);
+    set({
+      stocks: get().stocks.map((s) => {
+        if (s.companyId !== id) return s;
+        const remaining = (s.shortShares ?? 0) - shares;
+        return {
+          ...s,
+          shortShares: remaining,
+          shortBasis: remaining > 0 ? s.shortBasis : undefined,
+        };
+      }),
+    });
+    return { ok: true, pnl };
+  },
+
+  shortExposure: () =>
+    get().stocks.reduce(
+      (acc, s) => acc + (s.shortShares ?? 0) * (s.shortBasis ?? 0),
+      0,
+    ),
 
   setStockPrices: (next) =>
     set({

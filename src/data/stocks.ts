@@ -51,4 +51,18 @@ export const STOCK_TICKERS: StockTicker[] = [
   },
 ];
 
-export const STOCK_PORTFOLIO_CAP = 50000;
+// Long-side cap. Raised from the old ¢50k (which existed purely to make the
+// market irrelevant) now that shorting + insider heat give it real stakes.
+export const STOCK_PORTFOLIO_CAP = 150000;
+
+// Cap on open short *notional* (shares × basis) so an insider play is a bet,
+// not an infinite money printer.
+export const SHORT_EXPOSURE_CAP = 120000;
+
+/**
+ * Realised P/L of covering `shares` of a short opened at `basis`, now priced at
+ * `price`. Positive when the price fell (your hack worked). Pure — tested.
+ */
+export function shortPnl(basis: number, price: number, shares: number): number {
+  return Math.round((basis - price) * shares);
+}
