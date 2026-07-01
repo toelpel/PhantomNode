@@ -3,7 +3,8 @@
  * draws a Sigil structure produced by engine/Sigil.ts at an arbitrary size.
  */
 import { useMemo } from 'react';
-import { motion, useReducedMotion, type Variants } from 'framer-motion';
+import { motion, type Variants } from 'framer-motion';
+import { reducedMotion } from '../../store/settings';
 import {
   generateSigil,
   generateFactionEmblem,
@@ -194,9 +195,8 @@ export function Sigil({
   const C = SIGIL_SIZE / 2;
   const { outer, vertices, edges, colors, overlay } = sigil;
 
-  const reduceMotion = useReducedMotion();
   // Reduced-motion (or draw off) → render static, exactly as before.
-  const animate = draw && !reduceMotion;
+  const animate = draw && !reducedMotion();
 
   const Svg = animate ? motion.svg : 'svg';
   const Line = animate ? motion.line : 'line';

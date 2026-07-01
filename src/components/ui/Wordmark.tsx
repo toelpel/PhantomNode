@@ -1,3 +1,5 @@
+import { reducedMotion } from '../../store/settings';
+
 interface WordmarkProps {
   /** Rendered pixel height of the mark. Width scales with the viewBox ratio. */
   height?: number;
@@ -60,6 +62,8 @@ export function Wordmark({
   className = '',
   animate = true,
 }: WordmarkProps) {
+  // Reduced-motion → skip the one-time glitch-slice, render the clean mark.
+  const glitch = animate && !reducedMotion();
   return (
     <svg
       viewBox={`0 0 ${VB_W} ${VB_H}`}
@@ -67,7 +71,7 @@ export function Wordmark({
       width={(height * VB_W) / VB_H}
       role="img"
       aria-label="PHANTOM NODE"
-      className={`${animate ? 'wordmark-glitch' : ''} ${className}`}
+      className={`${glitch ? 'wordmark-glitch' : ''} ${className}`}
       style={{
         overflow: 'visible',
         filter: 'drop-shadow(0 0 6px rgba(51,255,153,0.45))',

@@ -1,0 +1,139 @@
+// Global settings — persisted independently of save slots under a dedicated
+// localStorage key. This module is deliberately React-free: it holds the pure
+// serialization/persistence helpers and the ONE shared reduced-motion accessor
+// that animation components consult (replacing their ad-hoc matchMedia checks).
+//
+// The live settings values are owned by uiStore (one store per domain). This
+// module mirrors the persisted subset and exposes a module-level snapshot so
+// non-React callers (engines, the reducedMotion accessor) can read the current
+// value without subscribing to the store.
+
+import { defaultStorage } from '../engine/storage';
+
+export const SETTINGS_KEY = 'phantomnode_settings_v1';
+
+export type GameSpeed = 1 | 2 | 4;
+
+export interface Settings {
+  crtEnabled: boolean;
+  reducedMotion: boolean;
+  masterVolume: number; // 0..1
+  muted: boolean;
+  defaultSpeed: GameSpeed;
+}
+
+/**
+ * OS-level reduced-motion preference. Guarded for non-browser (test / SSR)
+ * environments where matchMedia is absent.
+ */
+export function osPrefersReducedMotion(): boolean {
+  if (typeof window === 'undefined' || !window.matchMedia) return false;
+  try {
+    return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  } catch {
+    return false;
+  }
+}
+
+function clamp01(n: number): number {
+  if (Number.isNaN(n)) return 0;
+  return Math.max(0, Math.min(1, n));
+}
+
+function coerceSpeed(v: unknown): GameSpeed {
+  return v === 2 || v === 4 ? v : 1;
+}
+
+/** Settings for a fresh install — reduced-motion follows the OS preference. */
+export function defaultSettings(): Settings {
+  const rm = osPrefersReducedMotion();
+  return {
+    crtEnabled: !rm,
+    reducedMotion: rm,
+    masterVolume: 0.8,
+    muted: false,
+    defaultSpeed: 1,
+  };
+}
+
+/**
+ * Pure parse of a persisted JSON string into a fully-populated Settings, with
+ * every field defaulted + coerced. Never throws. Exported for the round-trip
+ * test.
+ */
+export function parseSettings(raw: string | null): Settings {
+  const base = defaultSettings();
+  if (!raw) return base;
+  try {
+    const obj = JSON.parse(raw) as Partial<Settings>;
+    if (!obj || typeof obj !== 'object') return base;
+    return {
+      crtEnabled:
+        typeof obj.crtEnabled === 'boolean' ? obj.crtEnabled : base.crtEnabled,
+      reducedMotion:
+        typeof obj.reducedMotion === 'boolean'
+          ? obj.reducedMotion
+          : base.reducedMotion,
+      masterVolume:
+        typeof obj.masterVolume === 'number'
+          ? clamp01(obj.masterVolume)
+          : base.masterVolume,
+      muted: typeof obj.muted === 'boolean' ? obj.muted : base.muted,
+      defaultSpeed: coerceSpeed(obj.defaultSpeed),
+    };
+  } catch {
+    return base;
+  }
+}
+
+/** Pure serialize — exported for the round-trip test. */
+export function serializeSettings(s: Settings): string {
+  return JSON.stringify({
+    crtEnabled: s.crtEnabled,
+    reducedMotion: s.reducedMotion,
+    masterVolume: s.masterVolume,
+    muted: s.muted,
+    defaultSpeed: s.defaultSpeed,
+  });
+}
+
+export function loadSettings(): Settings {
+  return parseSettings(defaultStorage().getItem(SETTINGS_KEY));
+}
+
+export function saveSettings(s: Settings): void {
+  try {
+    defaultStorage().setItem(SETTINGS_KEY, serializeSettings(s));
+  } catch {
+    /* storage full / unavailable — settings just won't persist this session */
+  }
+}
+
+// ── Shared reduced-motion accessor ───────────────────────────────────────────
+// Animation components (Wordmark, Sigil, LogDeleter, GhostInterrupt) call
+// `reducedMotion()` instead of poking matchMedia themselves. uiStore keeps this
+// snapshot in sync whenever the setting changes so non-React callers stay
+// consistent with the live store value.
+
+let reducedMotionSnapshot = osPrefersReducedMotion();
+
+/** True when animations should be skipped/shortened. */
+export function reducedMotion(): boolean {
+  return reducedMotionSnapshot;
+}
+
+/** uiStore calls this to keep the module snapshot aligned with store state. */
+export function setReducedMotionSnapshot(v: boolean): void {
+  reducedMotionSnapshot = v;
+}
+
+/** Read the persisted/current default game speed for new sessions. */
+let defaultSpeedSnapshot: GameSpeed = 1;
+
+export function getDefaultSpeed(): GameSpeed {
+  return defaultSpeedSnapshot;
+}
+
+export function setDefaultSpeedSnapshot(v: GameSpeed): void {
+  defaultSpeedSnapshot = v;
+}

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { motion, useReducedMotion } from 'framer-motion';
+import { motion } from 'framer-motion';
+import { reducedMotion } from '../../store/settings';
 import { useNetworkStore } from '../../store/networkStore';
 import { usePlayerStore } from '../../store/playerStore';
 import { getServerById } from '../../data/servers';
@@ -148,7 +149,7 @@ export function LogDeleter() {
     hops.length,
   ]);
 
-  const reduceMotion = useReducedMotion();
+  const reduceMotion = reducedMotion();
 
   if (!session) return null;
   const dirtyCount = hops.filter((id) => (progress[id] ?? 0) < 100).length;

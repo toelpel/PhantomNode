@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import { Desktop } from './components/os/Desktop';
 import { BootSequence } from './components/os/BootSequence';
 import { StartMenu } from './components/os/StartMenu';
+import { SettingsPanel } from './components/os/SettingsPanel';
 import { useGameStore } from './store/gameStore';
 import { useUIStore } from './store/uiStore';
 import { SoundEngine } from './engine/SoundEngine';
@@ -41,7 +42,15 @@ function App() {
   const appScreen = useGameStore((s) => s.appScreen);
   const togglePause = useGameStore((s) => s.togglePause);
   const toggleHotkeys = useUIStore((s) => s.toggleHotkeys);
+  const applySettings = useUIStore((s) => s.applySettings);
   const previousScreen = useRef<typeof appScreen>('boot');
+
+  useEffect(() => {
+    // Push persisted settings (loaded into uiStore at module init) into the
+    // audio engine + reduced-motion snapshot on boot. defaultSpeed is exposed
+    // via getDefaultSpeed() for new sessions.
+    applySettings();
+  }, [applySettings]);
 
   useEffect(() => {
     // The clock runs across every screen (boot lines / menu idle / play). It is
@@ -102,6 +111,8 @@ function App() {
       {appScreen === 'boot' && <BootSequence />}
       {appScreen === 'menu' && <StartMenu />}
       {appScreen === 'playing' && <Desktop />}
+      {/* Global settings overlay — sits above the StartMenu and the Desktop. */}
+      <SettingsPanel />
     </div>
   );
 }

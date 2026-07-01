@@ -3,6 +3,7 @@ import { useNemesisStore } from '../../store/nemesisStore';
 import { useGameStore } from '../../store/gameStore';
 import { useUIStore } from '../../store/uiStore';
 import { SoundEngine } from '../../engine/SoundEngine';
+import { reducedMotion } from '../../store/settings';
 import {
   generateSigil,
   destabilizeSigil,
@@ -31,8 +32,12 @@ function GhostForm({ hostility, size = 150 }: { hostility: number; size?: number
 
   const [frame, setFrame] = useState(0);
   const rafRef = useRef<number | null>(null);
+  const reduceMotion = reducedMotion();
 
   useEffect(() => {
+    // Reduced-motion → skip the jitter RAF loop entirely; the form renders as a
+    // single static destabilized frame (still on-brand, but no per-frame churn).
+    if (reduceMotion) return;
     let running = true;
     const loop = (t: number) => {
       if (!running) return;
@@ -45,7 +50,7 @@ function GhostForm({ hostility, size = 150 }: { hostility: number; size?: number
       running = false;
       if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
     };
-  }, []);
+  }, [reduceMotion]);
 
   // Deterministic destabilized geometry for this frame + hostility.
   const jittered = useMemo(

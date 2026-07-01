@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Wordmark } from '../ui/Wordmark';
 import { useGameStore } from '../../store/gameStore';
+import { useUIStore } from '../../store/uiStore';
 import { Persistence, type SlotMeta } from '../../engine/Persistence';
 import { SoundEngine } from '../../engine/SoundEngine';
 
@@ -17,6 +18,7 @@ import { SoundEngine } from '../../engine/SoundEngine';
 export function StartMenu() {
   const setAppScreen = useGameStore((s) => s.setAppScreen);
   const hardReset = useGameStore((s) => s.hardReset);
+  const openSettings = useUIStore((s) => s.openSettings);
   const [showLoad, setShowLoad] = useState(false);
 
   // Slot metadata is cheap (manifest read, never a blob parse). Recompute
@@ -99,9 +101,11 @@ export function StartMenu() {
           />
           <MenuButton
             label="SETTINGS"
-            hint="pending"
-            disabled
-            onClick={() => undefined}
+            hint="audio · motion · display"
+            onClick={() => {
+              SoundEngine.uiClick();
+              openSettings();
+            }}
           />
         </div>
 
