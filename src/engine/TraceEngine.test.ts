@@ -66,6 +66,57 @@ describe('TraceEngine.getCurrentTraceNode', () => {
   });
 });
 
+describe('TraceEngine.dwellMultiplier', () => {
+  it('is 1 at connect and climbs with dwell time', () => {
+    expect(TraceEngine.dwellMultiplier(0)).toBe(1);
+    expect(TraceEngine.dwellMultiplier(20)).toBeGreaterThan(1);
+    expect(TraceEngine.dwellMultiplier(50)).toBeGreaterThan(
+      TraceEngine.dwellMultiplier(20),
+    );
+  });
+
+  it('caps the ramp so it never runs away', () => {
+    expect(TraceEngine.dwellMultiplier(100000)).toBe(2.5);
+  });
+
+  it('treats negative elapsed as zero', () => {
+    expect(TraceEngine.dwellMultiplier(-10)).toBe(1);
+  });
+});
+
+describe('TraceEngine.phaseFactor', () => {
+  it('runs hottest mid-breach, coolest while handshaking', () => {
+    expect(TraceEngine.phaseFactor('connecting')).toBeLessThan(
+      TraceEngine.phaseFactor('access'),
+    );
+    expect(TraceEngine.phaseFactor('cleaning')).toBeLessThan(
+      TraceEngine.phaseFactor('password'),
+    );
+  });
+
+  it('defaults unknown phases to 1', () => {
+    expect(TraceEngine.phaseFactor('idle')).toBe(1);
+  });
+});
+
+describe('TraceEngine.effectiveSpeed', () => {
+  it('is base × dwell × phase', () => {
+    expect(TraceEngine.effectiveSpeed(2, 0, 'proxies')).toBe(2); // 2×1×1
+  });
+
+  it('accelerates as the session drags on', () => {
+    const early = TraceEngine.effectiveSpeed(1, 0, 'access');
+    const late = TraceEngine.effectiveSpeed(1, 60, 'access');
+    expect(late).toBeGreaterThan(early);
+  });
+
+  it('access phase burns faster than cleaning at equal dwell', () => {
+    expect(TraceEngine.effectiveSpeed(1, 30, 'access')).toBeGreaterThan(
+      TraceEngine.effectiveSpeed(1, 30, 'cleaning'),
+    );
+  });
+});
+
 describe('TraceEngine.isGatewayReached', () => {
   it('is true only at full escalation with uncleaned logs', () => {
     expect(TraceEngine.isGatewayReached(100, 1)).toBe(true);

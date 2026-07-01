@@ -499,7 +499,15 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
   tickTrace: (delta) => {
     const { session } = get();
     if (!session || !session.connected) return;
-    const next = TraceEngine.tick(session.traceProgress, session.traceSpeed * delta);
+    // Live rate: the base (security × route, fixed at connect) escalates the
+    // longer you dwell and runs hotter mid-breach than while handshaking.
+    const elapsed = get().currentTick - session.startedAtTick;
+    const rate = TraceEngine.effectiveSpeed(
+      session.traceSpeed,
+      elapsed,
+      session.phase,
+    );
+    const next = TraceEngine.tick(session.traceProgress, rate * delta);
     const state = get();
     if (next >= 40 && !state.warnedAt40) {
       SoundEngine.traceWarning();

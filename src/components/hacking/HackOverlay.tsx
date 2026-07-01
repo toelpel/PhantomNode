@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { useNetworkStore } from '../../store/networkStore';
+import { TraceEngine } from '../../engine/TraceEngine';
 
 interface HackOverlayProps {
   title: string;
@@ -22,8 +23,16 @@ export function HackOverlay({
   autopilot,
 }: HackOverlayProps) {
   const session = useNetworkStore((s) => s.session);
+  const currentTick = useNetworkStore((s) => s.currentTick);
   const trace = session?.traceProgress ?? 0;
   const danger = trace >= 70;
+  // Live rate the player is currently paying — climbs with dwell + phase heat.
+  const elapsed = session ? currentTick - session.startedAtTick : 0;
+  const rate =
+    session && session.connected
+      ? TraceEngine.effectiveSpeed(session.traceSpeed, elapsed, session.phase)
+      : 0;
+  const escalating = TraceEngine.dwellMultiplier(elapsed) > 1.05;
 
   return (
     <div className="fixed inset-0 z-[14000] flex items-center justify-center font-mono">
@@ -55,6 +64,11 @@ export function HackOverlay({
           <div className="flex items-center justify-between text-[10px] tracking-widest mb-1">
             <span className={danger ? 'text-danger' : 'text-muted'}>
               TRACE {Math.round(trace)}%
+              {rate > 0 && (
+                <span className={escalating ? 'text-danger ml-2' : 'text-muted ml-2'}>
+                  ↑{rate.toFixed(1)}/t{escalating ? ' ⚠ ESCALATING' : ''}
+                </span>
+              )}
             </span>
             <span className="text-muted">
               SESSION {session?.id.slice(-6).toUpperCase()}
