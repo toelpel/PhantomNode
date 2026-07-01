@@ -2,8 +2,8 @@ import { useState } from 'react';
 import { SoundEngine } from '../../../engine/SoundEngine';
 import { SoftwareStore } from '../../apps/SoftwareStore';
 import { HardwareManager } from '../../apps/HardwareManager';
-import { StockMarket } from '../../apps/StockMarket';
-import { Vault } from '../../apps/Vault';
+import { MobileStocks } from '../economy/MobileStocks';
+import { MobileVault } from '../economy/MobileVault';
 
 type MarketTab = 'store' | 'gear' | 'stocks' | 'vault';
 const TABS: Array<{ id: MarketTab; label: string }> = [
@@ -45,13 +45,18 @@ export function MarketView() {
         ))}
       </div>
 
-      {/* The reused app fills the height; overflow-auto keeps any dense desktop
-          layout scrollable rather than clipped on a narrow screen. */}
-      <div className="flex-1 min-h-0 overflow-auto overscroll-contain p-3">
-        {tab === 'store' && <SoftwareStore />}
-        {tab === 'gear' && <HardwareManager />}
-        {tab === 'stocks' && <StockMarket />}
-        {tab === 'vault' && <Vault />}
+      <div className="flex-1 min-h-0">
+        {/* Stocks + Vault are mobile-native (own full-height layout + scroll). */}
+        {tab === 'stocks' && <MobileStocks />}
+        {tab === 'vault' && <MobileVault />}
+        {/* Store + Gear reuse the desktop apps, which adapt to a single column;
+            wrap them in a padded scroll box. */}
+        {(tab === 'store' || tab === 'gear') && (
+          <div className="h-full overflow-auto overscroll-contain p-3">
+            {tab === 'store' && <SoftwareStore />}
+            {tab === 'gear' && <HardwareManager />}
+          </div>
+        )}
       </div>
     </div>
   );

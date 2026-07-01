@@ -276,7 +276,16 @@ export function BankWash({
       }
     >
       <div className="flex items-center justify-center my-2">
-        <svg width={W} height={H} className="overflow-visible">
+        {/* viewBox lets the fixed 560×320 board scale down to fit a portrait
+            phone; SVG maps pointer coords through it so the mule hit-targets
+            stay correct at any scale. */}
+        <svg
+          viewBox={`0 0 ${W} ${H}`}
+          width={W}
+          height={H}
+          className="overflow-visible"
+          style={{ maxWidth: '100%', height: 'auto' }}
+        >
           {/* Path lines: source → already-visited mules → sink */}
           {(() => {
             const points: Array<{ x: number; y: number }> = [

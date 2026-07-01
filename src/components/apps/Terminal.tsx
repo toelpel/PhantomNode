@@ -124,6 +124,10 @@ export function Terminal() {
           autoFocus
           spellCheck={false}
           autoComplete="off"
+          autoCapitalize="off"
+          autoCorrect="off"
+          inputMode="text"
+          enterKeyHint="send"
           value={input}
           onChange={(e) => {
             resetCompletion();
