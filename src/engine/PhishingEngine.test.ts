@@ -72,6 +72,50 @@ describe('PhishingEngine.evaluateLure', () => {
     expect(v).toBeGreaterThanOrEqual(0);
     expect(v).toBeLessThanOrEqual(1);
   });
+
+  it('a full, matching lure beats pretext alone', () => {
+    const p = PhishingEngine.profileFor(makeServer({ id: 'full', securityLevel: 3 }), 's');
+    const partial = PhishingEngine.evaluateLure(p, { pretext: p.bestPretext });
+    const full = PhishingEngine.evaluateLure(p, {
+      pretext: p.bestPretext,
+      channel: p.bestChannel,
+      urgency: p.bestUrgency,
+      impersonate: p.bestImpersonate,
+    });
+    expect(full).toBeGreaterThan(partial);
+  });
+
+  it('a fully-correct coherent lure clears even a mil-grade mark; pretext alone does not', () => {
+    const p = PhishingEngine.profileFor(makeServer({ id: 'mil', securityLevel: 5 }), 's');
+    const full = PhishingEngine.evaluateLure(p, {
+      pretext: p.bestPretext,
+      channel: p.bestChannel,
+      urgency: p.bestUrgency,
+      impersonate: p.bestImpersonate,
+    });
+    const alone = PhishingEngine.evaluateLure(p, { pretext: p.bestPretext });
+    expect(PhishingEngine.outcomeFor(full).tier).toBe('full');
+    expect(PhishingEngine.outcomeFor(alone).tier).toBe('fail');
+  });
+
+  it('an incoherent impersonated sender scores worse than the coherent one', () => {
+    const p = PhishingEngine.profileFor(makeServer({ id: 'coh', securityLevel: 2 }), 's');
+    const coherent = PhishingEngine.coherentImpersonate(p.bestPretext);
+    const wrong: typeof coherent =
+      coherent === 'internal_it' ? 'vendor' : 'internal_it';
+    const base = { pretext: p.bestPretext, channel: p.bestChannel, urgency: p.bestUrgency };
+    expect(
+      PhishingEngine.evaluateLure(p, { ...base, impersonate: coherent }),
+    ).toBeGreaterThan(
+      PhishingEngine.evaluateLure(p, { ...base, impersonate: wrong }),
+    );
+  });
+
+  it('profiles expose tells and a coherent bestImpersonate', () => {
+    const p = PhishingEngine.profileFor(makeServer({ id: 'tells' }), 's');
+    expect(p.tells.length).toBeGreaterThan(0);
+    expect(p.bestImpersonate).toBe(PhishingEngine.coherentImpersonate(p.bestPretext));
+  });
 });
 
 describe('PhishingEngine.outcomeFor', () => {

@@ -2,6 +2,7 @@ import type { WorldServer } from '../types/network';
 import type {
   Lure,
   PhishChannel,
+  PhishImpersonate,
   PhishOutcome,
   PhishPretext,
   PhishUrgency,
@@ -42,6 +43,25 @@ const ROLES: Array<{ role: string; pretext: PhishPretext }> = [
 const CHANNELS: PhishChannel[] = ['email', 'voip', 'sms'];
 const URGENCIES: PhishUrgency[] = ['low', 'med', 'high'];
 
+/** The sender that is internally coherent with a given pretext. */
+const IMPERSONATE_FOR: Record<PhishPretext, PhishImpersonate> = {
+  it_support: 'internal_it',
+  vendor_invoice: 'vendor',
+  exec_request: 'ceo_office',
+  recruiter: 'recruiter_ext',
+};
+
+const CHANNEL_TELL: Record<PhishChannel, string> = {
+  email: 'lives in their inbox — reads every mail',
+  voip: 'prefers a phone call to email',
+  sms: 'always glued to their phone',
+};
+const URGENCY_TELL: Record<PhishUrgency, string> = {
+  low: 'cautious — double-checks before acting',
+  med: 'steady, businesslike pace',
+  high: 'moves fast under a deadline',
+};
+
 function pick<T>(rng: Rng, arr: readonly T[]): T {
   return arr[Math.floor(rng() * arr.length)]!;
 }
@@ -57,32 +77,49 @@ export const PhishingEngine = {
     const rng = mulberry32(hashString(`${server.id}:${seed}`) ^ 0x9e3779b9);
     const mark = `${pick(rng, MARK_FIRST)} ${pick(rng, MARK_LAST)}`;
     const roleDef = pick(rng, ROLES);
+    const bestChannel = pick(rng, CHANNELS);
+    const bestUrgency = pick(rng, URGENCIES);
     return {
       serverId: server.id,
       mark,
       role: roleDef.role,
       bestPretext: roleDef.pretext,
-      bestChannel: pick(rng, CHANNELS),
-      bestUrgency: pick(rng, URGENCIES),
+      bestChannel,
+      bestUrgency,
+      bestImpersonate: IMPERSONATE_FOR[roleDef.pretext],
+      tells: [CHANNEL_TELL[bestChannel], URGENCY_TELL[bestUrgency]],
       // Higher-security orgs train their people — warier marks.
       wariness: clamp01(server.securityLevel / 5),
     };
   },
 
   /**
-   * Score a lure against a profile, 0..1. S1 weights `pretext` (the only
-   * dimension a lure must carry); optional channel/urgency nudge the score when
-   * present so S2 can lean on them without changing this contract. A wary mark
-   * subtracts from every score.
+   * Score a lure against a profile, 0..1. `pretext` is the primary lever; the
+   * other dimensions add up when they match the mark's tells, and there's a
+   * *coherence* term rewarding an impersonated sender that fits the pretext
+   * (a "CEO office" note behind an exec request reads true; behind a vendor
+   * invoice it doesn't). Missing dimensions simply don't contribute. A wary
+   * mark subtracts from every score. A fully-correct, coherent lure clears even
+   * a mil-grade mark; pretext alone usually won't.
    */
   evaluateLure(profile: TargetProfile, lure: Lure): number {
-    let score = lure.pretext === profile.bestPretext ? 1 : 0.2;
-    if (lure.channel) score += lure.channel === profile.bestChannel ? 0.15 : -0.1;
-    if (lure.urgency) score += lure.urgency === profile.bestUrgency ? 0.1 : -0.05;
+    let score = lure.pretext === profile.bestPretext ? 0.5 : 0.05;
+    if (lure.channel) score += lure.channel === profile.bestChannel ? 0.15 : -0.08;
+    if (lure.urgency) score += lure.urgency === profile.bestUrgency ? 0.12 : -0.05;
     // Over-urgency is a classic tell — high urgency on a calm mark hurts.
     if (lure.urgency === 'high' && profile.bestUrgency !== 'high') score -= 0.1;
-    score -= profile.wariness * 0.4;
+    if (lure.impersonate) {
+      score += lure.impersonate === profile.bestImpersonate ? 0.13 : -0.05;
+      // Coherence: does the impersonated sender fit the chosen pretext?
+      score += lure.impersonate === IMPERSONATE_FOR[lure.pretext] ? 0.1 : -0.08;
+    }
+    score -= profile.wariness * 0.35;
     return clamp01(score);
+  },
+
+  /** The sender that is internally coherent with a pretext (for the UI hint). */
+  coherentImpersonate(pretext: PhishPretext): PhishImpersonate {
+    return IMPERSONATE_FOR[pretext];
   },
 
   /**

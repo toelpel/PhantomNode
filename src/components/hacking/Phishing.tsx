@@ -4,34 +4,58 @@ import { usePlayerStore } from '../../store/playerStore';
 import { getServerById } from '../../data/servers';
 import { SoundEngine } from '../../engine/SoundEngine';
 import { PhishingEngine } from '../../engine/PhishingEngine';
-import type { PhishPretext } from '../../types/phishing';
+import type {
+  PhishChannel,
+  PhishImpersonate,
+  PhishPretext,
+  PhishUrgency,
+} from '../../types/phishing';
 
 /** Stable seed so a given server always faces the same mark. */
 const PHISH_SEED = 'phish-v1';
 
 const PRETEXTS: Array<{ id: PhishPretext; label: string; blurb: string }> = [
-  { id: 'it_support', label: 'IT Support reset', blurb: '"your account needs re-verification"' },
-  { id: 'vendor_invoice', label: 'Vendor invoice', blurb: '"overdue payment, PO attached"' },
-  { id: 'exec_request', label: 'Exec request', blurb: '"the CEO needs this now, quietly"' },
-  { id: 'recruiter', label: 'Recruiter outreach', blurb: '"a role that fits your profile"' },
+  { id: 'it_support', label: 'IT Support reset', blurb: 'account re-verification' },
+  { id: 'vendor_invoice', label: 'Vendor invoice', blurb: 'overdue payment, PO attached' },
+  { id: 'exec_request', label: 'Exec request', blurb: 'the CEO needs this, quietly' },
+  { id: 'recruiter', label: 'Recruiter outreach', blurb: 'a role that fits you' },
+];
+const CHANNELS: Array<{ id: PhishChannel; label: string }> = [
+  { id: 'email', label: 'Email' },
+  { id: 'voip', label: 'Phone (VoIP)' },
+  { id: 'sms', label: 'SMS' },
+];
+const URGENCIES: Array<{ id: PhishUrgency; label: string }> = [
+  { id: 'low', label: 'Low' },
+  { id: 'med', label: 'Medium' },
+  { id: 'high', label: 'High' },
+];
+const IMPERSONATES: Array<{ id: PhishImpersonate; label: string }> = [
+  { id: 'internal_it', label: 'Internal IT' },
+  { id: 'finance', label: 'Finance dept' },
+  { id: 'ceo_office', label: 'CEO office' },
+  { id: 'recruiter_ext', label: 'External recruiter' },
+  { id: 'vendor', label: 'Known vendor' },
 ];
 
 /**
- * Social-engineering minigame (S1). Reachable from a target in the NetMap
- * before any hack — it is NOT trace-timed, so there is no trace bar. Read the
- * mark's role, pick the pretext that fits, and send. A convincing lure yields
- * a credential that pre-solves that server's auth phase; a poor one raises heat.
+ * Social-engineering minigame (S2). Reachable from a target in the NetMap
+ * before any hack — NOT trace-timed, so no trace bar. Read the mark's role +
+ * tells, then compose a lure from four dimensions (pretext / channel / urgency /
+ * impersonated sender). A coherent, well-matched lure yields a credential that
+ * pre-solves that server's auth phase; a poor one raises heat.
  */
 export function Phishing() {
   const targetId = useUIStore((s) => s.phishingTargetId);
   const close = useUIStore((s) => s.closePhishing);
   const [pretext, setPretext] = useState<PhishPretext | null>(null);
-  const [resolved, setResolved] = useState<null | {
-    ok: boolean;
-    line: string;
-  }>(null);
+  const [channel, setChannel] = useState<PhishChannel | null>(null);
+  const [urgency, setUrgency] = useState<PhishUrgency | null>(null);
+  const [impersonate, setImpersonate] = useState<PhishImpersonate | null>(null);
+  const [resolved, setResolved] = useState<null | { ok: boolean; line: string }>(
+    null,
+  );
 
-  // Esc closes the overlay (Desktop yields Esc to us while we're open).
   useEffect(() => {
     if (!targetId) return;
     const handler = (e: KeyboardEvent) => {
@@ -50,16 +74,21 @@ export function Phishing() {
 
   const profile = PhishingEngine.profileFor(server, PHISH_SEED);
   const alreadyHeld = !!usePlayerStore.getState().credentialFor(server.id);
+  const ready = !!(pretext && channel && urgency && impersonate);
 
   const send = () => {
-    if (!pretext || resolved) return;
-    const score = PhishingEngine.evaluateLure(profile, { pretext });
+    if (!ready || resolved) return;
+    const score = PhishingEngine.evaluateLure(profile, {
+      pretext: pretext!,
+      channel: channel!,
+      urgency: urgency!,
+      impersonate: impersonate!,
+    });
     const outcome = PhishingEngine.outcomeFor(score);
     if (outcome.tier !== 'fail') {
-      usePlayerStore.getState().addCredential({
-        serverId: server.id,
-        quality: outcome.quality,
-      });
+      usePlayerStore
+        .getState()
+        .addCredential({ serverId: server.id, quality: outcome.quality });
       SoundEngine.phishLand();
       useUIStore.getState().pushToast({
         kind: 'success',
@@ -84,16 +113,11 @@ export function Phishing() {
 
   return (
     <div className="fixed inset-0 z-[14000] flex items-center justify-center font-mono">
-      <div
-        className="absolute inset-0 bg-background/85 backdrop-blur-md"
-        onClick={close}
-      />
-      <div className="relative z-10 w-[620px] max-w-[92vw] border border-accent/50 bg-surface/95 p-6">
+      <div className="absolute inset-0 bg-background/85 backdrop-blur-md" onClick={close} />
+      <div className="relative z-10 w-[660px] max-w-[94vw] border border-accent/50 bg-surface/95 p-6">
         <div className="flex items-start justify-between gap-4 mb-3">
           <div>
-            <div className="text-accent text-xs tracking-[0.4em]">
-              SOCIAL ENGINEERING
-            </div>
+            <div className="text-accent text-xs tracking-[0.4em]">SOCIAL ENGINEERING</div>
             <div className="text-muted text-[11px] tracking-widest mt-1">
               mark at <span className="text-primary">{server.name}</span> ·{' '}
               <span className="text-accent">{server.ip}</span> · no trace — you're
@@ -109,20 +133,23 @@ export function Phishing() {
           </button>
         </div>
 
-        {/* The mark's dossier — the role is the clue to the right pretext. */}
+        {/* Dossier — role hints the pretext; tells hint channel + urgency. */}
         <div className="border border-border bg-background p-3 mb-4 text-[11px]">
           <div>
             <span className="text-muted">mark:</span>{' '}
             <span className="text-primary">{profile.mark}</span>
-          </div>
-          <div>
-            <span className="text-muted">role:</span>{' '}
+            <span className="text-muted ml-3">role:</span>{' '}
             <span className="text-accent">{profile.role}</span>
+            <span className="text-muted ml-3">wariness:</span>{' '}
+            <span className={profile.wariness > 0.6 ? 'text-danger' : 'text-muted'}>
+              {Math.round(profile.wariness * 100)}%
+            </span>
           </div>
-          <div className="text-muted text-[10px] mt-1 italic">
-            wariness {Math.round(profile.wariness * 100)}% — match the pretext to
-            their role.
-          </div>
+          <ul className="mt-1 text-[10px] text-muted italic">
+            {profile.tells.map((t) => (
+              <li key={t}>· {t}</li>
+            ))}
+          </ul>
         </div>
 
         {resolved ? (
@@ -147,52 +174,82 @@ export function Phishing() {
           </div>
         ) : (
           <>
-            <div className="text-[10px] tracking-[0.3em] text-muted mb-2">
-              CHOOSE YOUR PRETEXT
-            </div>
-            <div className="grid grid-cols-2 gap-2 mb-4">
-              {PRETEXTS.map((p) => {
-                const sel = pretext === p.id;
-                return (
-                  <button
-                    key={p.id}
-                    type="button"
-                    onClick={() => {
-                      SoundEngine.uiClick();
-                      setPretext(p.id);
-                    }}
-                    className={[
-                      'text-left px-3 py-2 border text-[11px]',
-                      sel
-                        ? 'border-accent text-accent bg-background'
-                        : 'border-border text-muted hover:border-accent hover:text-accent',
-                    ].join(' ')}
-                  >
-                    <div className="tracking-widest">{p.label}</div>
-                    <div className="text-[9px] text-muted italic">{p.blurb}</div>
-                  </button>
-                );
-              })}
-            </div>
+            <Group label="PRETEXT">
+              {PRETEXTS.map((p) => (
+                <Choice
+                  key={p.id}
+                  selected={pretext === p.id}
+                  onClick={() => {
+                    SoundEngine.keyThock();
+                    setPretext(p.id);
+                  }}
+                  title={p.blurb}
+                >
+                  {p.label}
+                </Choice>
+              ))}
+            </Group>
+            <Group label="IMPERSONATE (who it's from)">
+              {IMPERSONATES.map((p) => (
+                <Choice
+                  key={p.id}
+                  selected={impersonate === p.id}
+                  onClick={() => {
+                    SoundEngine.keyThock();
+                    setImpersonate(p.id);
+                  }}
+                >
+                  {p.label}
+                </Choice>
+              ))}
+            </Group>
+            <Group label="CHANNEL">
+              {CHANNELS.map((p) => (
+                <Choice
+                  key={p.id}
+                  selected={channel === p.id}
+                  onClick={() => {
+                    SoundEngine.keyThock();
+                    setChannel(p.id);
+                  }}
+                >
+                  {p.label}
+                </Choice>
+              ))}
+            </Group>
+            <Group label="URGENCY">
+              {URGENCIES.map((p) => (
+                <Choice
+                  key={p.id}
+                  selected={urgency === p.id}
+                  onClick={() => {
+                    SoundEngine.keyThock();
+                    setUrgency(p.id);
+                  }}
+                >
+                  {p.label}
+                </Choice>
+              ))}
+            </Group>
 
             {alreadyHeld && (
-              <div className="text-[10px] text-primary/70 italic mb-2">
+              <div className="text-[10px] text-primary/70 italic mt-2">
                 you already hold credentials for this server — a fresh lure will
                 overwrite them.
               </div>
             )}
 
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between mt-3">
               <span className="text-[9px] text-muted italic tracking-widest">
-                a poor lure raises heat · a good one bypasses auth
+                match the tells · keep the sender coherent · poor lure = heat
               </span>
               <button
                 type="button"
                 onClick={send}
-                disabled={!pretext}
+                disabled={!ready}
                 className={[
                   'px-6 py-2 border text-[11px] tracking-[0.3em]',
-                  pretext
+                  ready
                     ? 'border-primary text-primary hover:bg-primary hover:text-background'
                     : 'border-border text-muted',
                 ].join(' ')}
@@ -204,5 +261,42 @@ export function Phishing() {
         )}
       </div>
     </div>
+  );
+}
+
+function Group({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="mb-2">
+      <div className="text-[9px] tracking-[0.3em] text-muted mb-1">{label}</div>
+      <div className="flex flex-wrap gap-1.5">{children}</div>
+    </div>
+  );
+}
+
+function Choice({
+  selected,
+  onClick,
+  title,
+  children,
+}: {
+  selected: boolean;
+  onClick: () => void;
+  title?: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      title={title}
+      className={[
+        'px-2.5 py-1 border text-[10px] tracking-widest',
+        selected
+          ? 'border-accent text-accent bg-background'
+          : 'border-border text-muted hover:border-accent hover:text-accent',
+      ].join(' ')}
+    >
+      {children}
+    </button>
   );
 }

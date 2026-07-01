@@ -14,6 +14,12 @@ export type PhishPretext =
   | 'exec_request'
   | 'recruiter';
 export type PhishUrgency = 'low' | 'med' | 'high';
+export type PhishImpersonate =
+  | 'internal_it'
+  | 'finance'
+  | 'ceo_office'
+  | 'recruiter_ext'
+  | 'vendor';
 
 /** The person behind a server — deterministic per (server, seed). */
 export interface TargetProfile {
@@ -26,6 +32,10 @@ export interface TargetProfile {
   bestPretext: PhishPretext;
   bestChannel: PhishChannel;
   bestUrgency: PhishUrgency;
+  /** The sender the mark trusts — derived from bestPretext. */
+  bestImpersonate: PhishImpersonate;
+  /** Human hints (channel/urgency preferences) shown to the player. */
+  tells: string[];
   /** 0..1 — how hard the mark is to fool. Scales with target securityLevel. */
   wariness: number;
 }
@@ -35,7 +45,7 @@ export interface Lure {
   pretext: PhishPretext;
   channel?: PhishChannel;
   urgency?: PhishUrgency;
-  impersonate?: string;
+  impersonate?: PhishImpersonate;
 }
 
 export type PhishTier = 'fail' | 'partial' | 'full';
