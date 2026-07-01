@@ -50,8 +50,24 @@ export function Terminal() {
     setInput('');
   };
 
+  const complete = () => {
+    const { line, suggestions } = ShellEngine.complete(input, { mode: 'gateway' });
+    SoundEngine.keyThock?.();
+    setInput(line);
+    // Ambiguous: echo the candidates like a real shell does on double-Tab.
+    if (suggestions.length > 1) {
+      setEntries((e) => [
+        ...e,
+        { prompt: input, lines: [{ text: '  ' + suggestions.join('   '), tone: 'muted' }] },
+      ]);
+    }
+  };
+
   const onKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === 'Enter') {
+    if (e.key === 'Tab') {
+      e.preventDefault();
+      complete();
+    } else if (e.key === 'Enter') {
       submit();
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();

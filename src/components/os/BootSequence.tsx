@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useGameStore } from '../../store/gameStore';
+import { Wordmark } from '../ui/Wordmark';
 
 const BOOT_LINES = [
   'INITIALIZING PHANTOM_NODE.OS v2.0.26',
@@ -43,8 +44,8 @@ export function BootSequence({ onBooted }: { onBooted: () => void }) {
       className={`fixed inset-0 z-[20000] bg-background flex items-center justify-center font-mono text-xs transition-opacity duration-500 ${done ? 'opacity-0 pointer-events-none' : 'opacity-100'}`}
     >
       <div className="w-[640px] max-w-[90vw] p-6">
-        <div className="text-primary text-2xl tracking-[0.4em] font-bold mb-1 glow-text-green">
-          PHANTOM//NODE
+        <div className="mb-2">
+          <Wordmark height={64} />
         </div>
         <div className="text-muted text-[10px] tracking-widest mb-6">
           BLACK MARKET SYSTEMS · GATEWAY OS · v2.0.26

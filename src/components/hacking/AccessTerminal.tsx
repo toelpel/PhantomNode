@@ -397,6 +397,21 @@ function RemoteShell({
     if (res.disconnect) onLeave();
   };
 
+  const complete = () => {
+    const { line, suggestions } = ShellEngine.complete(input, {
+      mode: 'remote',
+      server: target,
+    });
+    SoundEngine.keyThock?.();
+    setInput(line);
+    if (suggestions.length > 1) {
+      setLines((l) => [
+        ...l,
+        { prompt: input, body: [{ text: '  ' + suggestions.join('   '), tone: 'muted' }] },
+      ]);
+    }
+  };
+
   return (
     <div className="mt-5 border-t border-border pt-3">
       <div className="text-[9px] tracking-[0.3em] text-muted mb-2">
@@ -434,7 +449,10 @@ function RemoteShell({
             value={input}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === 'Enter') submit();
+              if (e.key === 'Tab') {
+                e.preventDefault();
+                complete();
+              } else if (e.key === 'Enter') submit();
             }}
             className="flex-1 bg-transparent outline-none text-primary ml-1"
           />

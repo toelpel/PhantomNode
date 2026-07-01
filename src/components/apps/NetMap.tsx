@@ -831,7 +831,7 @@ export function NetMap() {
         </svg>
       </div>
 
-      <div className="mt-2 border border-border bg-background p-2 min-h-[60px]">
+      <div className="mt-2 shrink-0 h-[64px] border border-border bg-background px-2 flex flex-col justify-center overflow-hidden">
         {session?.connected ? (
           <SessionStatus />
         ) : hoveredServer ? (

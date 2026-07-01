@@ -158,6 +158,51 @@ body,
   animation: glitch 0.4s steps(1) infinite;
 }
 
+/* Boot wordmark — a single restrained slice on mount, then it settles clean.
+   One iteration only; not decorative noise. */
+@keyframes wordmark-slice {
+  0% {
+    clip-path: inset(0 0 0 0);
+    transform: translateX(0);
+  }
+  5% {
+    clip-path: inset(18% 0 58% 0);
+    transform: translateX(-4px);
+  }
+  8% {
+    clip-path: inset(62% 0 10% 0);
+    transform: translateX(4px);
+  }
+  11% {
+    clip-path: inset(0 0 0 0);
+    transform: translateX(0);
+  }
+  46% {
+    clip-path: inset(0 0 0 0);
+    transform: translateX(0);
+  }
+  49% {
+    clip-path: inset(44% 0 42% 0);
+    transform: translateX(2px);
+  }
+  52% {
+    clip-path: inset(0 0 0 0);
+    transform: translateX(0);
+  }
+  100% {
+    clip-path: inset(0 0 0 0);
+    transform: translateX(0);
+  }
+}
+.wordmark-glitch {
+  animation: wordmark-slice 2.4s steps(1, end) 1;
+}
+@media (prefers-reduced-motion: reduce) {
+  .wordmark-glitch {
+    animation: none;
+  }
+}
+
 /* Phosphor flicker on primary UI elements — barely perceptible */
 @keyframes phosphor {
   0%,

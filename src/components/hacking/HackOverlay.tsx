@@ -39,7 +39,7 @@ export function HackOverlay({
   const escalating = TraceEngine.dwellMultiplier(elapsed) > 1.05;
 
   return (
-    <div className="fixed inset-0 z-[14000] flex items-center justify-center font-mono">
+    <div className="fixed inset-0 z-[14000] font-mono">
       <div className="absolute inset-0 bg-background/85 backdrop-blur-md" />
       <div
         className="absolute inset-0 pointer-events-none"
@@ -84,7 +84,11 @@ export function HackOverlay({
         </div>
       </div>
 
-      <div className="relative z-10 w-[760px] max-w-[92vw] border border-primary/40 bg-surface/95 p-6 glow-green mt-24">
+      {/* Scrollable panel layer — the decorative numeral/frame above stay
+          fixed while a tall panel (file list + shell + side channels) can
+          scroll instead of clipping past the taskbar. */}
+      <div className="absolute inset-0 z-10 overflow-y-auto flex items-start justify-center pt-28 pb-10 px-4">
+      <div className="relative w-[760px] max-w-[92vw] border border-primary/40 bg-surface/95 p-6 glow-green">
         <div className="flex items-start justify-between gap-4 mb-1">
           <div className="flex-1 min-w-0">
             <div className="text-primary text-xs tracking-[0.4em]">{title}</div>
@@ -115,6 +119,7 @@ export function HackOverlay({
           </div>
           {footer}
         </div>
+      </div>
       </div>
     </div>
   );
