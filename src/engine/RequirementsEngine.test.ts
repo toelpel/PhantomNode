@@ -44,9 +44,9 @@ describe('RequirementsEngine.capacity', () => {
   });
 
   it('treats a missing gpu field as 0 (legacy save)', () => {
-    const legacy = { ...STARTER } as PlayerHardware & { gpu?: number };
+    const legacy = { ...STARTER } as Omit<PlayerHardware, 'gpu'> & { gpu?: number };
     delete legacy.gpu;
-    expect(RequirementsEngine.capacity(legacy).gpu).toBe(0);
+    expect(RequirementsEngine.capacity(legacy as PlayerHardware).gpu).toBe(0);
   });
 });
 
