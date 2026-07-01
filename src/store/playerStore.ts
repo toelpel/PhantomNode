@@ -114,6 +114,7 @@ const DEFAULT_MASTERY: MasteryState = {
   log_deleter: 0,
   access_terminal: 0,
   bank_wash: 0,
+  social_engineering: 0,
 };
 
 const MASTERY_LABELS: Record<MasteryCategory, string> = {
@@ -122,6 +123,7 @@ const MASTERY_LABELS: Record<MasteryCategory, string> = {
   log_deleter: 'LOG SCRUB',
   access_terminal: 'ACCESS TERMINAL',
   bank_wash: 'BANK WASH',
+  social_engineering: 'SOCIAL ENGINEERING',
 };
 
 const STARTER_SOFTWARE = STARTER_SOFTWARE_IDS

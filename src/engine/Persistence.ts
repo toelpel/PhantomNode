@@ -161,12 +161,16 @@ function restore(blob: AnyBlob): void {
     vault: blob.player.vault ?? [],
     totalHacks: blob.player.totalHacks,
     totalTraceEscapes: blob.player.totalTraceEscapes,
-    mastery: blob.player.mastery ?? {
+    // Spread over a full default so old saves missing a newer category
+    // (e.g. social_engineering) are backfilled rather than left undefined.
+    mastery: {
       proxy_bypass: 0,
       password_cracker: 0,
       log_deleter: 0,
       access_terminal: 0,
       bank_wash: 0,
+      social_engineering: 0,
+      ...(blob.player.mastery ?? {}),
     },
     heat: blob.player.heat ?? 0,
     credentials: blob.player.credentials ?? [],

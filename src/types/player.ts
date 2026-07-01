@@ -53,7 +53,8 @@ export type MasteryCategory =
   | 'password_cracker'
   | 'log_deleter'
   | 'access_terminal'
-  | 'bank_wash';
+  | 'bank_wash'
+  | 'social_engineering';
 
 export interface MasteryState {
   proxy_bypass: number;
@@ -61,4 +62,5 @@ export interface MasteryState {
   log_deleter: number;
   access_terminal: number;
   bank_wash: number;
+  social_engineering: number;
 }

@@ -49,6 +49,7 @@ const IMPERSONATES: Array<{ id: PhishImpersonate; label: string }> = [
 export function Phishing() {
   const targetId = useUIStore((s) => s.phishingTargetId);
   const close = useUIStore((s) => s.closePhishing);
+  const socialMastery = usePlayerStore((s) => s.mastery.social_engineering);
   const [pretext, setPretext] = useState<PhishPretext | null>(null);
   const [channel, setChannel] = useState<PhishChannel | null>(null);
   const [urgency, setUrgency] = useState<PhishUrgency | null>(null);
@@ -85,12 +86,17 @@ export function Phishing() {
       urgency: urgency!,
       impersonate: impersonate!,
     });
-    const outcome = PhishingEngine.outcomeFor(score);
+    // Social-engineering mastery widens the success band (never guarantees it).
+    const outcome = PhishingEngine.outcomeFor(score, socialMastery);
     if (outcome.tier !== 'fail') {
       const full = outcome.tier === 'full';
       usePlayerStore
         .getState()
         .addCredential({ serverId: server.id, quality: outcome.quality });
+      // Hand-played success builds mastery (perfect = a full-tier landing).
+      usePlayerStore
+        .getState()
+        .gainMastery('social_engineering', server.securityLevel, full);
       SoundEngine.phishLand();
       useUIStore.getState().pushToast({
         kind: 'success',
@@ -161,6 +167,12 @@ export function Phishing() {
               <li key={t}>· {t}</li>
             ))}
           </ul>
+          {socialMastery > 0 && (
+            <div className="mt-1 text-[10px] text-primary">
+              social read: sharp — mastery {Math.round(socialMastery)}/100 widens
+              your margin
+            </div>
+          )}
         </div>
 
         {resolved ? (
