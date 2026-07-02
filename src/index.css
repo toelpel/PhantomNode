@@ -20,7 +20,7 @@
   --color-accent: #00c8ff;
   --color-danger: #ff2d55;
   --color-trace-warm: #ffb020;
-  --color-muted: #5a6b62;
+  --color-muted: #74857b;
   --color-warn: #ffaa00;
   --color-helix: #00c8ff;
   --color-vance: #e0a020;
@@ -366,6 +366,13 @@ html.mobile .type-body {
 }
 html.mobile .type-data {
   font-size: 14px;
+}
+
+/* Muted body copy is the biggest legibility risk on a dimmed phone screen —
+   lift it a further notch above the desktop token (which already clears AA).
+   Higher specificity than the `.text-muted` utility so it wins on mobile. */
+html.mobile .text-muted {
+  color: #8a9b90;
 }
 
 /* Perf + comfort on mobile: drop the ambient phosphor flicker (cheap but

@@ -17,7 +17,7 @@ export default {
         accent: '#00c8ff',
         danger: '#ff2d55',
         'trace-warm': '#ffb020',
-        muted: '#5a6b62',
+        muted: '#74857b',
         warn: '#ffaa00',
         helix: '#00c8ff',
         vance: '#e0a020',
