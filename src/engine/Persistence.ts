@@ -67,6 +67,7 @@ interface SaveBlob {
     heat?: number;
     credentials?: ReturnType<typeof usePlayerStore.getState>['credentials'];
     giftedSoftwareIds?: string[];
+    exfiltratedFiles?: string[];
     pretextFlags?: ReturnType<typeof usePlayerStore.getState>['pretextFlags'];
   };
   network: {
@@ -124,6 +125,7 @@ function snapshot(): SaveBlob {
       heat: player.heat,
       credentials: player.credentials,
       giftedSoftwareIds: player.giftedSoftwareIds,
+      exfiltratedFiles: player.exfiltratedFiles,
       pretextFlags: player.pretextFlags,
     },
     network: {
@@ -180,6 +182,7 @@ function restore(blob: AnyBlob): void {
     heat: blob.player.heat ?? 0,
     credentials: blob.player.credentials ?? [],
     giftedSoftwareIds: blob.player.giftedSoftwareIds ?? [],
+    exfiltratedFiles: blob.player.exfiltratedFiles ?? [],
     pretextFlags: blob.player.pretextFlags ?? [],
   });
   useNetworkStore.setState({

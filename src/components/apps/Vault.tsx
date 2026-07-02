@@ -17,6 +17,12 @@ const KIND_LABEL: Record<AssetKind, string> = {
   trace: 'TRACE',
 };
 
+/**
+ * Broker resale is a fraction of the raw asset value — freelance stolen data is
+ * a trickle of income, deliberately worse than fulfilling a contract. Tunable.
+ */
+const FREELANCE_RESALE_MULT = 0.6;
+
 const KIND_COLOR: Record<AssetKind, string> = {
   file: 'text-accent',
   record_wipe: 'text-[#aa88ff]',
@@ -44,7 +50,12 @@ export function Vault() {
     const sector = server?.sector ?? 'core';
     const sectorMult = BrokerMarket.multiplierFor(tick, sector);
     const heatMult = BrokerMarket.heatMultiplier(tick - asset.acquiredTick);
-    return Math.round(asset.saleValue * sectorMult * heatMult);
+    // The broker lowballs freelance stolen data — resale is a trickle, not a
+    // replacement for contracts. (Delivering a payload to its employer pays the
+    // full contract reward; dumping it on the desk here does not.)
+    return Math.round(
+      asset.saleValue * sectorMult * heatMult * FREELANCE_RESALE_MULT,
+    );
   };
 
   const selected = vault.find((a) => a.id === selectedId) ?? vault[0];
@@ -199,7 +210,9 @@ export function Vault() {
                           ? '· delivered'
                           : a.sold
                             ? '· sold'
-                            : `¢${eff}`}
+                            : a.flooded
+                              ? '· flooded'
+                              : `¢${eff}`}
                       </span>
                     </div>
                     <div className="text-[10px] truncate">{a.filename}</div>

@@ -191,6 +191,13 @@ export const LootForge = {
     tick: number;
     missionType: MissionType | null;
     missionId?: string | null;
+    /**
+     * This exact file was already exfiltrated from this host. The broker won't
+     * pay for a leak it already has — the asset is worthless (saleValue 0) and
+     * flagged so the Vault can say so. It can still satisfy a *contract* the
+     * first time, but re-grabbing to resell is a dead end.
+     */
+    flooded?: boolean;
   }): StolenAsset {
     const seqId = ++SEQ;
     // Kind follows the verb (record_wipe / evidence / transfer / trace …) when a
@@ -204,11 +211,12 @@ export const LootForge = {
       sourceServerName: opts.server.name,
       acquiredTick: opts.tick,
       contents: opts.file.contents,
-      saleValue: opts.file.saleValue,
+      saleValue: opts.flooded ? 0 : opts.file.saleValue,
       sold: false,
       fromMissionType: opts.missionType,
       forMissionId: opts.missionId ?? null,
       sourceFileName: opts.file.name,
+      flooded: opts.flooded || undefined,
     };
   },
 };

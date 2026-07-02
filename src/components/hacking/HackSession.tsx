@@ -42,6 +42,12 @@ export function HackSession() {
         ttl: 3500,
       });
     }
+    // The wire IS the contract deed — mark the objective so completion fires on
+    // disconnect (free-roam gates direct-mission completion on this).
+    const s = useNetworkStore.getState().session;
+    if (s && !s.objectiveDone) {
+      useNetworkStore.setState({ session: { ...s, objectiveDone: true } });
+    }
     setPhase('cleaning');
   };
 

@@ -103,6 +103,13 @@ export interface HackSession {
   /** True when a live foothold let this session skip the proxy + password
    *  bypass phases (Connecting jumps straight to `access`). */
   skipBypass: boolean;
+  /**
+   * True once the active contract's actual objective has been performed this
+   * session (the right file copied, the record deleted, the wire sent, …).
+   * Free-roam means reaching `access` no longer implies the deed is done, so
+   * direct-mission completion and deliverable payload requests gate on this.
+   */
+  objectiveDone?: boolean;
 }
 
 export interface TraceState {

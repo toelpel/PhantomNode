@@ -100,19 +100,27 @@ describe('TraceEngine.phaseFactor', () => {
 });
 
 describe('TraceEngine.effectiveSpeed', () => {
-  it('is base × dwell × phase', () => {
+  it('is base × dwell × phase during the front-door phases', () => {
     expect(TraceEngine.effectiveSpeed(2, 0, 'proxies')).toBe(2); // 2×1×1
   });
 
-  it('accelerates as the session drags on', () => {
-    const early = TraceEngine.effectiveSpeed(1, 0, 'access');
-    const late = TraceEngine.effectiveSpeed(1, 60, 'access');
+  it('accelerates as the session drags on while breaking in', () => {
+    const early = TraceEngine.effectiveSpeed(1, 0, 'password');
+    const late = TraceEngine.effectiveSpeed(1, 60, 'password');
     expect(late).toBeGreaterThan(early);
   });
 
-  it('access phase burns faster than cleaning at equal dwell', () => {
-    expect(TraceEngine.effectiveSpeed(1, 30, 'access')).toBeGreaterThan(
-      TraceEngine.effectiveSpeed(1, 30, 'cleaning'),
+  it('idles flat once inside (access ignores the dwell ramp)', () => {
+    // Post-breach the passive clock is cheap and does NOT accelerate — the
+    // player can read around; cost comes from per-action spikes instead.
+    const early = TraceEngine.effectiveSpeed(1, 0, 'access');
+    const late = TraceEngine.effectiveSpeed(1, 120, 'access');
+    expect(late).toBe(early);
+  });
+
+  it('access idles slower than actively forcing the front door', () => {
+    expect(TraceEngine.effectiveSpeed(1, 30, 'access')).toBeLessThan(
+      TraceEngine.effectiveSpeed(1, 30, 'password'),
     );
   });
 });
