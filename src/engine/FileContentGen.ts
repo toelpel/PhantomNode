@@ -139,6 +139,74 @@ function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null;
 }
 
+/** Distinct server types present in a spec list (for `--only` validation). */
+export function availableTypes(specs: ContentSpec[]): string[] {
+  return [...new Set(specs.map((s) => s.serverType))];
+}
+
+/**
+ * Restrict the spec list to the requested server types. `onlyTypes` null/empty
+ * means "all" (a full run). Used by the generator's `--only <type>` flag to
+ * reroll a single sector.
+ */
+export function filterSpecs(
+  specs: ContentSpec[],
+  onlyTypes: readonly string[] | null,
+): ContentSpec[] {
+  if (!onlyTypes || onlyTypes.length === 0) return specs;
+  const set = new Set(onlyTypes);
+  return specs.filter((s) => set.has(s.serverType));
+}
+
+/**
+ * Overlay freshly-generated sectors onto the existing committed pool: every key
+ * in `fresh` replaces its counterpart in `base`, untouched sectors are kept.
+ * This is what makes `--only bank` reroll banks without wiping every other
+ * server type's bodies.
+ */
+export function mergePool(
+  base: FileContentPool,
+  fresh: FileContentPool,
+): FileContentPool {
+  const out: FileContentPool = { ...base };
+  for (const key of Object.keys(fresh) as ServerType[]) {
+    out[key] = fresh[key];
+  }
+  return out;
+}
+
+/**
+ * Parse a `--only` flag from argv. Accepts `--only bank`, `--only=bank`,
+ * comma lists (`--only bank,corporate`), and repeats. Returns the lowercased
+ * server-type names, or null when the flag is absent (→ full run).
+ */
+export function parseOnlyFlag(args: string[]): string[] | null {
+  const out: string[] = [];
+  let seen = false;
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i]!;
+    if (a === '--only') {
+      seen = true;
+      const v = args[i + 1];
+      if (v !== undefined && !v.startsWith('--')) {
+        out.push(...splitList(v));
+        i++;
+      }
+    } else if (a.startsWith('--only=')) {
+      seen = true;
+      out.push(...splitList(a.slice('--only='.length)));
+    }
+  }
+  return seen ? out : null;
+}
+
+function splitList(v: string): string[] {
+  return v
+    .split(',')
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean);
+}
+
 export interface GenerationOutcome {
   pool: FileContentPool;
   /** Bodies rejected by validation, with the reason — surfaced for curation. */

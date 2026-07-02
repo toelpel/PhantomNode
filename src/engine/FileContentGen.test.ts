@@ -6,11 +6,16 @@ import {
   customIdFor,
   emitPoolSource,
   runGeneration,
+  parseOnlyFlag,
+  filterSpecs,
+  mergePool,
+  availableTypes,
   type BatchGenClient,
   type BatchRequest,
   type BatchResult,
   type ContentSpec,
 } from './FileContentGen';
+import type { FileContentPool } from '../types/fileContent';
 
 describe('validateBody', () => {
   it('accepts a body using only whitelisted tokens', () => {
@@ -114,6 +119,66 @@ describe('runGeneration', () => {
     expect(pool.bank).toHaveLength(1);
     expect(dropped).toHaveLength(1);
     expect(dropped[0]!.reason).toContain('OOPS');
+  });
+});
+
+describe('parseOnlyFlag', () => {
+  it('returns null when the flag is absent (full run)', () => {
+    expect(parseOnlyFlag([])).toBeNull();
+    expect(parseOnlyFlag(['--other', 'x'])).toBeNull();
+  });
+
+  it('parses --only bank and lowercases', () => {
+    expect(parseOnlyFlag(['--only', 'Bank'])).toEqual(['bank']);
+  });
+
+  it('parses comma lists, --only=form, and repeats', () => {
+    expect(parseOnlyFlag(['--only', 'bank,corporate'])).toEqual(['bank', 'corporate']);
+    expect(parseOnlyFlag(['--only=isp'])).toEqual(['isp']);
+    expect(parseOnlyFlag(['--only', 'bank', '--only', 'isp'])).toEqual(['bank', 'isp']);
+  });
+
+  it('treats a bare --only (no value) as present-but-empty, not absent', () => {
+    expect(parseOnlyFlag(['--only'])).toEqual([]);
+  });
+});
+
+const SPECS: ContentSpec[] = [
+  { serverType: 'bank', templateBase: 'audit_q3', count: 2 },
+  { serverType: 'bank', templateBase: 'beneficiary', count: 2 },
+  { serverType: 'isp', templateBase: 'routing_table', count: 2 },
+];
+
+describe('filterSpecs', () => {
+  it('returns all specs for null/empty selection', () => {
+    expect(filterSpecs(SPECS, null)).toHaveLength(3);
+    expect(filterSpecs(SPECS, [])).toHaveLength(3);
+  });
+
+  it('keeps only the requested server types', () => {
+    expect(filterSpecs(SPECS, ['bank']).map((s) => s.templateBase)).toEqual([
+      'audit_q3',
+      'beneficiary',
+    ]);
+  });
+
+  it('availableTypes lists the distinct types', () => {
+    expect(new Set(availableTypes(SPECS))).toEqual(new Set(['bank', 'isp']));
+  });
+});
+
+describe('mergePool', () => {
+  it('replaces rerolled sectors and keeps the rest', () => {
+    const base: FileContentPool = {
+      bank: [{ templateBase: 'audit_q3', body: 'old', hash: '1' }],
+      isp: [{ templateBase: 'routing_table', body: 'keep', hash: '2' }],
+    };
+    const fresh: FileContentPool = {
+      bank: [{ templateBase: 'audit_q3', body: 'new', hash: '3' }],
+    };
+    const merged = mergePool(base, fresh);
+    expect(merged.bank?.[0]!.body).toBe('new'); // rerolled
+    expect(merged.isp?.[0]!.body).toBe('keep'); // untouched
   });
 });
 
