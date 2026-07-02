@@ -288,6 +288,13 @@ Player feedback after a real play session: (1) one action per box then a forced 
 
 Test suite now at **246 tests** (TraceEngine access-idle + LootForge flooded cases; the old "access is hottest" assertions were rewritten to the new design).
 
+### Phase 5.9 — LLM-authored file contents (offline pre-generated) ✅ DONE (2026-07-02)
+The flat, hand-written file bodies (`FileSystemEngine` templates) were memorised after a few hacks, killing the "read the files" curiosity that Phase 5.8's free-roam loop depends on. Fixed by sourcing prose from an **offline, pre-generated** pool — deterministic, save-compatible, fully offline, no runtime API call, no key in the bundle:
+- **Pool contract + engine** (`types/fileContent.ts`, `FileSystemEngine.substitutePlaceholders`): a placeholder-token whitelist (`{{SUBJECT}}`/`{{NAME}}`/`{{IBAN}}`/`{{AMOUNT}}`); `buildFiles` serves an LLM body for a (server type, template) when the pool has one, else falls back to the hand-written template. The `subject of record` stays **engine-injected**, so the M1 file-puzzle and `targetFileFor` are unchanged.
+- **Generator** (`scripts/gen-file-contents.ts` + pure `engine/FileContentGen.ts`): Batch API, `claude-sonnet-4-6`, cached system prompt, structured outputs; a whitelist validator drops any body with a non-whitelisted placeholder. `custom_id` uses `-` (Batch pattern `^[a-zA-Z0-9_-]{1,64}$`). Dev-only, not bundled, run via `npm run gen:files`; committed pool in `src/data/fileContentPool.generated.ts`.
+- **Runbook:** `docs/regenerating-file-contents.md` (Windows/PowerShell steps, cost ~2 USD, how to edit `data/contentSpecs.ts`, the placeholder rules).
+- Shipped as PRD #47 → slices #49/#50/#51 → PR #52. Test suite at **260 tests** (adds `FileContentGen`; `FileSystemEngine` gains substitution + no-leftover-placeholder cases).
+
 ### Phase 6+ — Polish & Live
 Save/load: **localStorage persistence is live** (`engine/Persistence.ts`, `Persistence.load()` on boot) — IndexedDB migration still pending. Remaining: multiple agent slots, async ghost data, Steam/itch deploy, mobile/touch. (Achievements already exist, see Phase 5.)
 
