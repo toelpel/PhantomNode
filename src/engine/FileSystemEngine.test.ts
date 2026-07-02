@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { FileSystemEngine } from './FileSystemEngine';
+import { FileSystemEngine, substitutePlaceholders } from './FileSystemEngine';
+import { mulberry32 } from './rng';
 import type { WorldServer } from '../types/network';
 
 function makeServer(over: Partial<WorldServer> = {}): WorldServer {
@@ -96,5 +97,43 @@ describe('FileSystemEngine', () => {
     );
     // With several contracts against a multi-file host, not all pick the same.
     expect(picks.size).toBeGreaterThan(1);
+  });
+
+  it('built file contents never contain a leftover placeholder token', () => {
+    // Guards the whole path: with the empty pool this is the template branch,
+    // and once the pool is populated it guards the substitution branch too.
+    const files = FileSystemEngine.filesFor(makeServer({ id: 'no-placeholder' }));
+    for (const f of files) {
+      expect(f.contents).not.toMatch(/\{\{[A-Z_]+\}\}/);
+    }
+  });
+});
+
+describe('substitutePlaceholders', () => {
+  it('maps SUBJECT to the file subject and fills decoy tokens', () => {
+    const out = substitutePlaceholders(
+      'to: {{NAME}} · re: {{SUBJECT}} · amt {{AMOUNT}} · acct {{IBAN}}',
+      { subject: 'Jane Doe', rng: mulberry32(123) },
+    );
+    expect(out).toContain('re: Jane Doe');
+    // Every whitelisted token is gone.
+    expect(out).not.toMatch(/\{\{(SUBJECT|NAME|IBAN|AMOUNT)\}\}/);
+    expect(out).toContain('¢'); // AMOUNT rendered as a credit figure
+  });
+
+  it('leaves unknown tokens intact rather than crashing', () => {
+    const out = substitutePlaceholders('x {{FOO}} y {{NAME}}', {
+      subject: 's',
+      rng: mulberry32(1),
+    });
+    expect(out).toContain('{{FOO}}'); // unknown token untouched
+    expect(out).not.toContain('{{NAME}}'); // known token still substituted
+  });
+
+  it('is deterministic for the same seed', () => {
+    const body = 'from {{NAME}} to {{NAME}} — {{IBAN}}';
+    const a = substitutePlaceholders(body, { subject: 's', rng: mulberry32(7) });
+    const b = substitutePlaceholders(body, { subject: 's', rng: mulberry32(7) });
+    expect(a).toBe(b);
   });
 });
