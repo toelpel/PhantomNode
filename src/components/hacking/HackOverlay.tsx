@@ -3,7 +3,8 @@ import { useCallback, useEffect } from 'react';
 import { useNetworkStore } from '../../store/networkStore';
 import { SoundEngine } from '../../engine/SoundEngine';
 import { TraceEngine } from '../../engine/TraceEngine';
-import { TraceFrame, traceColor } from '../os/TraceFrame';
+import { TraceFrame } from '../os/TraceFrame';
+import { traceColor } from '../os/traceColor';
 
 interface HackOverlayProps {
   title: string;

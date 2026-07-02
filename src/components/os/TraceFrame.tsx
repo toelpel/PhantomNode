@@ -1,4 +1,10 @@
 import { motion } from 'framer-motion';
+import {
+  PRIMARY_GHOST,
+  PRIMARY_DIM,
+  DANGER,
+  traceColor,
+} from './traceColor';
 
 /**
  * TraceFrame — the trace as an ambient screen-edge property.
@@ -21,24 +27,12 @@ import { motion } from 'framer-motion';
 const FRAME_INSET = 3; // px — how far the frame sits in from the viewport edge
 const EDGE = 2; // px — visual thickness of each edge line
 
-const PRIMARY_GHOST = 'var(--color-primary-ghost)';
-const PRIMARY_DIM = 'var(--color-primary-dim)';
-const TRACE_WARM = 'var(--color-trace-warm)';
-const DANGER = 'var(--color-danger)';
-
 export type TraceFrameMode = 'idle' | 'hack';
 
 interface TraceFrameProps {
   /** Trace fraction, 0..1. Idle = passive trace, hack = active trace. */
   fraction: number;
   mode: TraceFrameMode;
-}
-
-/** Colour ramp shared by the frame fill and the hack numeral. */
-export function traceColor(fraction: number): string {
-  if (fraction >= 0.75) return DANGER;
-  if (fraction >= 0.5) return TRACE_WARM;
-  return PRIMARY_DIM;
 }
 
 /**

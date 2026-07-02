@@ -38,7 +38,6 @@ export function NetView() {
   const selectServer = useNetworkStore((s) => s.selectServer);
   const startProbe = useNetworkStore((s) => s.startProbe);
   const cancelProbe = useNetworkStore((s) => s.cancelProbe);
-  const tickProbe = useNetworkStore((s) => s.tickProbe);
   const scannerLevel = usePlayerStore((s) => s.hardware.scanner);
   const histogram = useNemesisStore((s) => s.hopHistogram);
 
@@ -69,17 +68,20 @@ export function NetView() {
     [servers, discoveredSet, ghosts, histogram, activeMissionTarget, route, sort, filter],
   );
 
-  // Wall-clock probe ticker — keeps the ring moving and completes the probe
-  // even while the clock is paused (mirrors the NetMap).
-  const [, setFrame] = useState(0);
+  // Active-time probe ticker — accumulates only unpaused wall-clock time so the
+  // ring moves while running and freezes with the clock (mirrors the NetMap).
+  const isPaused = useGameStore((s) => s.clock.paused);
+  const advanceProbe = useNetworkStore((s) => s.advanceProbe);
   useEffect(() => {
-    if (!probe) return;
+    if (!probe || isPaused) return;
+    let last = Date.now();
     const id = window.setInterval(() => {
-      setFrame((n) => n + 1);
-      tickProbe(useGameStore.getState().clock.tick);
+      const now = Date.now();
+      advanceProbe(now - last);
+      last = now;
     }, 120);
     return () => window.clearInterval(id);
-  }, [probe, tickProbe]);
+  }, [probe, isPaused, advanceProbe]);
 
   const onRowTap = (row: MobileServerRow) => {
     SoundEngine.uiClick();
@@ -169,8 +171,7 @@ export function NetView() {
                       1,
                       Math.max(
                         0,
-                        (Date.now() - probe.startedAtMs) /
-                          (probe.durationTicks * 500),
+                        probe.elapsedMs / (probe.durationTicks * 500),
                       ),
                     )
                   : null
