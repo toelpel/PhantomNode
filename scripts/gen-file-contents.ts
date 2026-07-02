@@ -101,5 +101,7 @@ async function main(): Promise<void> {
 
 main().catch((err) => {
   console.error(err);
-  process.exit(1);
+  // Set the code and let the loop drain — process.exit() here races libuv's
+  // teardown against the SDK's keep-alive sockets and aborts on Windows.
+  process.exitCode = 1;
 });

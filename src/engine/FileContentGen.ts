@@ -51,9 +51,15 @@ export interface BatchGenClient {
   awaitResults(batchId: string): Promise<BatchResult[]>;
 }
 
-/** Stable custom id for a (server type, template) request. */
+/**
+ * Stable custom id for a (server type, template) request. The Batch API
+ * constrains custom_id to `^[a-zA-Z0-9_-]{1,64}$`, so the separator is `-`
+ * (a `:` is rejected). Server types are plain words and template bases use
+ * `_`/digits, so this stays collision-free — and it's only ever built and
+ * looked up via this function, never parsed back apart.
+ */
 export function customIdFor(serverType: ServerType, templateBase: string): string {
-  return `${serverType}:${templateBase}`;
+  return `${serverType}-${templateBase}`;
 }
 
 /**
