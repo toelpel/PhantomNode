@@ -135,18 +135,20 @@ export function NetMap() {
 
   // ── Probe progress ticker ──────────────────────────────────────────────
   // Wall-clock heartbeat while a probe is running. Drives the smooth visual
-  // ring AND drives tickProbe so the probe still completes if the game clock
-  // is paused (otherwise the player would stare at "PROBING 100%" forever).
-  const [, setProbeFrame] = useState(0);
-  const tickProbeAction = useNetworkStore((s) => s.tickProbe);
+  // ring by accumulating only *active* (unpaused) time — the effect is torn
+  // down whenever the game is paused, so the probe freezes with the clock and
+  // resumes without swallowing the paused interval.
+  const advanceProbe = useNetworkStore((s) => s.advanceProbe);
   useEffect(() => {
-    if (!probe) return;
+    if (!probe || isPaused) return;
+    let last = Date.now();
     const id = window.setInterval(() => {
-      setProbeFrame((n) => n + 1);
-      tickProbeAction(useGameStore.getState().clock.tick);
+      const now = Date.now();
+      advanceProbe(now - last);
+      last = now;
     }, 120);
     return () => window.clearInterval(id);
-  }, [probe, tickProbeAction]);
+  }, [probe, isPaused, advanceProbe]);
 
   // ── Camera (zoom/pan) ──────────────────────────────────────────────────
   const [cam, setCam] = useState(CORE_BOX);
@@ -632,14 +634,13 @@ export function NetMap() {
                   </g>
                 )}
                 {isProbing && probe && (() => {
-                  // Visual progress runs on wall-clock so the ring stays
-                  // smooth and is immune to clock-pause / tick mirror lag.
-                  // The actual completion still happens in tickProbe.
-                  const elapsedMs = Date.now() - probe.startedAtMs;
+                  // Visual progress runs on accumulated *active* time, so the
+                  // ring stays smooth while running and freezes the instant
+                  // the game clock is paused.
                   const totalMs = probe.durationTicks * 500;
                   const frac = Math.min(
                     1,
-                    Math.max(0, elapsedMs / totalMs),
+                    Math.max(0, probe.elapsedMs / totalMs),
                   );
                   const r = 50;
                   const c = 2 * Math.PI * r;

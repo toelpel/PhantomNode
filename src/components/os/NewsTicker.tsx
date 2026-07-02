@@ -2,6 +2,7 @@ import { useGameStore } from '../../store/gameStore';
 
 export function NewsTicker() {
   const news = useGameStore((s) => s.news);
+  const paused = useGameStore((s) => s.clock.paused);
 
   // Duplicate for seamless marquee loop.
   const items = [...news, ...news];
@@ -22,7 +23,12 @@ export function NewsTicker() {
     >
       <div
         className="ticker-track h-full items-center text-[11px] tracking-wider font-mono leading-[22px]"
-        style={{ animationDuration: `${duration}s` }}
+        style={{
+          animationDuration: `${duration}s`,
+          // Only force 'paused' when the game clock is paused; leave it unset
+          // otherwise so the CSS :hover pause still works.
+          ...(paused ? { animationPlayState: 'paused' as const } : {}),
+        }}
       >
         {items.map((item, i) => (
           <span

@@ -106,9 +106,9 @@ const POOL: EventDef[] = [
       useGameStore.getState().addMail({
         from: 'SHARD',
         subject: `${sector} — buying for ${duration}t`,
-        body: `phantom — ${reasons[sector] ?? 'something popped, don\'t ask.'}
+        body: `phantom — ${reasons[sector] ?? "something popped, don't ask."}
 
-i\'ll pay 1.85× baseline on any ${sector} file you bring me in the next ${duration} ticks. drop later than that and the window closes. i won't pay halfway.
+i'll pay 1.85× baseline on any ${sector} file you bring me in the next ${duration} ticks. drop later than that and the window closes. i won't pay halfway.
 
 clean files only. don't insult me with the ones the FSB already has.
 

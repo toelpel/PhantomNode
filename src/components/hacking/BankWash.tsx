@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNetworkStore } from '../../store/networkStore';
-import { useGameStore } from '../../store/gameStore';
 import { usePlayerStore } from '../../store/playerStore';
 import { useUIStore } from '../../store/uiStore';
 import { SoundEngine } from '../../engine/SoundEngine';
@@ -208,7 +207,7 @@ export function BankWash({
         setTimeout(() => onResolved(true), 300);
       }
     },
-    [path, resolved, onResolved],
+    [path, resolved, onResolved, target],
   );
 
   const handleSinkClick = useCallback(() => {
@@ -463,9 +462,4 @@ export function BankWash({
       </div>
     </HackOverlay>
   );
-}
-
-export function useBankWashRouting() {
-  // re-export hook stub for symmetry; kept in case future wiring needs it
-  return useGameStore((s) => s.activeMission);
 }

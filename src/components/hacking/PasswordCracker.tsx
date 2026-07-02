@@ -209,7 +209,7 @@ export function PasswordCracker() {
         setSweetStart(Math.random() * (TRACK_WIDTH - sweetWidth));
       }, 280);
     }
-  }, [activeSlot, allDone, hitFlash, misses, sweetStart, sweetWidth]);
+  }, [activeSlot, allDone, hitFlash, misses, sweetStart, sweetWidth, lockout]);
 
   // Spacebar to lock.
   useEffect(() => {
