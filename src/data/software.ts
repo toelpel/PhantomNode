@@ -191,7 +191,8 @@ export const SOFTWARE_CATALOG: Software[] = [
     cpuCost: 2,
     ramCost: 8,
     price: 3800,
-    description: 'Soften target proxy/password by 1 on cleanup.',
+    description:
+      'Softens target proxy/password by 1 on cleanup. Deploy mid-hack to blind an AI Sentinel.',
   },
   {
     id: 'ai-2',
@@ -202,7 +203,8 @@ export const SOFTWARE_CATALOG: Software[] = [
     ramCost: 16,
     gpuCost: 1,
     price: 10000,
-    description: 'Soften by 1 + small trace reduction.',
+    description:
+      'Softens by 1 + small trace reduction. Blinds an AI Sentinel harder when deployed mid-hack.',
   },
   // Bank Tool
   {

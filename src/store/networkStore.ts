@@ -372,7 +372,21 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
   deploySentinelDisrupt: (toolVersion) => {
     const s = get().session;
     if (!s?.sentinel) return;
-    set({ session: { ...s, sentinel: SentinelEngine.disrupt(s.sentinel, toolVersion) } });
+    const tick = get().currentTick;
+    if (!SentinelEngine.canDisrupt(s.sentinel, tick)) return;
+    set({
+      session: {
+        ...s,
+        sentinel: SentinelEngine.disrupt(s.sentinel, toolVersion, tick),
+      },
+    });
+    SoundEngine.proxyCrunch();
+    useUIStore.getState().pushToast({
+      kind: 'success',
+      title: 'SENTINEL BLINDED',
+      body: 'AI-Disrupter dropped its read and cleared any pending countermeasure.',
+      ttl: 3000,
+    });
   },
 
   setHackedServer: (id) => {

@@ -24,6 +24,7 @@ function fixture(over: Partial<SentinelState> = {}): SentinelState {
     surgeUntilTick: 0,
     reCipherNonce: 0,
     lockHardenNonce: 0,
+    disruptCooldownUntil: 0,
     ...over,
   };
 }
@@ -158,8 +159,8 @@ describe('SentinelEngine.readyToFire / fire', () => {
 describe('SentinelEngine.disrupt', () => {
   it('drops confidence and disarms, harder for a higher tool version', () => {
     const armed = fixture({ armed: 'tool_jam', telegraphedAtTick: 4, confidence: ARM_THRESHOLD });
-    const v1 = SentinelEngine.disrupt(armed, 1);
-    const v2 = SentinelEngine.disrupt(armed, 2);
+    const v1 = SentinelEngine.disrupt(armed, 1, 0);
+    const v2 = SentinelEngine.disrupt(armed, 2, 0);
     expect(v1.armed).toBeNull();
     expect(v1.confidence).toBeLessThan(ARM_THRESHOLD);
     expect(v2.confidence).toBeLessThan(v1.confidence); // v2 blinds harder
@@ -168,6 +169,15 @@ describe('SentinelEngine.disrupt', () => {
 
   it('never drives confidence below zero', () => {
     const low = fixture({ confidence: 5 });
-    expect(SentinelEngine.disrupt(low, 3).confidence).toBe(0);
+    expect(SentinelEngine.disrupt(low, 3, 0).confidence).toBe(0);
+  });
+
+  it('starts a redeploy cooldown that canDisrupt respects', () => {
+    const s = fixture({ confidence: 80 });
+    expect(SentinelEngine.canDisrupt(s, 0)).toBe(true);
+    const after = SentinelEngine.disrupt(s, 1, 100);
+    expect(after.disruptCooldownUntil).toBeGreaterThan(100);
+    expect(SentinelEngine.canDisrupt(after, 100)).toBe(false);
+    expect(SentinelEngine.canDisrupt(after, after.disruptCooldownUntil)).toBe(true);
   });
 });

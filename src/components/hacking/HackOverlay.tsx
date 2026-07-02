@@ -1,9 +1,14 @@
 import type { ReactNode } from 'react';
 import { useCallback, useEffect } from 'react';
 import { useNetworkStore } from '../../store/networkStore';
+import { usePlayerStore } from '../../store/playerStore';
 import { SoundEngine } from '../../engine/SoundEngine';
 import { TraceEngine } from '../../engine/TraceEngine';
-import { ARM_THRESHOLD, type SentinelState } from '../../engine/SentinelEngine';
+import {
+  ARM_THRESHOLD,
+  SentinelEngine,
+  type SentinelState,
+} from '../../engine/SentinelEngine';
 import { TraceFrame } from '../os/TraceFrame';
 import { traceColor } from '../os/traceColor';
 
@@ -21,9 +26,15 @@ const ARMED_LABEL: Record<NonNullable<SentinelState['armed']>, string> = {
  * armed it flashes the telegraph so the punishment is never a surprise.
  */
 function SentinelReadout({ sentinel }: { sentinel: SentinelState }) {
+  const currentTick = useNetworkStore((s) => s.currentTick);
+  const deploy = useNetworkStore((s) => s.deploySentinelDisrupt);
+  const disrupter = usePlayerStore((s) => s.usableSoftware('ai_disrupter')[0]);
+
   const pct = Math.min(100, Math.round((sentinel.confidence / ARM_THRESHOLD) * 100));
   const hot = pct >= 70;
   const armed = sentinel.armed;
+  const canDisrupt = SentinelEngine.canDisrupt(sentinel, currentTick);
+
   return (
     <div className="flex items-center gap-2 text-[10px] tracking-widest mb-1">
       <span className={armed ? 'text-danger' : hot ? 'text-[#ffaa00]' : 'text-accent'}>
@@ -43,6 +54,22 @@ function SentinelReadout({ sentinel }: { sentinel: SentinelState }) {
         <span className="text-danger glitch">⚠ {ARMED_LABEL[armed]} INCOMING</span>
       ) : (
         <span className="text-muted">reading you</span>
+      )}
+      {disrupter && (
+        <button
+          type="button"
+          disabled={!canDisrupt}
+          onClick={() => deploy(disrupter.version)}
+          title="Deploy AI-Disrupter: drop the sentinel's read and clear any pending countermeasure."
+          className={[
+            'tap px-2 py-0.5 border text-[9px] tracking-widest',
+            canDisrupt
+              ? 'border-accent text-accent hover:bg-accent hover:text-background'
+              : 'border-border text-muted',
+          ].join(' ')}
+        >
+          {canDisrupt ? '⚡ DISRUPT' : 'RECHARGING'}
+        </button>
       )}
     </div>
   );

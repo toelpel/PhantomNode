@@ -41,6 +41,8 @@ export interface SentinelState {
   reCipherNonce: number;
   /** Bumped by the store each time LOCK HARDEN fires — LanView watches it. */
   lockHardenNonce: number;
+  /** AI-Disrupter can't be redeployed until this tick (panic button, not off-switch). */
+  disruptCooldownUntil: number;
 }
 
 /** Targets at or above this security level defend with a sentinel. */
@@ -73,6 +75,8 @@ export const SURGE_TICKS = 12;
 /** AI-Disrupter confidence drop: base + per extra tool version. */
 export const DISRUPT_BASE = 45;
 export const DISRUPT_PER_VERSION = 25;
+/** Ticks before AI-Disrupter can be redeployed against the same sentinel. */
+export const DISRUPT_COOLDOWN_TICKS = 30;
 
 const ZERO_TELLS: Record<SentinelTell, number> = {
   dwell: 0,
@@ -118,6 +122,7 @@ export class SentinelEngine {
       surgeUntilTick: 0,
       reCipherNonce: 0,
       lockHardenNonce: 0,
+      disruptCooldownUntil: 0,
     };
   }
 
@@ -208,17 +213,28 @@ export class SentinelEngine {
     };
   }
 
+  /** Is AI-Disrupter off cooldown and deployable against this sentinel? */
+  static canDisrupt(state: SentinelState, tick: number): boolean {
+    return tick >= state.disruptCooldownUntil;
+  }
+
   /**
    * AI-Disrupter counterplay: blind the sentinel. Drops confidence (more for a
-   * higher tool version) and disarms any pending countermeasure.
+   * higher tool version), disarms any pending countermeasure, and starts the
+   * redeploy cooldown. Caller should guard with `canDisrupt`.
    */
-  static disrupt(state: SentinelState, toolVersion: number): SentinelState {
+  static disrupt(
+    state: SentinelState,
+    toolVersion: number,
+    tick: number,
+  ): SentinelState {
     const drop = DISRUPT_BASE + Math.max(0, toolVersion - 1) * DISRUPT_PER_VERSION;
     return {
       ...state,
       confidence: Math.max(0, state.confidence - drop),
       armed: null,
       telegraphedAtTick: null,
+      disruptCooldownUntil: tick + DISRUPT_COOLDOWN_TICKS,
     };
   }
 }
