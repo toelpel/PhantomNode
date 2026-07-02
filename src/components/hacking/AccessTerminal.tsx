@@ -18,6 +18,7 @@ import { AutopilotButton } from './AutopilotButton';
 import { ServerSigil } from '../ui/Sigil';
 import { useUIStore } from '../../store/uiStore';
 import { SECTOR_META, SECTOR_SIDE_CHANNELS } from '../../types/sector';
+import { SideChannelEngine } from '../../engine/SideChannelEngine';
 import type { MissionType } from '../../types/game';
 
 const ALL_ACTIONS: Array<{ type: MissionType; label: string }> = [
@@ -114,8 +115,21 @@ export function AccessTerminal() {
   const autopilotRef = useRef(false);
   const masteryGrantedRef = useRef(false);
   const [peeked, setPeeked] = useState<Set<string>>(() => new Set());
+  // Files the player has ever opened this session (peek is a toggle, so the
+  // open-set alone forgets — this remembers so a read record stays marked).
+  const [seenPeeks, setSeenPeeks] = useState<Set<string>>(() => new Set());
+  // Whole-server verb buttons already fired this session (sabotage / delete /
+  // plant / drain in freelance mode) — grey them once done.
+  const [actedVerbs, setActedVerbs] = useState<Set<string>>(() => new Set());
+  // Records already acted on persist via the one-time-payday ledger, so a row
+  // stays greyed even across a foothold reconnect (re-grabbing = flooded anyway).
+  const exfiltrated = usePlayerStore((s) => s.exfiltratedFiles);
 
   if (!target) return null;
+
+  // Has this record already been copied/deleted/traced/planted/drained?
+  const rowActed = (name: string) =>
+    exfiltrated.includes(`${target.id}:${name}`);
 
   // Real, deterministic file table for this box (see FileSystemEngine). What
   // the player sees listed is exactly what they can `cat` and download.
@@ -133,6 +147,7 @@ export function AccessTerminal() {
   const immediateVerb = !!activeMission && IMMEDIATE_VERBS.has(activeMission.type);
   const togglePeek = (name: string) => {
     SoundEngine.keyThock?.();
+    setSeenPeeks((prev) => (prev.has(name) ? prev : new Set(prev).add(name)));
     setPeeked((prev) => {
       const next = new Set(prev);
       if (next.has(name)) next.delete(name);
@@ -248,6 +263,8 @@ export function AccessTerminal() {
       missionId: activeMission?.id ?? null,
     });
     deliverAsset(asset);
+    // Grey the button — the deed's done, re-firing it is just free trace.
+    setActedVerbs((prev) => new Set(prev).add(label));
   };
 
   // Download a *specific* chosen file — solves the "always a random file"
@@ -395,12 +412,14 @@ export function AccessTerminal() {
         <div className="max-h-44 overflow-y-auto">
           {files.map((f) => {
             const isPeeked = peeked.has(f.name);
+            const wasSeen = seenPeeks.has(f.name);
+            const acted = rowActed(f.name);
             const isMatch =
               recordTargeted && wantedFile && f.subject === wantedFile.subject;
             return (
               <div key={f.name} className="px-1 py-0.5">
                 <div className="flex w-full items-center justify-between">
-                  <span className="text-primary">
+                  <span className={acted ? 'text-muted line-through' : 'text-primary'}>
                     {'  '}
                     {f.name}
                   </span>
@@ -410,21 +429,34 @@ export function AccessTerminal() {
                       type="button"
                       onClick={() => togglePeek(f.name)}
                       title="cat — read this record without acting on it"
-                      className="tap border border-border px-2 py-1 min-h-[32px] hover:border-accent hover:text-accent active:border-accent active:text-accent text-[10px]"
+                      className={[
+                        'tap border px-2 py-1 min-h-[32px] text-[10px]',
+                        wasSeen && !isPeeked
+                          ? 'border-border text-muted opacity-60 hover:border-accent hover:text-accent'
+                          : 'border-border hover:border-accent hover:text-accent active:border-accent active:text-accent',
+                      ].join(' ')}
                     >
-                      {isPeeked ? 'hide' : 'peek'}
+                      {isPeeked ? 'hide' : wasSeen ? '✓ read' : 'peek'}
                     </button>
                     <button
                       type="button"
                       onClick={() => onRecordAction(f)}
+                      disabled={acted}
                       title={
-                        recordTargeted
-                          ? `${rowVerb} this record (contract action)`
-                          : 'download this file → vault'
+                        acted
+                          ? 'already done on this record'
+                          : recordTargeted
+                            ? `${rowVerb} this record (contract action)`
+                            : 'download this file → vault'
                       }
-                      className="tap border border-border px-2 py-1 min-h-[32px] hover:border-primary hover:text-primary active:border-primary active:text-primary text-[10px]"
+                      className={[
+                        'tap border px-2 py-1 min-h-[32px] text-[10px]',
+                        acted
+                          ? 'border-border text-muted opacity-40 cursor-not-allowed'
+                          : 'border-border hover:border-primary hover:text-primary active:border-primary active:text-primary',
+                      ].join(' ')}
                     >
-                      {rowVerb}
+                      {acted ? '✓ done' : rowVerb}
                     </button>
                   </span>
                 </div>
@@ -459,16 +491,26 @@ export function AccessTerminal() {
 
       {!recordTargeted && buttonActions.length > 0 && (
         <div className="flex items-center justify-center gap-2 flex-wrap">
-          {buttonActions.map((a) => (
-            <button
-              key={a.label}
-              type="button"
-              onClick={() => handleAction(a.label)}
-              className="tap px-4 py-2.5 min-h-[44px] border border-border text-muted hover:border-accent hover:text-accent active:border-accent active:text-accent text-[11px] tracking-widest"
-            >
-              [ {a.label} ]
-            </button>
-          ))}
+          {buttonActions.map((a) => {
+            const done = actedVerbs.has(a.label);
+            return (
+              <button
+                key={a.label}
+                type="button"
+                onClick={() => handleAction(a.label)}
+                disabled={done}
+                title={done ? 'already done this session' : undefined}
+                className={[
+                  'tap px-4 py-2.5 min-h-[44px] border text-[11px] tracking-widest',
+                  done
+                    ? 'border-border text-muted opacity-40 cursor-not-allowed'
+                    : 'border-border text-muted hover:border-accent hover:text-accent active:border-accent active:text-accent',
+                ].join(' ')}
+              >
+                [ {done ? `${a.label} ✓` : a.label} ]
+              </button>
+            );
+          })}
         </div>
       )}
       <div className="text-center text-[9px] text-muted mt-4 tracking-widest italic">
@@ -631,13 +673,23 @@ function SideChannelStrip({
   const meta = SECTOR_META[target.sector];
   const channels = SECTOR_SIDE_CHANNELS[target.sector] ?? [];
   const [usedThisSession, setUsedThisSession] = useState<string[]>([]);
+  // Live server (cooldowns live on the store copy, not the static data table)
+  // + current tick, so a spent channel greys out and shows its refill timer.
+  const liveServer = useNetworkStore((s) =>
+    s.servers.find((sv) => sv.id === target.id),
+  );
+  const tick = useGameStore((s) => s.clock.tick);
 
   if (channels.length === 0) return null;
 
   const fireChannel = (id: string) => {
-    if (usedThisSession.includes(id)) return;
     const channel = channels.find((c) => c.id === id);
     if (!channel) return;
+    // Guard against a farm: a channel on cooldown for this host pays nothing.
+    const server = useNetworkStore.getState().servers.find((sv) => sv.id === target.id);
+    const now = useGameStore.getState().clock.tick;
+    if (usedThisSession.includes(id)) return;
+    if (server && SideChannelEngine.isOnCooldown(server, id, now)) return;
     SoundEngine.creditGain();
     const s = useNetworkStore.getState().session;
     if (s) {
@@ -660,6 +712,11 @@ function SideChannelStrip({
       body: `+¢${channel.reward.toLocaleString()} · +${channel.traceCost}% trace`,
       ttl: 4000,
     });
+    // Spend the channel: it can't be pulled again on THIS host for a while,
+    // even across disconnect/reconnect. Kills the reconnect-to-farm exploit.
+    useNetworkStore
+      .getState()
+      .lockSideChannel(target.id, id, now + SideChannelEngine.COOLDOWN_TICKS);
     const nextUsed = [...usedThisSession, id];
     setUsedThisSession(nextUsed);
     // Pulling 2+ side channels alerts the target IT department — harden
@@ -686,14 +743,21 @@ function SideChannelStrip({
       </div>
       <div className="flex flex-wrap gap-1.5">
         {channels.map((c) => {
-          const spent = usedThisSession.includes(c.id);
+          const remaining = liveServer
+            ? SideChannelEngine.remainingTicks(liveServer, c.id, tick)
+            : 0;
+          const spent = usedThisSession.includes(c.id) || remaining > 0;
           return (
             <button
               key={c.id}
               type="button"
               disabled={spent}
               onClick={() => fireChannel(c.id)}
-              title={c.blurb}
+              title={
+                spent
+                  ? `tapped out — refills in ${SideChannelEngine.formatRemaining(remaining)}`
+                  : c.blurb
+              }
               className={[
                 'px-2 py-1 border text-[10px] tracking-widest text-left',
                 spent
@@ -706,7 +770,9 @@ function SideChannelStrip({
                 {c.label}
               </div>
               <div className="text-[9px] text-muted">
-                +¢{c.reward} · +{c.traceCost}% trace
+                {spent
+                  ? `◷ refills ${SideChannelEngine.formatRemaining(remaining)}`
+                  : `+¢${c.reward} · +${c.traceCost}% trace`}
               </div>
             </button>
           );

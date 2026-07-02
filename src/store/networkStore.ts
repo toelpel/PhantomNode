@@ -136,6 +136,12 @@ interface NetworkState {
   hardenServer: (id: string) => void;
   softenServer: (id: string) => void;
   /**
+   * Put a sector side-channel on cooldown for a server (per channel id). Called
+   * when the player pulls a freelance channel in the AccessTerminal so it can't
+   * be farmed by reconnecting. Persists with the server. See SideChannelEngine.
+   */
+  lockSideChannel: (serverId: string, channelId: string, untilTick: number) => void;
+  /**
    * Periodic global decay — every reinforced server drifts one notch back
    * toward its baseline. Called from gameStore.tick every ~1500 ticks.
    * Prevents the world from ratcheting up forever even if the player never
@@ -410,6 +416,21 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
     );
     harvested.forEach((nbId) => get().discoverServer(nbId));
   },
+
+  lockSideChannel: (serverId, channelId, untilTick) =>
+    set((s) => ({
+      servers: s.servers.map((srv) =>
+        srv.id === serverId
+          ? {
+              ...srv,
+              sideChannelCooldowns: {
+                ...srv.sideChannelCooldowns,
+                [channelId]: untilTick,
+              },
+            }
+          : srv,
+      ),
+    })),
 
   hardenServer: (id) =>
     set((s) => ({

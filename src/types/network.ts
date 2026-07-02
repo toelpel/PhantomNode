@@ -67,8 +67,10 @@ export interface WorldServer {
   connections: string[];
   hacked: boolean;
   owned: boolean;
-  /** Cooldown tick — sector side-channels are throttled per server. */
-  sideChannelLockedUntil?: number;
+  /** Per-channel cooldown — a sector side-channel, once pulled, can't be pulled
+   *  again on THIS server until the given game-tick. Keyed by channel id, so
+   *  using one channel doesn't lock the others. Persists with the server. */
+  sideChannelCooldowns?: Record<string, number>;
   /** A live foothold from a prior breach — lets re-entry skip the front-door
    *  bypass phases until it's detected (logs noticed) or times out. */
   backdoor?: Backdoor;
