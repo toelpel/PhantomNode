@@ -72,6 +72,14 @@ describe('SentinelEngine.observe — confidence', () => {
     const fumbled = SentinelEngine.observe(fixture(), 'fumble', 0).confidence;
     expect(fumbled).toBeGreaterThan(dwelled);
   });
+
+  it('reaches the arming threshold faster on repeated break-verbs than on dwell', () => {
+    // The S2 LAN contract: spamming one verb (repeat) reads louder than the
+    // passive dwell clock, so alternating verbs genuinely holds the read down.
+    const afterRepeats = feed(fixture(), 'repeat', 4);
+    const afterDwells = feed(fixture(), 'dwell', 4);
+    expect(afterRepeats.confidence).toBeGreaterThan(afterDwells.confidence);
+  });
 });
 
 describe('SentinelEngine.observe — arming', () => {

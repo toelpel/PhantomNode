@@ -190,6 +190,8 @@ export function ProxyBreaker() {
         setShake(true);
         errorsRef.current += 1;
         setTimeout(() => setShake(false), 250);
+        // A fumbled glyph is a tell the sentinel reads (no-op off sentinel targets).
+        useNetworkStore.getState().feedSentinel('fumble');
         const s = useNetworkStore.getState().session;
         if (s) {
           useNetworkStore.setState({

@@ -36,6 +36,9 @@ export function LanView() {
   const lanMastery = usePlayerStore((s) => s.mastery.lan_infil);
   // A clean run (no spikes) counts as a "perfect" completion for mastery.
   const cleanRef = useRef(true);
+  // Last FORCE/SPOOF verb used — repeating the same one back-to-back is a tell
+  // the sentinel reads, so alternating them is a real tactic (no-op off sentinel).
+  const lastAttemptRef = useRef<LanVerb | null>(null);
 
   const target = session ? getServerById(session.targetServerId) : null;
   const graph = useMemo(
@@ -88,6 +91,16 @@ export function LanView() {
       { toolVersion, mastery: lanMastery },
     );
     if (!r.ok) return;
+    // Feed the sentinel: a spike is a fumble; repeating the same break verb
+    // (FORCE/SPOOF) back-to-back is a predictable pattern it locks onto.
+    if (r.spiked) {
+      useNetworkStore.getState().feedSentinel('fumble');
+    } else if (verb === 'force' || verb === 'spoof') {
+      if (lastAttemptRef.current === verb) {
+        useNetworkStore.getState().feedSentinel('repeat');
+      }
+      lastAttemptRef.current = verb;
+    }
     if (r.spiked) {
       cleanRef.current = false;
       SoundEngine.traceWarning();
