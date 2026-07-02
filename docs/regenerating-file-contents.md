@@ -91,8 +91,22 @@ runtime and the generator's validator rejects anything else:
 The `subject of record` footer stays **engine-injected**, never authored by the
 model — that's what keeps the file-puzzle (`cat` to find the target) intact.
 
-## Regenerate only one sector (not yet built)
+## Regenerate only one sector
 
-Today `npm run gen:files` regenerates the whole pool. If you want a
-`--only <server-type>` flag to reroll just one sector, it's a small addition to
-the generator — ask and it can be wired in.
+To reroll a single server type without touching the others, pass `--only`
+(note the `--` so npm forwards the flag to the script):
+
+```powershell
+npm run gen:files -- --only bank
+```
+
+- Multiple sectors: `--only bank,corporate` or repeat `--only bank --only isp`.
+- Only the named sectors are sent to the API; the fresh bodies are **merged**
+  into the committed pool, so every other sector's bodies stay exactly as they
+  were. (A run with no `--only` regenerates everything and overwrites.)
+- Unknown type names are rejected up front with the list of valid ones.
+- Valid server types are whatever `data/contentSpecs.ts` defines — currently:
+  `bank`, `government`, `academic`, `corporate`, `isp`, `darknet`.
+
+Cost scales down with the smaller batch (a single sector is a few templates,
+well under a dollar).
