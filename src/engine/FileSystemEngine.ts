@@ -1,5 +1,7 @@
 import type { ServerFile } from '../types/filesystem';
 import type { WorldServer, ServerType } from '../types/network';
+import { PLACEHOLDER_RE } from '../types/fileContent';
+import { FILE_CONTENT_POOL } from '../data/fileContentPool.generated';
 import { mulberry32, hashString } from './rng';
 
 type Rng = () => number;
@@ -33,6 +35,34 @@ function num(rng: Rng, lo: number, hi: number) {
 }
 function rule(len = 58) {
   return '─'.repeat(len);
+}
+
+/**
+ * Replace the placeholder tokens in a pool body with seeded procedural values.
+ * `{{SUBJECT}}` maps to the file's own subject-of-record (so a body can name the
+ * record it's about); `{{NAME}}` / `{{IBAN}}` / `{{AMOUNT}}` draw fresh decoy
+ * values per occurrence from the seeded rng. Unknown tokens are left intact —
+ * the Slice-2 generator's validator guarantees the pool never contains any, so
+ * a leftover here is a bug upstream, not a crash here.
+ */
+export function substitutePlaceholders(
+  body: string,
+  ctx: { subject: string; rng: Rng },
+): string {
+  return body.replace(PLACEHOLDER_RE, (whole, token: string) => {
+    switch (token) {
+      case 'SUBJECT':
+        return ctx.subject;
+      case 'NAME':
+        return fakeName(ctx.rng);
+      case 'IBAN':
+        return fakeIBAN(ctx.rng);
+      case 'AMOUNT':
+        return `¢${fakeAmount(ctx.rng).toLocaleString()}`;
+      default:
+        return whole;
+    }
+  });
 }
 
 // ── per-type file templates ─────────────────────────────────────────────────
@@ -404,9 +434,18 @@ function buildFiles(server: WorldServer): ServerFile[] {
     // filename — so a steal_file contract that names a subject forces the
     // player to `cat` files to find the match.
     const subject = fakeName(rng);
-    const contents =
-      t.gen(rng, server, name) +
-      `\n\n${rule()}\nsubject of record: ${subject}`;
+    // Prefer an LLM-authored pool body for this (type, template) when one has
+    // been generated; otherwise fall back to the hand-written template. Either
+    // way the subject-of-record footer is engine-appended, so the puzzle is
+    // unchanged whether or not the pool is populated.
+    const poolBodies = (FILE_CONTENT_POOL[server.type] ?? []).filter(
+      (b) => b.templateBase === t.base,
+    );
+    const docBody =
+      poolBodies.length > 0
+        ? substitutePlaceholders(pick(rng, poolBodies).body, { subject, rng })
+        : t.gen(rng, server, name);
+    const contents = docBody + `\n\n${rule()}\nsubject of record: ${subject}`;
     files.push({
       name,
       sizeKb: num(rng, 40, 64000),
