@@ -22,6 +22,8 @@ function fixture(over: Partial<SentinelState> = {}): SentinelState {
     blindSpot: false,
     firstArmSuppressed: false,
     surgeUntilTick: 0,
+    reCipherNonce: 0,
+    lockHardenNonce: 0,
     ...over,
   };
 }

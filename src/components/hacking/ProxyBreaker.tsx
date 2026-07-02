@@ -57,14 +57,17 @@ export function ProxyBreaker() {
   const layerCount = target?.proxies ?? 0;
   const version = proxySoftware?.version ?? 1;
   const securityLevel = target?.securityLevel ?? 1;
+  // Each fired sentinel RE-CIPHER grows the pool by one and rebuilds the layer.
+  const reCipher = session?.sentinel?.reCipherNonce ?? 0;
 
   // Difficulty tracks the TARGET, not just the tool. A sec-1 early job is a
   // small, readable pool; a mil-grade sec-5 proxy fills the glyph set. A better
   // tool eases the pool a notch. Deliberately gentle at the low end — rookies
   // on weak targets get a 5-glyph pool, and even sec-5 tops out at 8, not 10.
   const poolSize = useMemo(
-    () => clamp(3 + securityLevel - Math.max(0, version - 2), MIN_POOL, MAX_POOL),
-    [securityLevel, version],
+    () =>
+      clamp(3 + securityLevel - Math.max(0, version - 2) + reCipher, MIN_POOL, MAX_POOL),
+    [securityLevel, version, reCipher],
   );
   // Generous wall-clock so decoding under pressure never feels frantic; a
   // better tool trims it so power play stays tense. Time scales with the

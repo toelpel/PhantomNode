@@ -203,6 +203,34 @@ export const LanEngine = {
   },
 
   /**
+   * Sentinel LOCK HARDEN countermeasure: upgrade one internal lock so a
+   * memorised traversal path is contested. Picks an un-breached node (never the
+   * entry), preferring one the player hasn't probed yet so it doesn't silently
+   * invalidate known intel. Escalates none → spoof → force, and a force-lock
+   * becomes a honeypot. Returns the graph unchanged if nothing is eligible.
+   * Pure + deterministic (first eligible in node order).
+   */
+  hardenOne(graph: LanGraph, state: LanState): LanGraph {
+    const eligible = (n: LanNode) =>
+      n.id !== graph.entryId && !state.breached.includes(n.id);
+    const pick =
+      graph.nodes.find((n) => eligible(n) && !state.probed.includes(n.id)) ??
+      graph.nodes.find(eligible);
+    if (!pick) return graph;
+
+    const harden = (n: LanNode): LanNode => {
+      if (n.honeypot) return n; // already the nastiest state
+      if (n.lock === 'none') return { ...n, lock: 'spoof' };
+      if (n.lock === 'spoof') return { ...n, lock: 'force' };
+      return { ...n, honeypot: true }; // force → honeypot
+    };
+    return {
+      ...graph,
+      nodes: graph.nodes.map((n) => (n.id === pick.id ? harden(n) : n)),
+    };
+  },
+
+  /**
    * Trace-cost multiplier for the player's LAN-tool version. Higher version =
    * quieter (cheaper). No tool (undefined/0) is clumsy and *more* expensive.
    */

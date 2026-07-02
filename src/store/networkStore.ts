@@ -19,6 +19,7 @@ import {
   type Countermeasure,
 } from '../engine/SentinelEngine';
 import { LogEngine } from '../engine/LogEngine';
+import { LanEngine } from '../engine/LanEngine';
 import { BackdoorEngine } from '../engine/BackdoorEngine';
 import { SoundEngine } from '../engine/SoundEngine';
 import {
@@ -34,6 +35,35 @@ const MAX_ROUTE_LENGTH = 8;
 
 /** Ticks between passive "dwell" tells fed to a live sentinel. */
 const DWELL_TELL_INTERVAL = 3;
+
+/** How long a sentinel TOOL JAM keeps a tool offline. */
+const SENTINEL_JAM_TICKS = 45;
+
+/** Software category the sentinel jams for the phase the player is in. */
+const JAM_CATEGORY_BY_PHASE: Partial<Record<HackPhase, string>> = {
+  proxies: 'proxy_bypass',
+  password: 'password_cracker',
+  cleaning: 'log_deleter',
+};
+
+/**
+ * TOOL JAM application: knock the tool the player is leaning on this phase
+ * offline via GHOST_7's counter-strike channel (which the minigames already
+ * respect through `disabledToolId`). Returns false if there's nothing to jam,
+ * so the caller can fall back to a trace surge.
+ */
+function jamToolForPhase(phase: HackPhase, tick: number): boolean {
+  const sw = usePlayerStore.getState().software;
+  if (sw.length === 0) return false;
+  const preferred = JAM_CATEGORY_BY_PHASE[phase];
+  const lanFirst = phase === 'access' ? sw.filter((x) => x.category === 'lan') : [];
+  const inCat = preferred ? sw.filter((x) => x.category === preferred) : [];
+  const pool = inCat.length ? inCat : lanFirst.length ? lanFirst : sw;
+  // Catalog is ~ascending version, so the last entry is the player's best.
+  const pick = pool[pool.length - 1] ?? sw[0]!;
+  useNemesisStore.getState().startCounter(pick.id, tick + SENTINEL_JAM_TICKS);
+  return true;
+}
 
 /** Human-readable line for each sentinel countermeasure (toasts + HUD). */
 const MEASURE_LABEL: Record<Countermeasure, string> = {
@@ -293,18 +323,48 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
     const tick = get().currentTick;
     if (!SentinelEngine.readyToFire(s.sentinel, tick)) return;
     const { state, measure } = SentinelEngine.fire(s.sentinel, tick);
+    const phase = s.phase;
+    const target = get().servers.find((sv) => sv.id === s.targetServerId);
     let next = state;
-    // Apply the measure. Only trace_surge is wired here; the rest of the deck
-    // (re_cipher / lock_harden / tool_jam) lands in a later slice.
-    if (measure === 'trace_surge') {
+    // The measure the sentinel *wanted* may not apply in the current phase (you
+    // can't re-cipher a proxy you've already cleared); it downgrades to a trace
+    // surge so a fired countermeasure is never a no-op.
+    let applied: Countermeasure = measure;
+    const surge = () => {
       next = { ...next, surgeUntilTick: tick + SURGE_TICKS };
+    };
+    switch (measure) {
+      case 'trace_surge':
+        surge();
+        break;
+      case 're_cipher':
+        if (phase === 'proxies') next = { ...next, reCipherNonce: next.reCipherNonce + 1 };
+        else {
+          applied = 'trace_surge';
+          surge();
+        }
+        break;
+      case 'lock_harden':
+        if (phase === 'access' && target && LanEngine.hasLan(target)) {
+          next = { ...next, lockHardenNonce: next.lockHardenNonce + 1 };
+        } else {
+          applied = 'trace_surge';
+          surge();
+        }
+        break;
+      case 'tool_jam':
+        if (!jamToolForPhase(phase, tick)) {
+          applied = 'trace_surge';
+          surge();
+        }
+        break;
     }
     set({ session: { ...s, sentinel: next } });
     SoundEngine.traceWarning();
     useUIStore.getState().pushToast({
       kind: 'warning',
       title: 'SENTINEL COUNTERMEASURE',
-      body: MEASURE_LABEL[measure],
+      body: MEASURE_LABEL[applied],
       ttl: 3500,
     });
   },

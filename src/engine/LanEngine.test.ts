@@ -64,6 +64,43 @@ function reachable(g: LanGraph, from: string, to: string): boolean {
   return seen.has(to);
 }
 
+describe('LanEngine.hardenOne (sentinel LOCK HARDEN)', () => {
+  it('upgrades exactly one un-breached lock, escalating none→spoof→force', () => {
+    const g: LanGraph = {
+      nodes: [
+        { id: 'entry', kind: 'entry', lock: 'none' },
+        { id: 'g1', kind: 'gate', lock: 'none' },
+      ],
+      edges: [['entry', 'g1']],
+      entryId: 'entry',
+      objectiveId: 'g1',
+    };
+    const state = LanEngine.initialState(g); // only entry breached
+    const hardened = LanEngine.hardenOne(g, state);
+    expect(hardened.nodes.find((n) => n.id === 'g1')!.lock).toBe('spoof');
+    // Entry is never touched.
+    expect(hardened.nodes.find((n) => n.id === 'entry')!.lock).toBe('none');
+  });
+
+  it('turns a force-lock into a honeypot when it can harden no further', () => {
+    const g = fixedGraph(); // g1 is a force lock, un-breached
+    const hardened = LanEngine.hardenOne(g, fresh());
+    // g1 is the first eligible un-probed, un-breached node → force → honeypot.
+    const g1 = hardened.nodes.find((n) => n.id === 'g1')!;
+    expect(g1.lock).toBe('force');
+    expect(g1.honeypot).toBe(true);
+  });
+
+  it('is a no-op when every node is already breached', () => {
+    const g = fixedGraph();
+    const allBreached: LanState = {
+      ...fresh(),
+      breached: g.nodes.map((n) => n.id),
+    };
+    expect(LanEngine.hardenOne(g, allBreached)).toEqual(g);
+  });
+});
+
 describe('LanEngine.hasLan', () => {
   it('flags high-security targets only', () => {
     expect(LanEngine.hasLan(makeServer({ securityLevel: 5 }))).toBe(true);

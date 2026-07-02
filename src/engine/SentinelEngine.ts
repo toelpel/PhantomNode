@@ -37,6 +37,10 @@ export interface SentinelState {
   firstArmSuppressed: boolean;
   /** Tick until which a fired trace-surge is active (store-applied effect). */
   surgeUntilTick: number;
+  /** Bumped by the store each time RE-CIPHER fires — ProxyBreaker watches it. */
+  reCipherNonce: number;
+  /** Bumped by the store each time LOCK HARDEN fires — LanView watches it. */
+  lockHardenNonce: number;
 }
 
 /** Targets at or above this security level defend with a sentinel. */
@@ -112,6 +116,8 @@ export class SentinelEngine {
       blindSpot,
       firstArmSuppressed: false,
       surgeUntilTick: 0,
+      reCipherNonce: 0,
+      lockHardenNonce: 0,
     };
   }
 
