@@ -91,24 +91,25 @@ export function PasswordCracker() {
   const cursorXRef = useRef(0);
   const directionRef = useRef<1 | -1>(1);
 
-  // Visually scale the fixed-width track to fit narrow (mobile) panels. The hit
-  // geometry stays in TRACK_WIDTH logical coordinates — only the render scales,
-  // so difficulty is identical on every screen.
+  // The lockpick physics live in a fixed TRACK_WIDTH coordinate space (so the
+  // sweep speed + sweet-spot difficulty are identical on every device). We only
+  // change how it is RENDERED: the visible track fills the panel (capped at
+  // TRACK_WIDTH so desktop is unchanged), and positions are mapped by
+  // `renderScale`. This guarantees the cursor + sweet-spot always fit on screen
+  // — no CSS-transform overflow that pushed the band off a narrow phone.
   const trackWrapRef = useRef<HTMLDivElement>(null);
-  const [trackScale, setTrackScale] = useState(1);
+  const [trackW, setTrackW] = useState(TRACK_WIDTH);
   useEffect(() => {
-    const measure = () => {
-      const w = trackWrapRef.current?.clientWidth ?? TRACK_WIDTH;
-      setTrackScale(Math.min(1, w / TRACK_WIDTH));
-    };
+    const el = trackWrapRef.current;
+    if (!el) return;
+    const measure = () =>
+      setTrackW(Math.min(TRACK_WIDTH, el.clientWidth || TRACK_WIDTH));
     measure();
-    window.addEventListener('resize', measure);
-    window.addEventListener('orientationchange', measure);
-    return () => {
-      window.removeEventListener('resize', measure);
-      window.removeEventListener('orientationchange', measure);
-    };
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
   }, []);
+  const renderScale = trackW / TRACK_WIDTH;
   const speedRef = useRef(cursorSpeed);
   speedRef.current = cursorSpeed;
 
@@ -325,60 +326,49 @@ export function PasswordCracker() {
           })}
         </div>
 
-        {/* Lockpick track — visually scaled to fit narrow panels. */}
-        <div
-          ref={trackWrapRef}
-          className="w-full max-w-full overflow-hidden flex justify-center"
-          style={{ height: 64 * trackScale }}
-        >
-        <div
-          className="relative"
-          style={{
-            width: TRACK_WIDTH,
-            height: 64,
-            transform: `scale(${trackScale})`,
-            transformOrigin: 'top center',
-          }}
-        >
-          {/* Track */}
-          <div
-            className="absolute left-0 right-0 top-1/2 h-3 -translate-y-1/2 border bg-background"
-            style={{
-              borderColor:
-                hitFlash === 'hit'
-                  ? '#00ff88'
-                  : hitFlash === 'miss'
-                    ? '#ff3355'
-                    : '#1e2430',
-              transition: 'border-color 120ms',
-            }}
-          />
-          {/* Sweet spot */}
-          <div
-            className="absolute top-1/2 h-3 -translate-y-1/2"
-            style={{
-              left: sweetStart,
-              width: sweetWidth,
-              background:
-                'linear-gradient(180deg, rgba(0,255,136,0.85), rgba(0,255,136,0.35))',
-              boxShadow:
-                '0 0 12px rgba(0,255,136,0.65), inset 0 0 4px rgba(255,255,255,0.2)',
-            }}
-          />
-          {/* Cursor */}
-          <div
-            className="absolute top-1/2 w-1 h-10 -translate-y-1/2 -translate-x-1/2"
-            style={{
-              left: cursorX,
-              background: hitFlash === 'hit' ? '#00ff88' : '#ffaa00',
-              boxShadow:
-                hitFlash === 'hit'
-                  ? '0 0 14px rgba(0,255,136,0.8)'
-                  : '0 0 8px rgba(255,170,0,0.6)',
-              transition: 'background 120ms, box-shadow 120ms',
-            }}
-          />
-        </div>
+        {/* Lockpick track — fills the panel (capped at TRACK_WIDTH), positions
+            mapped from the logical space so it always fits on screen. */}
+        <div ref={trackWrapRef} className="w-full max-w-full flex justify-center">
+          <div className="relative" style={{ width: trackW, height: 64 }}>
+            {/* Track */}
+            <div
+              className="absolute left-0 right-0 top-1/2 h-3 -translate-y-1/2 border bg-background"
+              style={{
+                borderColor:
+                  hitFlash === 'hit'
+                    ? '#00ff88'
+                    : hitFlash === 'miss'
+                      ? '#ff3355'
+                      : '#1e2430',
+                transition: 'border-color 120ms',
+              }}
+            />
+            {/* Sweet spot */}
+            <div
+              className="absolute top-1/2 h-3 -translate-y-1/2"
+              style={{
+                left: sweetStart * renderScale,
+                width: sweetWidth * renderScale,
+                background:
+                  'linear-gradient(180deg, rgba(0,255,136,0.85), rgba(0,255,136,0.35))',
+                boxShadow:
+                  '0 0 12px rgba(0,255,136,0.65), inset 0 0 4px rgba(255,255,255,0.2)',
+              }}
+            />
+            {/* Cursor */}
+            <div
+              className="absolute top-1/2 w-1 h-10 -translate-y-1/2 -translate-x-1/2"
+              style={{
+                left: cursorX * renderScale,
+                background: hitFlash === 'hit' ? '#00ff88' : '#ffaa00',
+                boxShadow:
+                  hitFlash === 'hit'
+                    ? '0 0 14px rgba(0,255,136,0.8)'
+                    : '0 0 8px rgba(255,170,0,0.6)',
+                transition: 'background 120ms, box-shadow 120ms',
+              }}
+            />
+          </div>
         </div>
 
         <button

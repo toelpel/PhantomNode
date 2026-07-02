@@ -113,7 +113,9 @@ export function IRC() {
         </div>
 
         <div className="border-t border-border p-2 flex items-center gap-2">
-          <span className="text-muted text-[10px]">{channelMeta.name} &gt;</span>
+          <span className="text-muted text-[10px] shrink-0 hidden sm:inline">
+            {channelMeta.name} &gt;
+          </span>
           <input
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
@@ -127,13 +129,13 @@ export function IRC() {
             autoCorrect="off"
             enterKeyHint="send"
             placeholder="type a message…"
-            className="flex-1 bg-transparent border border-border px-2 py-1 text-primary text-xs outline-none focus:border-primary placeholder:text-muted/50"
+            className="flex-1 min-w-0 bg-transparent border border-border px-2 py-1 text-primary text-xs outline-none focus:border-primary placeholder:text-muted/50"
             maxLength={240}
           />
           <button
             type="button"
             onClick={send}
-            className="px-3 py-1 border border-border text-muted hover:border-primary hover:text-primary text-[10px] tracking-widest"
+            className="shrink-0 px-3 py-1 border border-border text-muted hover:border-primary hover:text-primary active:border-primary active:text-primary text-[10px] tracking-widest"
           >
             SEND
           </button>
