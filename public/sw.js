@@ -9,7 +9,7 @@
  *    without knowing the filenames at build time.
  *  - anything else / cross-origin: pass straight through to the network.
  */
-const CACHE = 'phantomnode-v1';
+const CACHE = 'phantomnode-v3';
 const SHELL = '/index.html';
 
 self.addEventListener('install', (event) => {
