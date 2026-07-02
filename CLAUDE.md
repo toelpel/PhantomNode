@@ -226,11 +226,15 @@ Original plan: Crypto wallet + exchange, IoT mesh missions, Cloud bucket leaks, 
 - **IRC relay app** ✅ (built 2026-07-01) — underground chat with channel rail (#uplink / #market / #underground + gated ~ghost DM). Ambient NPC banter, SHARD broker-demand posts on the 240-tick BrokerMarket window, GHOST_7 taunts once the nemesis makes contact. Player can type; ambient channels reply sometimes, GHOST_7 always. Chat is ephemeral (not persisted). Content pools in `data/irc.ts`, scheduling in `engine/IrcEngine.ts` (`tickIrc` from gameStore), state in `store/ircStore.ts`, UI in `components/apps/IRC.tsx`.
 - **Diegetic trainer onboarding** ✅ (built 2026-07-01) — ECHO_3 walks new agents through the first three jobs in-character over #uplink, no tutorial popups. Beats fire on real milestones: first contract accepted (`trainerOnAccept` in `acceptMission`) teaches bounce routes; each of the first three completions (`trainerOnComplete` in `completeMission`, keyed off `completedMissions.length`) teaches trace/scrub/spend, then graduates and ties into the Phantom Node arc. Multi-line beats stagger like typing. Progress in `ircStore` (`trainerAcceptFired`/`trainerCompleteStep`), lines in `data/irc.ts`.
 
+- **Phishing / Social-Engineering** ✅ (PRD #28, slices #29–#34, merged 2026-07-02) — a minigame *outside* the trace timer: read a mark's profile (role + tells), compose a lure (pretext / impersonated sender / channel / urgency), land it for a **credential** that pre-solves that server's PasswordCracker auth phase (quality tiers → graded pre-solve), or blow it and raise heat + an org warning + a burned-pretext flag. `MissionType 'phish'`, social-engineering mastery, approach-burn. Pure `engine/PhishingEngine.ts`; overlay `components/hacking/Phishing.tsx` reachable from a `[PHISH]` button on the NetMap target panel; credentials in `playerStore` (persisted).
+- **LAN-Suite (Scan/Probe/Spoof/Force)** ✅ (PRD #35, slices #36–#41, merged 2026-07-02) — high-value targets (sec ≥ 4) open into a procedural internal network after auth (`LanEngine.hasLan`). Traverse a seeded graph (guaranteed entry→objective spine, dead-ends, honeypots) with four verbs under the same live trace: **Scan** (reveal), **Probe** (identify a node's lock), **Spoof** (quiet, opens spoof-locks), **Force** (loud, opens force-locks); wrong verb / honeypot spikes the trace. Verb cost scales with the `lan` software suite + `lan_infil` mastery. `MissionType 'lan_infil'` (procgen, sec≥4 only). Realised as an **access-phase variant** (like BankWash) — no new HackPhase enum. Pure `engine/LanEngine.ts`, UI `components/hacking/LanView.tsx`.
+
 **Still genuinely remaining for Phase 5:**
-- IoT mesh missions, Cloud bucket leaks, social-engineering phishing minigame.
-- AI-defender that adapts to bypass patterns (distinct from GHOST_7's route-histogram antagonism).
-- Real LAN suite (Scan/Probe/Spoof/Force).
+- IoT mesh missions, Cloud bucket leaks.
+- AI-defender that adapts to bypass patterns (distinct from GHOST_7's route-histogram antagonism) — now has real substrate to contest (LAN nodes + the four minigames).
 - Crypto wallet + on-chain exchange proper (StockMarket + BrokerMarket are the stepping stones).
+
+*(Also landed via parallel work, not in the original Phase-5 list: hardware GPU axis + `RequirementsEngine` gating tools on CPU/RAM/BW/GPU, `darknet_drop` free-tool world event, re-entry `backdoor`/footholds, a Mobile-Shell touch pass in progress — see git history / open Mobile issues.)*
 
 ### Phase 5.5 — Loop deepening (game-critic pass) ✅ DONE (2026-07-01)
 A ruthless game-critic review said the loop was "four isolated skill-check tollbooths" and the meta-systems *simulated* decisions rather than creating them. Six fixes, each committed + unit-tested:
