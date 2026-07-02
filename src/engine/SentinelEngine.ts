@@ -108,10 +108,7 @@ export class SentinelEngine {
     return server.securityLevel >= SENTINEL_MIN_SECURITY;
   }
 
-  static initial(
-    server: Pick<WorldServer, 'securityLevel'>,
-    opts: { blindSpot?: boolean } = {},
-  ): SentinelState {
+  static initial(opts: { blindSpot?: boolean } = {}): SentinelState {
     const blindSpot = !!opts.blindSpot;
     return {
       confidence: blindSpot ? 0 : BASE_CONFIDENCE,

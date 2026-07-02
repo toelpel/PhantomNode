@@ -51,11 +51,11 @@ describe('SentinelEngine.hasSentinel', () => {
 
 describe('SentinelEngine.initial', () => {
   it('starts a normal sentinel at baseline suspicion', () => {
-    expect(SentinelEngine.initial({ securityLevel: 4 }).confidence).toBe(BASE_CONFIDENCE);
+    expect(SentinelEngine.initial().confidence).toBe(BASE_CONFIDENCE);
   });
 
   it('starts a blind-spot sentinel lower than a normal one', () => {
-    const blind = SentinelEngine.initial({ securityLevel: 4 }, { blindSpot: true });
+    const blind = SentinelEngine.initial({ blindSpot: true });
     expect(blind.confidence).toBeLessThan(BASE_CONFIDENCE);
     expect(blind.blindSpot).toBe(true);
   });
