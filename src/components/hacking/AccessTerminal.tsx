@@ -6,6 +6,7 @@ import { getServerById } from '../../data/servers';
 import { MissionEngine } from '../../engine/MissionEngine';
 import { MasteryEngine } from '../../engine/MasteryEngine';
 import { LootForge } from '../../engine/LootForge';
+import { ACTION_TRACE_COST } from '../../engine/TraceEngine';
 import { FileSystemEngine } from '../../engine/FileSystemEngine';
 import { ShellEngine, type ShellLine } from '../../engine/ShellEngine';
 import { SoundEngine } from '../../engine/SoundEngine';
@@ -111,6 +112,7 @@ export function AccessTerminal() {
   );
   const wrongActionsRef = useRef(0);
   const autopilotRef = useRef(false);
+  const masteryGrantedRef = useRef(false);
   const [peeked, setPeeked] = useState<Set<string>>(() => new Set());
 
   if (!target) return null;
@@ -152,8 +154,26 @@ export function AccessTerminal() {
     }
   };
 
+  // Flag the session's objective as done the moment the contracted deed lands,
+  // so completion no longer hinges on *how* the player leaves (free-roam).
+  const markObjectiveDone = () => {
+    const s = useNetworkStore.getState().session;
+    if (s && !s.objectiveDone) {
+      useNetworkStore.setState({ session: { ...s, objectiveDone: true } });
+    }
+  };
+
   const deliverAsset = (asset: StolenAsset) => {
     usePlayerStore.getState().addAsset(asset);
+    // A noisy op pings the trace: copying data is a `download`, writing to the
+    // box (delete / plant / drain / trace) is a `deed`. Reading is free — that's
+    // the hybrid model, browsing is cheap and *doing* things costs.
+    bumpTrace(
+      asset.kind === 'file' ? ACTION_TRACE_COST.download : ACTION_TRACE_COST.deed,
+    );
+    const isObjective =
+      !!activeMission && isRightTarget && asset.forMissionId === activeMission.id;
+    if (isObjective) markObjectiveDone();
     const deliverableForMission =
       activeMission &&
       isRightTarget &&
@@ -169,14 +189,19 @@ export function AccessTerminal() {
       useGameStore.getState().requestDelivery(activeMission.id);
     }
     useUIStore.getState().pushToast({
-      kind: 'success',
-      title: 'ASSET ACQUIRED',
-      body: deliverableForMission
-        ? `${asset.filename} → vault. Reply to ${activeMission.employer}'s mail with it attached to get paid.`
-        : `${asset.filename} → vault (resale ¢${asset.saleValue.toLocaleString()})`,
+      kind: asset.flooded ? 'warning' : 'success',
+      title: asset.flooded ? 'MARKET FLOODED' : 'ASSET ACQUIRED',
+      body: asset.flooded
+        ? `${asset.filename} — the broker already has this leak. Worthless now.`
+        : deliverableForMission
+          ? `${asset.filename} → vault. Reply to ${activeMission.employer}'s mail with it attached to get paid.`
+          : `${asset.filename} → vault (resale ¢${asset.saleValue.toLocaleString()}) · still inside — keep looting or disconnect`,
       ttl: 4500,
     });
-    if (!autopilotRef.current) {
+    // Mastery once per session (the first deed), not per grab — otherwise a
+    // free-roam looting spree would farm it. Autopilot never earns it.
+    if (!autopilotRef.current && !masteryGrantedRef.current) {
+      masteryGrantedRef.current = true;
       usePlayerStore
         .getState()
         .gainMastery(
@@ -185,7 +210,24 @@ export function AccessTerminal() {
           wrongActionsRef.current === 0,
         );
     }
-    setPhase('cleaning');
+    // NO auto-disconnect. Free-roam: the player stays inside and decides when to
+    // leave — the SCRUB & DISCONNECT button, the top ⏻ DISCONNECT, or `disconnect`.
+  };
+
+  // Forge from a chosen file, applying the one-time-payday rule: a file already
+  // exfiltrated from this host floods the broker market (worthless) on re-grab.
+  const forgeAndDeliver = (
+    file: ServerFile,
+    missionType: MissionType | null,
+    missionId: string | null,
+  ) => {
+    const player = usePlayerStore.getState();
+    const flooded = player.hasExfiltrated(target.id, file.name);
+    if (!flooded) player.recordExfiltration(target.id, file.name);
+    const tick = useGameStore.getState().clock.tick;
+    deliverAsset(
+      LootForge.fromFile({ server: target, file, tick, missionType, missionId, flooded }),
+    );
   };
 
   const handleAction = (label: string) => {
@@ -219,15 +261,11 @@ export function AccessTerminal() {
       bumpTrace(8);
       return;
     }
-    const tick = useGameStore.getState().clock.tick;
-    const asset = LootForge.fromFile({
-      server: target,
+    forgeAndDeliver(
       file,
-      tick,
-      missionType: activeMission?.type ?? 'steal_file',
-      missionId: activeMission?.id ?? null,
-    });
-    deliverAsset(asset);
+      activeMission?.type ?? 'steal_file',
+      activeMission?.id ?? null,
+    );
   };
 
   // Apply the contract verb to a chosen record. Immediate verbs (delete/drain)
@@ -250,15 +288,14 @@ export function AccessTerminal() {
       });
       return;
     }
-    const tick = useGameStore.getState().clock.tick;
-    const asset = LootForge.fromFile({
-      server: target,
-      file,
-      tick,
-      missionType: activeMission!.type,
-      missionId: activeMission!.id,
-    });
-    deliverAsset(asset);
+    forgeAndDeliver(file, activeMission!.type, activeMission!.id);
+  };
+
+  // Leave cleanly: hand off to the log-scrub phase, then a clean disconnect.
+  // (The top ⏻ DISCONNECT is the quick bail that leaves footprints instead.)
+  const scrubAndDisconnect = () => {
+    SoundEngine.uiClick();
+    setPhase('cleaning');
   };
 
   // Plain function (not a hook) — it's declared after the `if (!target)` early
@@ -268,19 +305,13 @@ export function AccessTerminal() {
     autopilotRef.current = true;
     // Muscle memory acts instantly and correctly: a record-targeted contract
     // auto-picks the *right* record; sabotage/freelance fire the verb button.
+    // Autopilot is a one-shot: do the deed, then scrub-and-leave (it doesn't
+    // free-roam), so it stays a clean "I don't want to hand-play this" button.
     if (recordTargeted) {
       const rec = wantedFile ?? files[0];
       if (rec) {
-        const tick = useGameStore.getState().clock.tick;
-        deliverAsset(
-          LootForge.fromFile({
-            server: target,
-            file: rec,
-            tick,
-            missionType: activeMission!.type,
-            missionId: activeMission!.id,
-          }),
-        );
+        forgeAndDeliver(rec, activeMission!.type, activeMission!.id);
+        setPhase('cleaning');
         return;
       }
     }
@@ -289,6 +320,7 @@ export function AccessTerminal() {
     } else {
       handleAction(requiredAction ?? buttonActions[0]?.label ?? 'COPY FILE');
     }
+    setPhase('cleaning');
   };
 
   return (
@@ -443,7 +475,19 @@ export function AccessTerminal() {
         {recordTargeted
           ? 'wrong record = +8% trace · read the subjects before you act'
           : 'wrong action = +8% trace · read the briefing'}
+        <br />
+        you're inside — reading is free, each grab/deed spikes the trace. look
+        around, then disconnect when you're done.
       </div>
+
+      <button
+        type="button"
+        onClick={scrubAndDisconnect}
+        title="Scrub your bounce-route logs on the way out — a clean exit that leaves no footprint. (The top ⏻ DISCONNECT bails faster but leaves an access log.)"
+        className="tap mt-3 w-full h-11 border border-primary/60 text-primary text-[10px] tracking-[0.2em] hover:bg-primary hover:text-background active:bg-primary active:text-background"
+      >
+        ⇥ SCRUB LOGS & DISCONNECT
+      </button>
 
       <RemoteShell
         target={target}

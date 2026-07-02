@@ -123,6 +123,8 @@ interface GameState {
     targetServerId: string;
     missionId: string | null;
     elapsedTicks: number;
+    firstBreach?: boolean;
+    objectiveDone?: boolean;
   }) => void;
 }
 
@@ -921,6 +923,12 @@ export const useGameStore = create<GameState>((set, get) => ({
       notifyNemesis(session.bounceRoute);
     }
     if (mission && mission.targetServerId === c.targetServerId) {
+      // Free-roam: reaching access no longer implies the deed was done. Only
+      // credit the contract if the actual objective was performed this session.
+      if (!c.objectiveDone) {
+        usePlayerStore.getState().recordHack();
+        return; // mission stays open — reconnect and finish it
+      }
       // Deliverable missions don't auto-pay — the employer wants the file
       // attached to a reply mail before they wire credits. The payload request
       // is normally posted the moment the deed is done (see AccessTerminal), so
@@ -932,8 +940,13 @@ export const useGameStore = create<GameState>((set, get) => ({
       }
       get().completeMission(mission.id, c.elapsedTicks);
     } else {
-      get().addCredits(400);
-      usePlayerStore.getState().gainRating(2);
+      // Freelance breach bonus — only the FIRST time a given box is cracked, so
+      // reconnecting to a server you already own (via a foothold) doesn't print
+      // credits. Repeat visits earn their keep by selling one-time file loot.
+      if (c.firstBreach) {
+        get().addCredits(400);
+        usePlayerStore.getState().gainRating(2);
+      }
       usePlayerStore.getState().recordHack();
     }
   },

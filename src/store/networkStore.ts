@@ -38,11 +38,12 @@ interface ProbeState {
   startedAtTick: number;
   durationTicks: number;
   /**
-   * Wall-clock start (Date.now()). Used by the UI for a smooth progress
-   * ring even when the game clock is paused — the actual completion
-   * still respects ticks via tickProbe.
+   * Accumulated *active* wall-clock time (ms) — only advances while the game
+   * clock is running. Drives the smooth progress ring and the wall-clock
+   * completion path, but is frozen by the UI heartbeat whenever the game is
+   * paused, so a probe never progresses behind a paused clock.
    */
-  startedAtMs: number;
+  elapsedMs: number;
 }
 
 interface NetworkState {
@@ -66,6 +67,11 @@ interface NetworkState {
     targetServerId: string;
     missionId: string | null;
     elapsedTicks: number;
+    /** True if this is the first time the box was ever breached (gates the
+     *  freelance discovery bonus so re-hacking owned boxes doesn't pay). */
+    firstBreach: boolean;
+    /** True if the active contract's actual deed was performed this session. */
+    objectiveDone: boolean;
   } | null;
 
   hoverServer: (id: string | null) => void;
@@ -92,6 +98,8 @@ interface NetworkState {
   startProbe: (id: string, currentTick: number) => boolean;
   cancelProbe: () => void;
   tickProbe: (currentTick: number) => void;
+  /** Advance the active probe by `deltaMs` of *unpaused* wall-clock time. */
+  advanceProbe: (deltaMs: number) => void;
   applyWorldExpansion: (diff: {
     newServers: WorldServer[];
     anchorPatches: Array<{ anchorId: string; addConnectionIds: string[] }>;
@@ -139,6 +147,8 @@ interface NetworkState {
     targetServerId: string;
     missionId: string | null;
     elapsedTicks: number;
+    firstBreach: boolean;
+    objectiveDone: boolean;
   } | null;
 }
 
@@ -350,7 +360,7 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
         serverId: id,
         startedAtTick: currentTick,
         durationTicks: duration,
-        startedAtMs: Date.now(),
+        elapsedMs: 0,
       },
     });
     SoundEngine.scannerProbe();
@@ -362,17 +372,26 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
   tickProbe: (currentTick) => {
     const { probe } = get();
     if (!probe) return;
-    // Dual completion path so a paused or lagging game clock doesn't strand
-    // the probe forever: tick-based for normal gameplay, wall-clock fallback
-    // for when ticks aren't firing.
-    const tickDone =
-      currentTick - probe.startedAtTick >= probe.durationTicks;
-    const wallDone =
-      Date.now() - probe.startedAtMs >= probe.durationTicks * 500;
-    if (tickDone || wallDone) {
+    // Tick-based completion — driven by the game loop, which is paused-gated,
+    // so a paused clock can never complete a probe. This is the path that
+    // guarantees completion even if NetMap (the wall-clock heartbeat) is
+    // closed mid-probe.
+    if (currentTick - probe.startedAtTick >= probe.durationTicks) {
       set({ probe: null });
       get().discoverServer(probe.serverId);
     }
+  },
+
+  advanceProbe: (deltaMs) => {
+    const { probe } = get();
+    if (!probe) return;
+    const elapsedMs = probe.elapsedMs + deltaMs;
+    if (elapsedMs >= probe.durationTicks * 500) {
+      set({ probe: null });
+      get().discoverServer(probe.serverId);
+      return;
+    }
+    set({ probe: { ...probe, elapsedMs } });
   },
 
   applyWorldExpansion: (diff) => {
@@ -448,6 +467,7 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
       accessGranted: false,
       phaseProgress: 0,
       skipBypass,
+      objectiveDone: false,
     };
     set({
       session,
@@ -546,11 +566,15 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
         0,
         get().currentTick - session.startedAtTick,
       );
+      // Capture first-breach BEFORE setHackedServer flips the flag below.
+      const target = get().servers.find((s) => s.id === session.targetServerId);
       const completion = session.accessGranted
         ? {
             targetServerId: session.targetServerId,
             missionId: session.missionId,
             elapsedTicks,
+            firstBreach: !target?.hacked,
+            objectiveDone: !!session.objectiveDone,
           }
         : null;
       set({
@@ -607,6 +631,21 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
     const { servers, currentTick } = get();
     const target = servers.find((s) => s.id === session.targetServerId);
     const alreadyScrubbed = session.logsCleaned.includes(session.targetServerId);
+
+    // Bailing still banks your work: a completed deed / first-breach counts even
+    // on a sloppy exit — the only difference from a clean disconnect is the
+    // unscrubbed footprint stamped below (and its deferred heat). Captured
+    // before setHackedServer flips `hacked`.
+    const completion = session.accessGranted
+      ? {
+          targetServerId: session.targetServerId,
+          missionId: session.missionId,
+          elapsedTicks: Math.max(0, currentTick - session.startedAtTick),
+          firstBreach: !target?.hacked,
+          objectiveDone: !!session.objectiveDone,
+        }
+      : null;
+
     if (target && !alreadyScrubbed) {
       const hopBeforeTarget =
         session.bounceRoute[session.bounceRoute.length - 2];
@@ -648,7 +687,11 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
       trace: { ...INITIAL_TRACE },
       warnedAt40: false,
       warnedAt70: false,
+      lastCompletion: completion,
     });
+    // Mark the box breached + harvest its routing table, same as a clean exit —
+    // you were inside regardless of how you left.
+    if (session.accessGranted) get().setHackedServer(session.targetServerId);
   },
 
   resetSession: () =>

@@ -78,4 +78,31 @@ describe('LootForge.fromFile', () => {
     });
     expect(asset.kind).toBe('file');
   });
+
+  it('carries the file resale value when the leak is fresh', () => {
+    const asset = LootForge.fromFile({
+      server: makeServer(),
+      file,
+      tick: 104,
+      missionType: null,
+      missionId: null,
+    });
+    expect(asset.saleValue).toBe(file.saleValue);
+    expect(asset.flooded).toBeUndefined();
+  });
+
+  it('is worthless and flagged when the file was already exfiltrated', () => {
+    const asset = LootForge.fromFile({
+      server: makeServer(),
+      file,
+      tick: 105,
+      missionType: null,
+      missionId: null,
+      flooded: true,
+    });
+    expect(asset.saleValue).toBe(0);
+    expect(asset.flooded).toBe(true);
+    // Still a real file record so it can satisfy a contract the first time.
+    expect(asset.sourceFileName).toBe(file.name);
+  });
 });

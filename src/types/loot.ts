@@ -31,4 +31,10 @@ export interface StolenAsset {
   sourceFileName?: string;
   /** Already delivered via mail reply — can't be resold or re-sent. */
   delivered?: boolean;
+  /**
+   * A re-grab of a file already exfiltrated from this host. The broker already
+   * has the leak, so the market is flooded and it's worthless (saleValue 0).
+   * Set by LootForge.fromFile when the caller flags a duplicate exfiltration.
+   */
+  flooded?: boolean;
 }

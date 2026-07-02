@@ -50,6 +50,12 @@ interface PlayerState {
    * Persisted.
    */
   giftedSoftwareIds: string[];
+  /**
+   * `${serverId}:${fileName}` keys of files already exfiltrated from a host.
+   * Re-grabbing a listed file yields a worthless "flooded" asset — the broker
+   * already has that leak. Persisted so the one-time-payday rule survives saves.
+   */
+  exfiltratedFiles: string[];
 
   hasSoftware: (category: Software['category']) => Software | undefined;
   /**
@@ -91,6 +97,10 @@ interface PlayerState {
   recordHack: () => void;
   recordTraceEscape: () => void;
   addAsset: (a: StolenAsset) => void;
+  /** True if this exact file was already pulled off this host before. */
+  hasExfiltrated: (serverId: string, fileName: string) => boolean;
+  /** Mark a file as exfiltrated so future grabs of it flood the market. */
+  recordExfiltration: (serverId: string, fileName: string) => void;
   sellAsset: (id: string) => { ok: boolean; revenue: number };
   markAssetDelivered: (id: string) => void;
   addHeat: (n: number) => void;
@@ -197,6 +207,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
   heat: 0,
   credentials: [],
   giftedSoftwareIds: [],
+  exfiltratedFiles: [],
   pretextFlags: [],
 
   gainMastery: (category, targetSecurity, perfect) => {
@@ -402,6 +413,16 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
   addAsset: (a) =>
     set((s) => ({ vault: [a, ...s.vault].slice(0, 200) })),
 
+  hasExfiltrated: (serverId, fileName) =>
+    get().exfiltratedFiles.includes(`${serverId}:${fileName}`),
+
+  recordExfiltration: (serverId, fileName) => {
+    const key = `${serverId}:${fileName}`;
+    if (get().exfiltratedFiles.includes(key)) return;
+    // Cap the ledger so a marathon session can't grow it unboundedly.
+    set((s) => ({ exfiltratedFiles: [...s.exfiltratedFiles, key].slice(-500) }));
+  },
+
   sellAsset: (id) => {
     const asset = get().vault.find((a) => a.id === id);
     if (!asset || asset.sold || asset.delivered) return { ok: false, revenue: 0 };
@@ -498,6 +519,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
       heat: 0,
       credentials: [],
       giftedSoftwareIds: [],
+      exfiltratedFiles: [],
       pretextFlags: [],
     }),
 }));

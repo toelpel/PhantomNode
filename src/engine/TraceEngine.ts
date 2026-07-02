@@ -9,17 +9,40 @@ const DWELL_RATE = 0.015; // extra multiplier per tick connected
 const DWELL_CAP = 1.5; // caps the ramp at +150% (→ 2.5× base)
 
 /**
- * Per-phase heat. Investigators are calmest while you're still handshaking and
- * hottest while you're rummaging with root; scrubbing runs a touch cooler.
- * Keeps each phase feeling distinct instead of a uniform bar.
+ * Per-phase heat for the phases where the clock is the pressure. Investigators
+ * are calmest while you're still handshaking and hot while you're forcing the
+ * front door; scrubbing runs a touch cooler.
+ *
+ * NOTE: `access` is deliberately absent — post-breach the passive clock idles
+ * (see ACCESS_IDLE_FACTOR + effectiveSpeed). Once you're inside, the trace is
+ * driven by the *actions* you take (download / delete / …), not by how long you
+ * quietly read around. That's the hybrid model: browsing is cheap, deeds cost.
  */
 const PHASE_FACTOR: Record<string, number> = {
   connecting: 0.5,
   proxies: 1.0,
   password: 1.1,
-  access: 1.2,
   cleaning: 0.85,
 };
+
+/**
+ * Passive trace multiplier once you're inside (the `access` phase). Small, and
+ * NOT subject to the dwell ramp — sitting on a breached box reading files barely
+ * moves the bar. Pressure in access comes from ACTION_TRACE_COST spikes instead.
+ */
+const ACCESS_IDLE_FACTOR = 0.15;
+
+/**
+ * Discrete trace cost of a noisy action taken while inside a host. Reading
+ * (cat/peek/ls) is free; pulling data or writing to the box pings the trace.
+ * Tunable balance knobs — the hybrid model's whole tension lives here.
+ */
+export const ACTION_TRACE_COST = {
+  /** Copying a file off the box. */
+  download: 4,
+  /** A write/destructive deed: delete record, plant, drain, trace. */
+  deed: 6,
+} as const;
 
 export class TraceEngine {
   static getTraceSpeed(securityLevel: number): number {
@@ -50,15 +73,22 @@ export class TraceEngine {
   }
 
   /**
-   * The live trace rate = base (security × route mitigation, fixed at connect)
-   * × dwell ramp × phase heat. Computed every tick from session state so the
-   * pressure responds to how the player is actually playing.
+   * The live trace rate. During the front-door phases it's base (security ×
+   * route mitigation, fixed at connect) × dwell ramp × phase heat, so "fast &
+   * dirty vs slow & clean" is a continuous decision while you're breaking in.
+   *
+   * Once you're inside (`access`) the clock idles at a low flat rate with NO
+   * dwell ramp — you can look around and read files without the bar racing.
+   * The cost of *doing* things in there comes from ACTION_TRACE_COST spikes.
    */
   static effectiveSpeed(
     baseSpeed: number,
     elapsedTicks: number,
     phase: string,
   ): number {
+    if (phase === 'access') {
+      return baseSpeed * ACCESS_IDLE_FACTOR;
+    }
     return (
       baseSpeed *
       this.dwellMultiplier(elapsedTicks) *
