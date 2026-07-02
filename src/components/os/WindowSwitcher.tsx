@@ -14,6 +14,7 @@ const APP_ICON: Record<AppType, string> = {
   vault: '⛁',
   logs: '☰',
   irc: '#',
+  achievements: '♛',
 };
 
 /**

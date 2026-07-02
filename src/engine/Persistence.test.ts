@@ -4,6 +4,7 @@ import { MemoryStorage } from './storage';
 import { useGameStore } from '../store/gameStore';
 import { usePlayerStore } from '../store/playerStore';
 import { useNetworkStore } from '../store/networkStore';
+import { useUIStore } from '../store/uiStore';
 
 // ── Deterministic fixtures ───────────────────────────────────────────────────
 
@@ -305,6 +306,35 @@ describe('export → import round-trip', () => {
     expect(Persistence.exportSlot('nope')).toBe('');
     expect(Persistence.importSlot('{not json')).toBe('');
     expect(Persistence.listSlots()).toHaveLength(0);
+  });
+});
+
+// ── achievements round-trip (regression: re-fired toasts on load) ────────────
+
+describe('achievements persistence', () => {
+  it('saves the UI-store achievements onto the blob and restores them on load', () => {
+    useUIStore.setState({ achievements: ['first_blood', 'veteran'] });
+    const id = Persistence.createSlot('Earned');
+
+    // A later session (or a fresh identity) drops the unlocked set…
+    useUIStore.setState({ achievements: [] });
+    expect(Persistence.load(id)).toBe(true);
+
+    // …and loading the slot brings them back, so checkAchievements() sees them
+    // as already unlocked and won't re-toast.
+    expect(useUIStore.getState().achievements).toEqual([
+      'first_blood',
+      'veteran',
+    ]);
+  });
+
+  it('clears any lingering toasts when a slot is loaded', () => {
+    Persistence.createSlot('Blank');
+    useUIStore.setState({
+      toasts: [{ id: 't1', kind: 'info', title: 'stale', ttl: 5000 }],
+    });
+    Persistence.load();
+    expect(useUIStore.getState().toasts).toHaveLength(0);
   });
 });
 

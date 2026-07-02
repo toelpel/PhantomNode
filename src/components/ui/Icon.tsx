@@ -26,7 +26,8 @@ export type IconName =
   | 'ram'
   | 'proxy'
   | 'crack'
-  | 'disconnect';
+  | 'disconnect'
+  | 'trophy';
 
 interface IconProps {
   name: string;
@@ -185,6 +186,17 @@ const PATHS: Record<IconName, ReactElement> = {
       <line x1="15" y1="12" x2="21" y2="12" />
       <polyline points="9,8 11,12 9,16" />
       <polyline points="15,8 13,12 15,16" />
+    </>
+  ),
+  // Trophy — squared cup on a plinth with side handles.
+  trophy: (
+    <>
+      <path d="M8 4 H16 V9 L13 12 H11 L8 9 Z" />
+      <polyline points="8,5 6,5 6,8 9,9" />
+      <polyline points="16,5 18,5 18,8 15,9" />
+      <line x1="12" y1="12" x2="12" y2="16" />
+      <path d="M9 16 H15 V19 H9 Z" />
+      <line x1="7" y1="20" x2="17" y2="20" />
     </>
   ),
 };

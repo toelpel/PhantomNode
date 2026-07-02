@@ -1,6 +1,7 @@
 import { useGameStore } from '../store/gameStore';
 import { useNetworkStore } from '../store/networkStore';
 import { usePlayerStore } from '../store/playerStore';
+import { useUIStore } from '../store/uiStore';
 import { defaultStorage, type StorageLike } from './storage';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -120,7 +121,9 @@ function snapshot(): SaveBlob {
       vault: player.vault,
       totalHacks: player.totalHacks,
       totalTraceEscapes: player.totalTraceEscapes,
-      achievements: (player as { achievements?: string[] }).achievements ?? [],
+      // Unlocked achievements live in the UI store; keep them on the blob's
+      // `player.achievements` channel so the on-disk shape stays stable.
+      achievements: useUIStore.getState().achievements,
       mastery: player.mastery,
       heat: player.heat,
       credentials: player.credentials,
@@ -195,6 +198,13 @@ function restore(blob: AnyBlob): void {
       'isp-beta',
       'darknet-void',
     ],
+  });
+  // Restore unlocked achievements BEFORE the next tick's checkAchievements()
+  // runs — otherwise every earned trophy re-fires as a fresh toast on load.
+  // Drop any stale toasts from the outgoing session so nothing bleeds across.
+  useUIStore.setState({
+    achievements: blob.player.achievements ?? [],
+    toasts: [],
   });
 }
 
