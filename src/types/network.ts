@@ -34,6 +34,7 @@ export interface LogEntry {
 }
 
 import type { Sector } from './sector';
+import type { SentinelState } from '../engine/SentinelEngine';
 
 /**
  * A persistent foothold left behind after a successful breach — you were
@@ -110,6 +111,12 @@ export interface HackSession {
    * direct-mission completion and deliverable payload requests gate on this.
    */
   objectiveDone?: boolean;
+  /**
+   * The Adaptive Sentinel defending this target, if any (security ≥ 4). An
+   * in-session, per-target AI that reads how you break in and fires telegraphed
+   * countermeasures. Absent on softer targets. See SentinelEngine.
+   */
+  sentinel?: SentinelState;
 }
 
 export interface TraceState {

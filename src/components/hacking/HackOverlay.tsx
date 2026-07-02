@@ -3,8 +3,50 @@ import { useCallback, useEffect } from 'react';
 import { useNetworkStore } from '../../store/networkStore';
 import { SoundEngine } from '../../engine/SoundEngine';
 import { TraceEngine } from '../../engine/TraceEngine';
+import { ARM_THRESHOLD, type SentinelState } from '../../engine/SentinelEngine';
 import { TraceFrame } from '../os/TraceFrame';
 import { traceColor } from '../os/traceColor';
+
+/** Short telegraph label per armed countermeasure, shown in the SENTINEL row. */
+const ARMED_LABEL: Record<NonNullable<SentinelState['armed']>, string> = {
+  trace_surge: 'TRACE SURGE',
+  re_cipher: 'RE-CIPHER',
+  lock_harden: 'LOCK HARDEN',
+  tool_jam: 'TOOL JAM',
+};
+
+/**
+ * The Adaptive Sentinel readout — a confidence bar that reads the player, shown
+ * only on sentinel targets, across every hack phase. When a countermeasure is
+ * armed it flashes the telegraph so the punishment is never a surprise.
+ */
+function SentinelReadout({ sentinel }: { sentinel: SentinelState }) {
+  const pct = Math.min(100, Math.round((sentinel.confidence / ARM_THRESHOLD) * 100));
+  const hot = pct >= 70;
+  const armed = sentinel.armed;
+  return (
+    <div className="flex items-center gap-2 text-[10px] tracking-widest mb-1">
+      <span className={armed ? 'text-danger' : hot ? 'text-[#ffaa00]' : 'text-accent'}>
+        SENTINEL {pct}%
+      </span>
+      <div className="flex-1 h-1 bg-background border border-border overflow-hidden">
+        <div
+          className="h-full"
+          style={{
+            width: `${pct}%`,
+            background: armed ? '#ff3355' : hot ? '#ffaa00' : '#00c8ff',
+            transition: 'width 0.4s linear, background-color 0.3s linear',
+          }}
+        />
+      </div>
+      {armed ? (
+        <span className="text-danger glitch">⚠ {ARMED_LABEL[armed]} INCOMING</span>
+      ) : (
+        <span className="text-muted">reading you</span>
+      )}
+    </div>
+  );
+}
 
 interface HackOverlayProps {
   title: string;
@@ -153,6 +195,7 @@ export function HackOverlay({
               SESSION {session?.id.slice(-6).toUpperCase()}
             </span>
           </div>
+          {session?.sentinel && <SentinelReadout sentinel={session.sentinel} />}
           {footer}
         </div>
       </div>
