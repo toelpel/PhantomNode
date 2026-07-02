@@ -52,6 +52,8 @@ function SentinelReadout({ sentinel }: { sentinel: SentinelState }) {
       </div>
       {armed ? (
         <span className="text-danger glitch">⚠ {ARMED_LABEL[armed]} INCOMING</span>
+      ) : sentinel.blindSpot && !sentinel.firstArmSuppressed ? (
+        <span className="text-primary">◐ BLIND SPOT — maintainer phished</span>
       ) : (
         <span className="text-muted">reading you</span>
       )}

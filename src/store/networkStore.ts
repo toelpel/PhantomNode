@@ -617,9 +617,13 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
       skipBypass,
       objectiveDone: false,
       // Mil-adjacent targets (sec ≥ 4) field an Adaptive Sentinel that reads how
-      // you break in. (A phished maintainer boots it half-blind — wired later.)
+      // you break in. A previously-phished maintainer boots it half-blind.
       sentinel: SentinelEngine.hasSentinel(target)
-        ? SentinelEngine.initial(target)
+        ? SentinelEngine.initial(target, {
+            blindSpot: usePlayerStore
+              .getState()
+              .isMaintainerPhished(targetId, currentTick),
+          })
         : undefined,
     };
     set({
