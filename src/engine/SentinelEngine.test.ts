@@ -25,6 +25,7 @@ function fixture(over: Partial<SentinelState> = {}): SentinelState {
     reCipherNonce: 0,
     lockHardenNonce: 0,
     disruptCooldownUntil: 0,
+    newsPosted: false,
     ...over,
   };
 }

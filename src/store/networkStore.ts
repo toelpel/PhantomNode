@@ -30,6 +30,7 @@ import {
 import { DiscoveryEngine } from '../engine/DiscoveryEngine';
 import { usePlayerStore } from './playerStore';
 import { useUIStore } from './uiStore';
+import { useGameStore } from './gameStore';
 
 const MAX_ROUTE_LENGTH = 8;
 
@@ -63,6 +64,39 @@ function jamToolForPhase(phase: HackPhase, tick: number): boolean {
   const pick = pool[pool.length - 1] ?? sw[0]!;
   useNemesisStore.getState().startCounter(pick.id, tick + SENTINEL_JAM_TICKS);
   return true;
+}
+
+/** Marker subject for the one-shot "first sentinel" intro mail (idempotent). */
+const SENTINEL_INTRO_SUBJECT = 're: the thing watching you break in';
+
+/**
+ * Fire the diegetic onboarding beat the first time the player meets a sentinel.
+ * Idempotent across reloads by checking the (persisted) mailbox for the marker
+ * subject — no new persisted flag needed.
+ */
+function maybeSentinelIntro(targetName: string): void {
+  const game = useGameStore.getState();
+  if (game.mail.some((m) => m.subject === SENTINEL_INTRO_SUBJECT)) return;
+  game.addMail({
+    from: 'GHOST_7',
+    subject: SENTINEL_INTRO_SUBJECT,
+    body: `${targetName} isn't just walls and locks. it runs a sentinel — an AI that watches HOW you work and adapts mid-break. lean on one trick and it learns the trick.
+
+three ways past it, and they stack:
+· don't be predictable — vary your verbs, don't fumble, don't dwell.
+· AI-Disrupter, deployed mid-hack, blinds its read.
+· phish the box's maintainer first and it boots half-asleep.
+
+i've watched it eat sloppier operators than you. mix it up. — G_7`,
+    read: false,
+    faction: 'neutral',
+  });
+  useUIStore.getState().pushToast({
+    kind: 'event',
+    title: 'SENTINEL DETECTED',
+    body: `${targetName} runs an adaptive AI defender. Check your inbox.`,
+    ttl: 5500,
+  });
 }
 
 /** Human-readable line for each sentinel countermeasure (toasts + HUD). */
@@ -365,8 +399,20 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
         }
         break;
     }
+    // The world reacts to the confrontation — once per session, a player-caused
+    // headline (glows green on the ticker) marks the sentinel escalating.
+    if (!next.newsPosted && target) {
+      next = { ...next, newsPosted: true };
+      useGameStore
+        .getState()
+        .addNews(
+          `${target.owner} defensive AI escalates against an intruder`,
+          target.id,
+          true,
+        );
+    }
     set({ session: { ...s, sentinel: next } });
-    SoundEngine.traceWarning();
+    SoundEngine.sentinelStrike();
     useUIStore.getState().pushToast({
       kind: 'warning',
       title: 'SENTINEL COUNTERMEASURE',
@@ -654,6 +700,7 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
       warnedAt70: false,
     });
     SoundEngine.startAmbient();
+    if (session.sentinel) maybeSentinelIntro(target.name);
     if (skipBypass) {
       const left = BackdoorEngine.remainingTicks(target.backdoor, currentTick);
       useUIStore.getState().pushToast({

@@ -43,6 +43,8 @@ export interface SentinelState {
   lockHardenNonce: number;
   /** AI-Disrupter can't be redeployed until this tick (panic button, not off-switch). */
   disruptCooldownUntil: number;
+  /** Set once the session's first countermeasure has posted a news headline. */
+  newsPosted: boolean;
 }
 
 /** Targets at or above this security level defend with a sentinel. */
@@ -123,6 +125,7 @@ export class SentinelEngine {
       reCipherNonce: 0,
       lockHardenNonce: 0,
       disruptCooldownUntil: 0,
+      newsPosted: false,
     };
   }
 
