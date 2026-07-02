@@ -18,11 +18,16 @@ import Anthropic from '@anthropic-ai/sdk';
 import {
   runGeneration,
   emitPoolSource,
+  parseOnlyFlag,
+  filterSpecs,
+  mergePool,
+  availableTypes,
   type BatchGenClient,
   type BatchRequest,
   type BatchResult,
 } from '../src/engine/FileContentGen';
 import { CONTENT_SPECS } from '../src/data/contentSpecs';
+import { FILE_CONTENT_POOL as EXISTING_POOL } from '../src/data/fileContentPool.generated';
 
 const MODEL = 'claude-sonnet-4-6';
 const MAX_TOKENS = 8000;
@@ -83,11 +88,35 @@ const batchClient: BatchGenClient = {
 };
 
 async function main(): Promise<void> {
-  console.log(`Generating ${CONTENT_SPECS.length} document templates via ${MODEL} (Batch API)…`);
-  const { pool, dropped } = await runGeneration(batchClient, CONTENT_SPECS);
+  // `--only bank,corporate` rerolls just those sectors and merges into the
+  // existing pool; no flag regenerates everything and overwrites.
+  const only = parseOnlyFlag(process.argv.slice(2));
+  if (only) {
+    const avail = availableTypes(CONTENT_SPECS);
+    const unknown = only.filter((t) => !avail.includes(t));
+    if (unknown.length > 0) {
+      console.error(
+        `Unknown server type(s): ${unknown.join(', ')}.\nAvailable: ${avail.join(', ')}`,
+      );
+      process.exitCode = 1;
+      return;
+    }
+  }
+
+  const specs = filterSpecs(CONTENT_SPECS, only);
+  console.log(
+    only
+      ? `Rerolling ${only.join(', ')} — ${specs.length} templates via ${MODEL} (Batch API)…`
+      : `Generating all ${specs.length} document templates via ${MODEL} (Batch API)…`,
+  );
+
+  const { pool: fresh, dropped } = await runGeneration(batchClient, specs);
+  // Scoped run: overlay the rerolled sectors onto the committed pool, keeping
+  // every other sector's bodies. Full run: use the fresh pool as-is.
+  const pool = only ? mergePool(EXISTING_POOL, fresh) : fresh;
 
   const total = Object.values(pool).reduce((n, bodies) => n + (bodies?.length ?? 0), 0);
-  console.log(`Accepted ${total} bodies across ${Object.keys(pool).length} server types.`);
+  console.log(`Pool now holds ${total} bodies across ${Object.keys(pool).length} server types.`);
   if (dropped.length > 0) {
     console.warn(`Dropped ${dropped.length} invalid bodies:`);
     for (const d of dropped) console.warn(`  - ${d.customId}: ${d.reason}`);

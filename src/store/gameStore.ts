@@ -145,6 +145,7 @@ const APP_TITLE: Record<AppType, string> = {
   vault: 'vault.exe',
   logs: 'logscrub.exe',
   irc: 'irc.exe',
+  achievements: 'trophies.exe',
 };
 
 const APP_DEFAULT_SIZE: Record<AppType, { width: number; height: number }> = {
@@ -158,6 +159,7 @@ const APP_DEFAULT_SIZE: Record<AppType, { width: number; height: number }> = {
   vault: { width: 680, height: 460 },
   logs: { width: 620, height: 440 },
   irc: { width: 600, height: 420 },
+  achievements: { width: 560, height: 460 },
 };
 
 /**

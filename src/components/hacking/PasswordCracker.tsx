@@ -191,6 +191,8 @@ export function PasswordCracker() {
       const rawBump = WRONG_TRACE_BUMP + misses * 2;
       const bump = lockout ? Math.min(12, rawBump) : rawBump;
       useNetworkStore.getState().bumpTrace(bump);
+      // A missed lock is a tell the sentinel reads (no-op off sentinel targets).
+      useNetworkStore.getState().feedSentinel('fumble');
       totalMissesRef.current += 1;
       const nextMisses = misses + 1;
       setMisses(nextMisses);

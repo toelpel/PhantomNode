@@ -11,7 +11,15 @@ import type {
 import { WORLD_SERVERS, getServerById } from '../data/servers';
 import { NPC_COLORS, NPC_HANDLES } from '../data/npc';
 import { TraceEngine } from '../engine/TraceEngine';
+import {
+  SentinelEngine,
+  SURGE_MULT,
+  SURGE_TICKS,
+  type SentinelTell,
+  type Countermeasure,
+} from '../engine/SentinelEngine';
 import { LogEngine } from '../engine/LogEngine';
+import { LanEngine } from '../engine/LanEngine';
 import { BackdoorEngine } from '../engine/BackdoorEngine';
 import { SoundEngine } from '../engine/SoundEngine';
 import {
@@ -22,8 +30,82 @@ import {
 import { DiscoveryEngine } from '../engine/DiscoveryEngine';
 import { usePlayerStore } from './playerStore';
 import { useUIStore } from './uiStore';
+import { useGameStore } from './gameStore';
 
 const MAX_ROUTE_LENGTH = 8;
+
+/** Ticks between passive "dwell" tells fed to a live sentinel. */
+const DWELL_TELL_INTERVAL = 3;
+
+/** How long a sentinel TOOL JAM keeps a tool offline. */
+const SENTINEL_JAM_TICKS = 45;
+
+/** Software category the sentinel jams for the phase the player is in. */
+const JAM_CATEGORY_BY_PHASE: Partial<Record<HackPhase, string>> = {
+  proxies: 'proxy_bypass',
+  password: 'password_cracker',
+  cleaning: 'log_deleter',
+};
+
+/**
+ * TOOL JAM application: knock the tool the player is leaning on this phase
+ * offline via GHOST_7's counter-strike channel (which the minigames already
+ * respect through `disabledToolId`). Returns false if there's nothing to jam,
+ * so the caller can fall back to a trace surge.
+ */
+function jamToolForPhase(phase: HackPhase, tick: number): boolean {
+  const sw = usePlayerStore.getState().software;
+  if (sw.length === 0) return false;
+  const preferred = JAM_CATEGORY_BY_PHASE[phase];
+  const lanFirst = phase === 'access' ? sw.filter((x) => x.category === 'lan') : [];
+  const inCat = preferred ? sw.filter((x) => x.category === preferred) : [];
+  const pool = inCat.length ? inCat : lanFirst.length ? lanFirst : sw;
+  // Catalog is ~ascending version, so the last entry is the player's best.
+  const pick = pool[pool.length - 1] ?? sw[0]!;
+  useNemesisStore.getState().startCounter(pick.id, tick + SENTINEL_JAM_TICKS);
+  return true;
+}
+
+/** Marker subject for the one-shot "first sentinel" intro mail (idempotent). */
+const SENTINEL_INTRO_SUBJECT = 're: the thing watching you break in';
+
+/**
+ * Fire the diegetic onboarding beat the first time the player meets a sentinel.
+ * Idempotent across reloads by checking the (persisted) mailbox for the marker
+ * subject — no new persisted flag needed.
+ */
+function maybeSentinelIntro(targetName: string): void {
+  const game = useGameStore.getState();
+  if (game.mail.some((m) => m.subject === SENTINEL_INTRO_SUBJECT)) return;
+  game.addMail({
+    from: 'GHOST_7',
+    subject: SENTINEL_INTRO_SUBJECT,
+    body: `${targetName} isn't just walls and locks. it runs a sentinel — an AI that watches HOW you work and adapts mid-break. lean on one trick and it learns the trick.
+
+three ways past it, and they stack:
+· don't be predictable — vary your verbs, don't fumble, don't dwell.
+· AI-Disrupter, deployed mid-hack, blinds its read.
+· phish the box's maintainer first and it boots half-asleep.
+
+i've watched it eat sloppier operators than you. mix it up. — G_7`,
+    read: false,
+    faction: 'neutral',
+  });
+  useUIStore.getState().pushToast({
+    kind: 'event',
+    title: 'SENTINEL DETECTED',
+    body: `${targetName} runs an adaptive AI defender. Check your inbox.`,
+    ttl: 5500,
+  });
+}
+
+/** Human-readable line for each sentinel countermeasure (toasts + HUD). */
+const MEASURE_LABEL: Record<Countermeasure, string> = {
+  trace_surge: 'TRACE SURGE — the trace is racing.',
+  re_cipher: 'RE-CIPHER — the proxy layer just rebuilt harder.',
+  lock_harden: 'LOCK HARDEN — an internal lock just upgraded.',
+  tool_jam: 'TOOL JAM — one of your tools is offline.',
+};
 
 /**
  * Initial discovery set. Gateway is yours; the two ISPs you uplink through
@@ -88,6 +170,12 @@ interface NetworkState {
   hardenServer: (id: string) => void;
   softenServer: (id: string) => void;
   /**
+   * Put a sector side-channel on cooldown for a server (per channel id). Called
+   * when the player pulls a freelance channel in the AccessTerminal so it can't
+   * be farmed by reconnecting. Persists with the server. See SideChannelEngine.
+   */
+  lockSideChannel: (serverId: string, channelId: string, untilTick: number) => void;
+  /**
    * Periodic global decay — every reinforced server drifts one notch back
    * toward its baseline. Called from gameStore.tick every ~1500 ticks.
    * Prevents the world from ratcheting up forever even if the player never
@@ -111,6 +199,16 @@ interface NetworkState {
    * incantation that previously lived in three places.
    */
   bumpTrace: (n: number) => void;
+  /**
+   * Feed the session's Adaptive Sentinel a tell (dwell / fumble / repeat /
+   * noisy). No-op when the target has no sentinel. Telegraphs on the tick it
+   * arms a countermeasure.
+   */
+  feedSentinel: (tell: SentinelTell) => void;
+  /** Fire the armed sentinel countermeasure if its telegraph has elapsed. */
+  fireSentinelIfReady: () => void;
+  /** AI-Disrupter counterplay — blind the session's sentinel (drop + disarm). */
+  deploySentinelDisrupt: (toolVersion: number) => void;
   startHack: (missionId: string | null, currentTick: number) => void;
   setPhase: (phase: HackPhase) => void;
   setPhaseProgress: (p: number) => void;
@@ -241,6 +339,108 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
       };
     }),
 
+  feedSentinel: (tell) => {
+    const s = get().session;
+    if (!s?.sentinel) return;
+    const before = s.sentinel;
+    const after = SentinelEngine.observe(before, tell, get().currentTick);
+    set({ session: { ...s, sentinel: after } });
+    // A fresh arm just landed — telegraph it one tick before it fires.
+    if (before.armed === null && after.armed !== null) {
+      SoundEngine.traceWarning();
+      useUIStore.getState().pushToast({
+        kind: 'warning',
+        title: 'SENTINEL LOCKING ON',
+        body: `${MEASURE_LABEL[after.armed]} imminent — change your approach or blind it.`,
+        ttl: 3500,
+      });
+    }
+  },
+
+  fireSentinelIfReady: () => {
+    const s = get().session;
+    if (!s?.sentinel) return;
+    const tick = get().currentTick;
+    if (!SentinelEngine.readyToFire(s.sentinel, tick)) return;
+    const { state, measure } = SentinelEngine.fire(s.sentinel, tick);
+    const phase = s.phase;
+    const target = get().servers.find((sv) => sv.id === s.targetServerId);
+    let next = state;
+    // The measure the sentinel *wanted* may not apply in the current phase (you
+    // can't re-cipher a proxy you've already cleared); it downgrades to a trace
+    // surge so a fired countermeasure is never a no-op.
+    let applied: Countermeasure = measure;
+    const surge = () => {
+      next = { ...next, surgeUntilTick: tick + SURGE_TICKS };
+    };
+    switch (measure) {
+      case 'trace_surge':
+        surge();
+        break;
+      case 're_cipher':
+        if (phase === 'proxies') next = { ...next, reCipherNonce: next.reCipherNonce + 1 };
+        else {
+          applied = 'trace_surge';
+          surge();
+        }
+        break;
+      case 'lock_harden':
+        if (phase === 'access' && target && LanEngine.hasLan(target)) {
+          next = { ...next, lockHardenNonce: next.lockHardenNonce + 1 };
+        } else {
+          applied = 'trace_surge';
+          surge();
+        }
+        break;
+      case 'tool_jam':
+        if (!jamToolForPhase(phase, tick)) {
+          applied = 'trace_surge';
+          surge();
+        }
+        break;
+    }
+    // The world reacts to the confrontation — once per session, a player-caused
+    // headline (glows green on the ticker) marks the sentinel escalating.
+    if (!next.newsPosted && target) {
+      next = { ...next, newsPosted: true };
+      useGameStore
+        .getState()
+        .addNews(
+          `${target.owner} defensive AI escalates against an intruder`,
+          target.id,
+          true,
+        );
+    }
+    set({ session: { ...s, sentinel: next } });
+    SoundEngine.sentinelStrike();
+    useUIStore.getState().pushToast({
+      kind: 'warning',
+      title: 'SENTINEL COUNTERMEASURE',
+      body: MEASURE_LABEL[applied],
+      ttl: 3500,
+    });
+  },
+
+  deploySentinelDisrupt: (toolVersion) => {
+    const s = get().session;
+    if (!s?.sentinel) return;
+    const tick = get().currentTick;
+    if (!SentinelEngine.canDisrupt(s.sentinel, tick)) return;
+    set({
+      session: {
+        ...s,
+        sentinel: SentinelEngine.disrupt(s.sentinel, toolVersion, tick),
+      },
+    });
+    SoundEngine.proxyCrunch();
+    useUIStore.getState().pushToast({
+      kind: 'success',
+      title: 'SENTINEL BLINDED',
+      body: 'AI-Disrupter dropped its read and cleared any pending countermeasure.',
+      ttl: 3000,
+    });
+  },
+
   setHackedServer: (id) => {
     set((s) => ({
       servers: s.servers.map((srv) =>
@@ -262,6 +462,21 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
     );
     harvested.forEach((nbId) => get().discoverServer(nbId));
   },
+
+  lockSideChannel: (serverId, channelId, untilTick) =>
+    set((s) => ({
+      servers: s.servers.map((srv) =>
+        srv.id === serverId
+          ? {
+              ...srv,
+              sideChannelCooldowns: {
+                ...srv.sideChannelCooldowns,
+                [channelId]: untilTick,
+              },
+            }
+          : srv,
+      ),
+    })),
 
   hardenServer: (id) =>
     set((s) => ({
@@ -468,6 +683,15 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
       phaseProgress: 0,
       skipBypass,
       objectiveDone: false,
+      // Mil-adjacent targets (sec ≥ 4) field an Adaptive Sentinel that reads how
+      // you break in. A previously-phished maintainer boots it half-blind.
+      sentinel: SentinelEngine.hasSentinel(target)
+        ? SentinelEngine.initial({
+            blindSpot: usePlayerStore
+              .getState()
+              .isMaintainerPhished(targetId, currentTick),
+          })
+        : undefined,
     };
     set({
       session,
@@ -476,6 +700,7 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
       warnedAt70: false,
     });
     SoundEngine.startAmbient();
+    if (session.sentinel) maybeSentinelIntro(target.name);
     if (skipBypass) {
       const left = BackdoorEngine.remainingTicks(target.backdoor, currentTick);
       useUIStore.getState().pushToast({
@@ -725,14 +950,19 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
   tickTrace: (delta) => {
     const { session } = get();
     if (!session || !session.connected) return;
+    const tick = get().currentTick;
     // Live rate: the base (security × route, fixed at connect) escalates the
     // longer you dwell and runs hotter mid-breach than while handshaking.
-    const elapsed = get().currentTick - session.startedAtTick;
-    const rate = TraceEngine.effectiveSpeed(
+    const elapsed = tick - session.startedAtTick;
+    let rate = TraceEngine.effectiveSpeed(
       session.traceSpeed,
       elapsed,
       session.phase,
     );
+    // A fired sentinel TRACE SURGE accelerates the trace for its window.
+    if (session.sentinel && tick < session.sentinel.surgeUntilTick) {
+      rate *= SURGE_MULT;
+    }
     const next = TraceEngine.tick(session.traceProgress, rate * delta);
     const state = get();
     if (next >= 40 && !state.warnedAt40) {
@@ -744,6 +974,15 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
       set({ warnedAt70: true });
     }
     set({ session: { ...session, traceProgress: next } });
+
+    // The sentinel reads the clock: dwelling on a live connection feeds it, and
+    // any telegraphed countermeasure fires once its warning tick has elapsed.
+    if (session.sentinel && next < 100) {
+      if (elapsed > 0 && elapsed % DWELL_TELL_INTERVAL === 0) {
+        get().feedSentinel('dwell');
+      }
+      get().fireSentinelIfReady();
+    }
 
     if (next >= 100) {
       // Forced disconnect, escalation begins.

@@ -294,6 +294,19 @@ export class SoundEngine {
     setTimeout(() => this.beep(220, 0.18, 'square', 0.06), 440);
   }
 
+  /**
+   * Adaptive Sentinel countermeasure cue — a cold "it noticed" snap: a high
+   * blip dropping into a detuned sawtooth dyad. Mechanical and distinct from the
+   * trace's flat square pulses, so the player feels the AI adapt without looking.
+   */
+  static sentinelStrike() {
+    Haptics.warning();
+    if (!this.enabled) return;
+    this.beep(1200, 0.09, 'triangle', 0.05);
+    setTimeout(() => this.beep(720, 0.16, 'sawtooth', 0.05), 90);
+    setTimeout(() => this.beep(680, 0.16, 'sawtooth', 0.04), 110);
+  }
+
   static gatewaySeized() {
     Haptics.heavy();
     if (!this.enabled) return;

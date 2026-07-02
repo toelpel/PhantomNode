@@ -125,6 +125,12 @@ interface PlayerState {
     pretext: PhishPretext,
     currentTick: number,
   ) => boolean;
+  /**
+   * Has the player socially-engineered this target's maintainer? True if a
+   * phished credential is held for the server (any active pretext also counts).
+   * Used to boot the target's AI Sentinel half-blind (SentinelEngine).
+   */
+  isMaintainerPhished: (serverId: string, currentTick: number) => boolean;
   resetAll: () => void;
 }
 
@@ -482,6 +488,12 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
         f.serverId === serverId &&
         f.pretext === pretext &&
         f.untilTick > currentTick,
+    ),
+
+  isMaintainerPhished: (serverId, currentTick) =>
+    get().credentials.some((c) => c.serverId === serverId) ||
+    get().pretextFlags.some(
+      (f) => f.serverId === serverId && f.untilTick > currentTick,
     ),
 
   burnBestSoftware: () => {

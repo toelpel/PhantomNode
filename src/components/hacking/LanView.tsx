@@ -5,7 +5,8 @@ import { usePlayerStore } from '../../store/playerStore';
 import { getServerById } from '../../data/servers';
 import { SoundEngine } from '../../engine/SoundEngine';
 import { LanEngine } from '../../engine/LanEngine';
-import type { LanNode, LanState, LanVerb } from '../../types/lan';
+import { disabledToolId } from '../../engine/Nemesis';
+import type { LanGraph, LanNode, LanState, LanVerb } from '../../types/lan';
 import { HackOverlay } from './HackOverlay';
 
 /** Stable seed so a target's internal LAN is consistent across attempts. */
@@ -31,20 +32,40 @@ export function LanView() {
   const setPhase = useNetworkStore((s) => s.setPhase);
   const disconnect = useNetworkStore((s) => s.disconnect);
   const bumpTrace = useNetworkStore((s) => s.bumpTrace);
-  const lanTool = usePlayerStore((s) => s.hasSoftware('lan'));
+  // Respect a sentinel/GHOST_7 TOOL JAM: if the best LAN tool is sabotaged, drop
+  // to the next-best (or none, which makes every verb louder).
+  const lanTool = usePlayerStore((s) => {
+    const ordered = s.usableSoftware('lan');
+    const sabotaged = disabledToolId();
+    return ordered.find((x) => x.id !== sabotaged) ?? ordered[0];
+  });
   const toolVersion = lanTool?.version;
   const lanMastery = usePlayerStore((s) => s.mastery.lan_infil);
   // A clean run (no spikes) counts as a "perfect" completion for mastery.
   const cleanRef = useRef(true);
+  // Last FORCE/SPOOF verb used — repeating the same one back-to-back is a tell
+  // the sentinel reads, so alternating them is a real tactic (no-op off sentinel).
+  const lastAttemptRef = useRef<LanVerb | null>(null);
 
   const target = session ? getServerById(session.targetServerId) : null;
-  const graph = useMemo(
-    () => (target ? LanEngine.graphFor(target, LAN_SEED) : null),
-    [target],
+  // Graph lives in state (not a memo) so a sentinel LOCK HARDEN can mutate one
+  // lock mid-run. Seeded once from the stable target — the map never reshuffles.
+  const [graph, setGraph] = useState<LanGraph | null>(() =>
+    target ? LanEngine.graphFor(target, LAN_SEED) : null,
   );
   const [lan, setLan] = useState<LanState | null>(
     graph ? LanEngine.initialState(graph) : null,
   );
+
+  // Apply each fired sentinel LOCK HARDEN exactly once (guarded by a nonce).
+  const lockHardenNonce = session?.sentinel?.lockHardenNonce ?? 0;
+  const hardenAppliedRef = useRef(0);
+  useEffect(() => {
+    if (lockHardenNonce > hardenAppliedRef.current && graph && lan) {
+      hardenAppliedRef.current = lockHardenNonce;
+      setGraph((g) => (g ? LanEngine.hardenOne(g, lan) : g));
+    }
+  }, [lockHardenNonce, graph, lan]);
 
   // Objective reached → drop an implant beat, then hand off to log-scrub, which
   // flows into the normal completion path on a clean disconnect.
@@ -88,6 +109,16 @@ export function LanView() {
       { toolVersion, mastery: lanMastery },
     );
     if (!r.ok) return;
+    // Feed the sentinel: a spike is a fumble; repeating the same break verb
+    // (FORCE/SPOOF) back-to-back is a predictable pattern it locks onto.
+    if (r.spiked) {
+      useNetworkStore.getState().feedSentinel('fumble');
+    } else if (verb === 'force' || verb === 'spoof') {
+      if (lastAttemptRef.current === verb) {
+        useNetworkStore.getState().feedSentinel('repeat');
+      }
+      lastAttemptRef.current = verb;
+    }
     if (r.spiked) {
       cleanRef.current = false;
       SoundEngine.traceWarning();
