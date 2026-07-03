@@ -1,4 +1,4 @@
-import type { WorldServer } from '../types/network';
+import { ArchetypeEngine, type ArchetypeInput } from './ArchetypeEngine';
 
 /**
  * The Adaptive Sentinel — an in-session, per-target AI that reads *how* the
@@ -47,7 +47,11 @@ export interface SentinelState {
   newsPosted: boolean;
 }
 
-/** Targets at or above this security level defend with a sentinel. */
+/**
+ * Legacy floor — kept for reference/back-compat. Sentinel presence is now
+ * decided by the target's archetype (ArchetypeEngine), not this threshold, so
+ * a Maze at sec 5 can lack a sentinel while an Adaptive at sec 1 has one.
+ */
 export const SENTINEL_MIN_SECURITY = 4;
 
 /** Per-tell confidence gain. Fumbling and repeating read louder than dwelling. */
@@ -103,15 +107,28 @@ const TELL_MEASURE: Record<SentinelTell, Countermeasure> = {
 const TELL_PRIORITY: SentinelTell[] = ['fumble', 'repeat', 'noisy', 'dwell'];
 
 export class SentinelEngine {
-  /** Pure predicate: does this target field a sentinel? Mirrors LanEngine.hasLan. */
-  static hasSentinel(server: Pick<WorldServer, 'securityLevel'>): boolean {
-    return server.securityLevel >= SENTINEL_MIN_SECURITY;
+  /**
+   * Does this target field a sentinel? Decided by its archetype, not its raw
+   * security level — Fortress and Adaptive defend with one; Maze/Watched/Legacy
+   * don't. Mirrors LanEngine.hasLan.
+   */
+  static hasSentinel(server: ArchetypeInput): boolean {
+    return ArchetypeEngine.profileFor(server).hasSentinel;
   }
 
-  static initial(opts: { blindSpot?: boolean } = {}): SentinelState {
+  /**
+   * A fresh sentinel. `startBias` (from the archetype profile) is added to the
+   * baseline suspicion, so an Adaptive target boots hotter than a Fortress. A
+   * blind-spot (phished maintainer) always starts at 0 regardless of bias.
+   */
+  static initial(opts: { blindSpot?: boolean; startBias?: number } = {}): SentinelState {
     const blindSpot = !!opts.blindSpot;
+    const base = Math.max(
+      0,
+      Math.min(ARM_THRESHOLD, BASE_CONFIDENCE + (opts.startBias ?? 0)),
+    );
     return {
-      confidence: blindSpot ? 0 : BASE_CONFIDENCE,
+      confidence: blindSpot ? 0 : base,
       tells: { ...ZERO_TELLS },
       armed: null,
       telegraphedAtTick: null,

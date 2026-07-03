@@ -20,6 +20,7 @@ import {
 } from '../engine/SentinelEngine';
 import { LogEngine } from '../engine/LogEngine';
 import { LanEngine } from '../engine/LanEngine';
+import { ArchetypeEngine } from '../engine/ArchetypeEngine';
 import { BackdoorEngine } from '../engine/BackdoorEngine';
 import { SoundEngine } from '../engine/SoundEngine';
 import {
@@ -667,6 +668,10 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
     // access. Skipping the hot mid-breach phases is its own trace discount.
     const skipBypass = BackdoorEngine.isLive(target.backdoor, currentTick);
 
+    // This target's personality — decides Sentinel presence / start heat here,
+    // and (in later slices) the LAN gate and phishing wariness.
+    const archetypeProfile = ArchetypeEngine.profileFor(target);
+
     const session: HackSession = {
       id: `sess-${Date.now()}`,
       missionId,
@@ -683,13 +688,16 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
       phaseProgress: 0,
       skipBypass,
       objectiveDone: false,
-      // Mil-adjacent targets (sec ≥ 4) field an Adaptive Sentinel that reads how
-      // you break in. A previously-phished maintainer boots it half-blind.
-      sentinel: SentinelEngine.hasSentinel(target)
+      // Whether this target fields an Adaptive Sentinel — and how hot it boots —
+      // is decided by its archetype, not its raw security level (Fortress &
+      // Adaptive defend; Adaptive boots hotter). A previously-phished maintainer
+      // still boots it half-blind.
+      sentinel: archetypeProfile.hasSentinel
         ? SentinelEngine.initial({
             blindSpot: usePlayerStore
               .getState()
               .isMaintainerPhished(targetId, currentTick),
+            startBias: archetypeProfile.sentinelStartBias,
           })
         : undefined,
     };

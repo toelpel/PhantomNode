@@ -1,0 +1,111 @@
+import { describe, it, expect } from 'vitest';
+import {
+  ArchetypeEngine,
+  ARCHETYPE_PROFILES,
+  type ServerArchetype,
+} from './ArchetypeEngine';
+import type { ServerType } from '../types/network';
+
+const ALL_TYPES: ServerType[] = [
+  'gateway',
+  'isp',
+  'academic',
+  'corporate',
+  'bank',
+  'government',
+  'darknet',
+  'cloud',
+  'iot',
+  'exchange',
+  'mesh',
+];
+
+const ALL_ARCHETYPES: ServerArchetype[] = [
+  'fortress',
+  'maze',
+  'watched',
+  'legacy',
+  'adaptive',
+];
+
+describe('ArchetypeEngine.resolve', () => {
+  it('derives a valid default archetype for every server type', () => {
+    for (const type of ALL_TYPES) {
+      const a = ArchetypeEngine.resolve({ type });
+      expect(ALL_ARCHETYPES).toContain(a);
+    }
+  });
+
+  it('maps the landmark types to their intended default', () => {
+    expect(ArchetypeEngine.resolve({ type: 'bank' })).toBe('fortress');
+    expect(ArchetypeEngine.resolve({ type: 'government' })).toBe('fortress');
+    expect(ArchetypeEngine.resolve({ type: 'corporate' })).toBe('maze');
+    expect(ArchetypeEngine.resolve({ type: 'mesh' })).toBe('maze');
+    expect(ArchetypeEngine.resolve({ type: 'iot' })).toBe('maze');
+    expect(ArchetypeEngine.resolve({ type: 'academic' })).toBe('watched');
+    expect(ArchetypeEngine.resolve({ type: 'isp' })).toBe('legacy');
+    expect(ArchetypeEngine.resolve({ type: 'cloud' })).toBe('adaptive');
+    expect(ArchetypeEngine.resolve({ type: 'exchange' })).toBe('adaptive');
+  });
+
+  it('lets an explicit archetype override the type default (save-compat + A5)', () => {
+    // A bank is a Fortress by default; an explicit assignment wins.
+    expect(ArchetypeEngine.resolve({ type: 'bank', archetype: 'legacy' })).toBe('legacy');
+    expect(ArchetypeEngine.resolve({ type: 'isp', archetype: 'adaptive' })).toBe('adaptive');
+  });
+
+  it('resolves a server with no archetype field (old save) without throwing', () => {
+    // Simulates a persisted WorldServer from before the field existed.
+    const legacyServer = { type: 'corporate' as ServerType };
+    expect(() => ArchetypeEngine.resolve(legacyServer)).not.toThrow();
+    expect(ArchetypeEngine.profileFor(legacyServer).archetype).toBeDefined();
+  });
+});
+
+describe('ArchetypeEngine.profileFor', () => {
+  it('returns the tuning profile for the resolved archetype', () => {
+    expect(ArchetypeEngine.profileFor({ type: 'bank' })).toBe(ARCHETYPE_PROFILES.fortress);
+    expect(ArchetypeEngine.profileFor({ type: 'corporate' })).toBe(ARCHETYPE_PROFILES.maze);
+    expect(
+      ArchetypeEngine.profileFor({ type: 'corporate', archetype: 'adaptive' }),
+    ).toBe(ARCHETYPE_PROFILES.adaptive);
+  });
+
+  it('gives every archetype a complete, well-formed profile', () => {
+    for (const a of ALL_ARCHETYPES) {
+      const p = ARCHETYPE_PROFILES[a];
+      expect(p.archetype).toBe(a);
+      expect(typeof p.hasSentinel).toBe('boolean');
+      expect(p.sentinelStartBias).toBeGreaterThanOrEqual(0);
+      expect(p.phishWariness).toBeGreaterThanOrEqual(0);
+      expect(p.phishWariness).toBeLessThanOrEqual(1);
+      expect(['cash', 'info']).toContain(p.yieldType);
+    }
+  });
+});
+
+describe('archetype personalities (A1 levers)', () => {
+  it('only Fortress and Adaptive field a Sentinel', () => {
+    expect(ARCHETYPE_PROFILES.fortress.hasSentinel).toBe(true);
+    expect(ARCHETYPE_PROFILES.adaptive.hasSentinel).toBe(true);
+    expect(ARCHETYPE_PROFILES.maze.hasSentinel).toBe(false);
+    expect(ARCHETYPE_PROFILES.watched.hasSentinel).toBe(false);
+    expect(ARCHETYPE_PROFILES.legacy.hasSentinel).toBe(false);
+  });
+
+  it('Adaptive boots hotter than Fortress', () => {
+    expect(ARCHETYPE_PROFILES.adaptive.sentinelStartBias).toBeGreaterThan(
+      ARCHETYPE_PROFILES.fortress.sentinelStartBias,
+    );
+  });
+
+  it('Legacy is the info-yielding archetype (feeds the Investigation Board)', () => {
+    expect(ARCHETYPE_PROFILES.legacy.yieldType).toBe('info');
+    expect(ARCHETYPE_PROFILES.fortress.yieldType).toBe('cash');
+  });
+
+  it('Maze is the one that opens into a LAN (consumed in A2)', () => {
+    expect(ARCHETYPE_PROFILES.maze.hasLan).toBe(true);
+    expect(ARCHETYPE_PROFILES.fortress.hasLan).toBe(false);
+  });
+});

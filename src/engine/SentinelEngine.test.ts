@@ -1,7 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
   SentinelEngine,
-  SENTINEL_MIN_SECURITY,
   ARM_THRESHOLD,
   BASE_CONFIDENCE,
   POST_FIRE_CONFIDENCE,
@@ -42,10 +41,24 @@ function feed(
 }
 
 describe('SentinelEngine.hasSentinel', () => {
-  it('fields a sentinel only at or above the min security level', () => {
-    expect(SentinelEngine.hasSentinel({ securityLevel: 3 })).toBe(false);
-    expect(SentinelEngine.hasSentinel({ securityLevel: SENTINEL_MIN_SECURITY })).toBe(true);
-    expect(SentinelEngine.hasSentinel({ securityLevel: 5 })).toBe(true);
+  it('fields a sentinel by archetype, not by security level', () => {
+    // The gate reads only the archetype (via type) — security level is
+    // irrelevant here, which is the whole point of the decoupling.
+    // Fortress & Adaptive defend (bank, cloud) …
+    expect(SentinelEngine.hasSentinel({ type: 'bank' })).toBe(true);
+    expect(SentinelEngine.hasSentinel({ type: 'cloud' })).toBe(true);
+    // … Maze / Watched / Legacy don't (corporate, academic, isp).
+    expect(SentinelEngine.hasSentinel({ type: 'corporate' })).toBe(false);
+    expect(SentinelEngine.hasSentinel({ type: 'academic' })).toBe(false);
+    expect(SentinelEngine.hasSentinel({ type: 'isp' })).toBe(false);
+  });
+
+  it('respects an explicit archetype override', () => {
+    // A corporate box is a Maze by default (no sentinel) — override to fortress.
+    expect(SentinelEngine.hasSentinel({ type: 'corporate' })).toBe(false);
+    expect(
+      SentinelEngine.hasSentinel({ type: 'corporate', archetype: 'fortress' }),
+    ).toBe(true);
   });
 });
 
@@ -58,6 +71,21 @@ describe('SentinelEngine.initial', () => {
     const blind = SentinelEngine.initial({ blindSpot: true });
     expect(blind.confidence).toBeLessThan(BASE_CONFIDENCE);
     expect(blind.blindSpot).toBe(true);
+  });
+
+  it('boots hotter with a positive start bias (Adaptive)', () => {
+    const hot = SentinelEngine.initial({ startBias: 25 });
+    expect(hot.confidence).toBe(BASE_CONFIDENCE + 25);
+    expect(hot.confidence).toBeGreaterThan(SentinelEngine.initial().confidence);
+  });
+
+  it('a blind spot ignores the start bias entirely', () => {
+    expect(SentinelEngine.initial({ blindSpot: true, startBias: 25 }).confidence).toBe(0);
+  });
+
+  it('clamps the biased start into the valid confidence band', () => {
+    expect(SentinelEngine.initial({ startBias: 9999 }).confidence).toBe(ARM_THRESHOLD);
+    expect(SentinelEngine.initial({ startBias: -9999 }).confidence).toBe(0);
   });
 });
 
