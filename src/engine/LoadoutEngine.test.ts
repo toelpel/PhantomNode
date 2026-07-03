@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { LoadoutEngine } from './LoadoutEngine';
+import { LoadoutEngine, MAX_LOADOUT_SLOTS } from './LoadoutEngine';
 import type { PlayerHardware, Software, SoftwareCategory } from '../types/player';
 
 const hw = (over: Partial<PlayerHardware> = {}): PlayerHardware => ({
@@ -35,9 +35,19 @@ describe('LoadoutEngine slots + validate', () => {
     expect(LoadoutEngine.totalSlots([sw('a', 'proxy_bypass', 1), sw('b', 'lan', 1)])).toBe(2);
   });
 
-  it('the cap is cpuSlots, floored at 1', () => {
+  it('the cap is cpuSlots, floored at 1 and hard-capped at MAX_LOADOUT_SLOTS', () => {
     expect(LoadoutEngine.capFor(hw({ cpuSlots: 3 }))).toBe(3);
     expect(LoadoutEngine.capFor(hw({ cpuSlots: 0 }))).toBe(1);
+    // Buying slots past the cap doesn't add tool slots — the decision survives.
+    expect(LoadoutEngine.capFor(hw({ cpuSlots: 12 }))).toBe(MAX_LOADOUT_SLOTS);
+  });
+
+  it('the constraint still bites at max hardware (fewer slots than tool categories)', () => {
+    // There are 9 SoftwareCategory kinds; the cap must stay below that so a
+    // maxed gateway can never bring one of everything.
+    const CATEGORY_COUNT = 9;
+    expect(MAX_LOADOUT_SLOTS).toBeLessThan(CATEGORY_COUNT);
+    expect(LoadoutEngine.capFor(hw({ cpuSlots: 999 }))).toBe(MAX_LOADOUT_SLOTS);
   });
 
   it('validates a kit against the slot budget', () => {

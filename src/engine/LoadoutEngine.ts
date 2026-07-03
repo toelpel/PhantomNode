@@ -22,6 +22,16 @@ export interface LoadoutCheck {
   cap: number;
 }
 
+/**
+ * Hard ceiling on how many tools you can BRING, independent of how much CPU you
+ * buy. This is what keeps the loadout a decision at max hardware: with fewer
+ * slots than there are tool categories, you always leave something behind.
+ * Buying cpuSlots past this still raises the CPU compute budget
+ * (cpuSlots × cpuLevel) so heavier tools run — hardware buys DEPTH, not breadth.
+ * The single lever to retune how hard the constraint bites.
+ */
+export const MAX_LOADOUT_SLOTS = 4;
+
 // Priority when auto-filling a default kit — the tools a typical breach leans on
 // first (front door + access), then the situational ones.
 const DEFAULT_PRIORITY: SoftwareCategory[] = [
@@ -47,9 +57,13 @@ export const LoadoutEngine = {
     return tools.reduce((n, t) => n + this.slotsCost(t), 0);
   },
 
-  /** The per-hack tool-slot cap for this gateway (cpuSlots, floored at 1). */
+  /**
+   * The per-hack tool-slot cap: your cpuSlots, but never more than
+   * MAX_LOADOUT_SLOTS — so the choice survives a maxed-out gateway. cpuSlots
+   * bought past the cap still power the tools you DO bring (compute depth).
+   */
   capFor(hw: PlayerHardware): number {
-    return Math.max(1, hw.cpuSlots);
+    return Math.max(1, Math.min(MAX_LOADOUT_SLOTS, hw.cpuSlots));
   },
 
   /** Does this set of tools fit the gateway's slot budget? */
