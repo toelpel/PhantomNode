@@ -28,14 +28,16 @@ describe('gameStore leads (Investigation Board)', () => {
     ...over,
   });
 
-  it('starts with an empty board', () => {
-    expect(useGameStore.getState().leads).toHaveLength(0);
+  it('starts seeded with the authored Phantom Node thread opener', () => {
+    const leads = useGameStore.getState().leads;
+    expect(leads.some((l) => l.threadId === 'phantom-node' && l.step === 1)).toBe(true);
   });
 
   it('addLead pins a lead and dedupes by id', () => {
+    const before = useGameStore.getState().leads.length;
     useGameStore.getState().addLead(fakeLead());
     useGameStore.getState().addLead(fakeLead());
-    expect(useGameStore.getState().leads).toHaveLength(1);
+    expect(useGameStore.getState().leads).toHaveLength(before + 1);
   });
 
   it('followLead reveals the target, spawns a contract, and marks it followed', () => {

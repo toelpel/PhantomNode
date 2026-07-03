@@ -199,7 +199,8 @@ export const useGameStore = create<GameState>((set, get) => ({
   activeApp: null,
   missions: MISSIONS.map((m) => ({ ...m })),
   activeMission: null,
-  leads: [],
+  // Seed the authored Season-1 thread(s) as the opening investigation hook.
+  leads: LeadEngine.seededLeads(),
   news: SEED_NEWS.map((n) => ({ ...n })),
   mail: SEED_MAIL.map((m) => ({ ...m })),
   booted: false,
@@ -658,21 +659,46 @@ export const useGameStore = create<GameState>((set, get) => ({
     }
 
     // Investigation Board: a breach that hands you information (a stolen file, a
-    // trace dossier) can surface a lead pointing at the next target, extracted
-    // from what you just took. (#64)
+    // trace dossier) can surface the next lead in a chain, and completing a
+    // thread's final contract pays off. (#64)
     if (LeadEngine.canDrop(mission.type)) {
       const net = useNetworkStore.getState();
+      const src = {
+        id: mission.id,
+        type: mission.type,
+        targetServerId: mission.targetServerId,
+        threadId: mission.threadId,
+        leadStep: mission.leadStep,
+        leadSubject: mission.leadSubject,
+      };
       const lead = LeadEngine.maybeExtract({
-        mission: {
-          id: mission.id,
-          type: mission.type,
-          targetServerId: mission.targetServerId,
-        },
+        mission: src,
         world: net.servers,
         discoveredIds: new Set(net.discoveredServerIds),
         seed: mission.id,
       });
       if (lead) get().addLead(lead);
+
+      // Thread finale → payoff (authored threads define their own; a finished
+      // procgen chain grants a generic bonus).
+      const payoff = LeadEngine.threadPayoff(src);
+      if (payoff) {
+        get().addCredits(payoff.credits);
+        usePlayerStore.getState().gainRating(payoff.rating);
+        get().addMail({
+          from: payoff.mailFrom,
+          subject: payoff.mailSubject,
+          body: payoff.mailBody,
+          read: false,
+          faction: 'neutral',
+        });
+        useUIStore.getState().pushToast({
+          kind: 'achievement',
+          title: 'THREAD CLOSED',
+          body: `Investigation payoff: ¢${payoff.credits.toLocaleString()} · +${payoff.rating} rep.`,
+          ttl: 6000,
+        });
+      }
     }
   },
 
@@ -809,7 +835,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       activeApp: null,
       missions: MISSIONS.map((m) => ({ ...m })),
       activeMission: null,
-      leads: [],
+      leads: LeadEngine.seededLeads(),
       news: SEED_NEWS.map((n) => ({ ...n })),
       mail: SEED_MAIL.map((m) => ({ ...m })),
       // Fresh game data. Land on the gateway menu — the caller (StartMenu new

@@ -73,6 +73,13 @@ export interface Mission {
   awaitingDelivery?: boolean;
   /** Wrong-payload attempts so far — caps the rep-bleed loop. */
   deliveryAttempts?: number;
+  /** Investigation thread this contract belongs to (set when spawned from a
+   *  followed lead) — completing it continues the chain. See LeadEngine. */
+  threadId?: string;
+  /** 1-based position of this contract within its thread. */
+  leadStep?: number;
+  /** The thread's through-line subject, carried so procgen chains stay on-topic. */
+  leadSubject?: string;
 }
 
 export interface StockTicker {

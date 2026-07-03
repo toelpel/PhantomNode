@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { LeadEngine } from './LeadEngine';
+import { LeadEngine, PROCGEN_THREAD_STEPS } from './LeadEngine';
+import { LEAD_THREADS } from '../data/leadThreads';
 import type { SecurityLevel, WorldServer } from '../types/network';
 import type { Sector } from '../types/sector';
 
@@ -88,6 +89,127 @@ describe('LeadEngine.maybeExtract', () => {
   it('is deterministic per (source, seed)', () => {
     expect(extract()!.revealServerId).toBe(extract()!.revealServerId);
   });
+
+  it('caps a procgen chain at PROCGEN_THREAD_STEPS', () => {
+    // A contract already at the final procgen step drops no further lead.
+    const atCap = extract({
+      mission: {
+        id: 'm-1',
+        type: 'steal_file',
+        targetServerId: 'src',
+        threadId: 'm-1',
+        leadStep: PROCGEN_THREAD_STEPS,
+      },
+    });
+    expect(atCap).toBeNull();
+  });
+
+  it('carries the through-line subject along a procgen chain', () => {
+    const lead = extract({
+      mission: {
+        id: 'm-1',
+        type: 'steal_file',
+        targetServerId: 'src',
+        threadId: 'm-1',
+        leadStep: 1,
+        leadSubject: 'Ledger: Orpheus',
+      },
+    });
+    expect(lead!.subject).toBe('Ledger: Orpheus');
+    expect(lead!.step).toBe(2);
+    expect(lead!.threadId).toBe('m-1');
+  });
+});
+
+describe('LeadEngine authored threads (B2)', () => {
+  const thread = LEAD_THREADS[0]!;
+  // A world containing the authored thread's reveal targets, all hidden.
+  const authoredWorld: WorldServer[] = thread.steps.map((s, i) =>
+    makeServer({ id: s.revealServerId, name: `T${i}`, connections: [] }),
+  );
+
+  it('seeds a step-1 lead for every authored thread', () => {
+    const seeded = LeadEngine.seededLeads();
+    expect(seeded.length).toBe(LEAD_THREADS.length);
+    const first = seeded.find((l) => l.threadId === thread.id)!;
+    expect(first.step).toBe(1);
+    expect(first.revealServerId).toBe(thread.steps[0]!.revealServerId);
+    expect(first.followed).toBe(false);
+  });
+
+  it('walks its hand-written steps in order', () => {
+    // Completing the step-1 contract yields the authored step-2 lead, etc.
+    for (let step = 1; step < thread.steps.length; step++) {
+      const lead = LeadEngine.maybeExtract({
+        mission: {
+          id: `ml-lead-${thread.id}-${step}`,
+          type: 'steal_file',
+          targetServerId: thread.steps[step - 1]!.revealServerId,
+          threadId: thread.id,
+          leadStep: step,
+        },
+        world: authoredWorld,
+        discoveredIds: new Set(),
+        seed: 's',
+      });
+      expect(lead!.step).toBe(step + 1);
+      expect(lead!.revealServerId).toBe(thread.steps[step]!.revealServerId);
+      expect(lead!.subject).toBe(thread.steps[step]!.subject);
+    }
+  });
+
+  it('drops no lead past the authored finale', () => {
+    const past = LeadEngine.maybeExtract({
+      mission: {
+        id: 'x',
+        type: 'steal_file',
+        targetServerId: thread.steps.at(-1)!.revealServerId,
+        threadId: thread.id,
+        leadStep: thread.steps.length,
+      },
+      world: authoredWorld,
+      discoveredIds: new Set(),
+      seed: 's',
+    });
+    expect(past).toBeNull();
+  });
+
+  it('pays off only on the authored final step', () => {
+    const base = { id: 'x', type: 'steal_file' as const, targetServerId: 'z', threadId: thread.id };
+    expect(LeadEngine.threadPayoff({ ...base, leadStep: 1 })).toBeNull();
+    const finale = LeadEngine.threadPayoff({ ...base, leadStep: thread.steps.length });
+    expect(finale).not.toBeNull();
+    expect(finale!.credits).toBe(thread.payoff.credits);
+    expect(finale!.mailFrom).toBe(thread.payoff.mailFrom);
+  });
+
+  it('pays a generic bonus at the end of a procgen chain', () => {
+    const payoff = LeadEngine.threadPayoff({
+      id: 'x',
+      type: 'steal_file',
+      targetServerId: 'z',
+      threadId: 'some-procgen-id',
+      leadStep: PROCGEN_THREAD_STEPS,
+    });
+    expect(payoff).not.toBeNull();
+    expect(payoff!.credits).toBeGreaterThan(0);
+    // A non-final procgen step pays nothing.
+    expect(
+      LeadEngine.threadPayoff({
+        id: 'x',
+        type: 'steal_file',
+        targetServerId: 'z',
+        threadId: 'some-procgen-id',
+        leadStep: 1,
+      }),
+    ).toBeNull();
+  });
+
+  it('has no payoff for a contract with no thread context', () => {
+    expect(
+      LeadEngine.threadPayoff({ id: 'x', type: 'steal_file', targetServerId: 'z' }),
+    ).toBeNull();
+  });
 });
 
 describe('LeadEngine.toMission', () => {
@@ -103,5 +225,13 @@ describe('LeadEngine.toMission', () => {
     // Security matches the revealed target.
     const target = world.find((s) => s.id === lead.revealServerId)!;
     expect(mission.securityLevel).toBe(target.securityLevel);
+  });
+
+  it('stamps thread context so completing it continues the chain', () => {
+    const lead = extract()!;
+    const mission = LeadEngine.toMission(lead, world);
+    expect(mission.threadId).toBe(lead.threadId);
+    expect(mission.leadStep).toBe(lead.step);
+    expect(mission.leadSubject).toBe(lead.subject);
   });
 });
