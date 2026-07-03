@@ -125,6 +125,20 @@ export const ARCHETYPE_PROFILES: Record<ServerArchetype, ArchetypeProfile> = {
 };
 
 /**
+ * One diegetic recon line per archetype — the legibility surface shown on the
+ * target panel before connecting, so the player can plan an approach on purpose
+ * instead of discovering the personality by trial and error. Hints at the
+ * reward, not the raw stats.
+ */
+export const ARCHETYPE_RECON: Record<ServerArchetype, string> = {
+  fortress: 'hardened front door — phish the maintainer or slip in on a foothold',
+  maze: 'thin shell, deep internal network — bring the LAN suite and move fast',
+  watched: 'lightly guarded, but it notices — scrub your logs and get out quick',
+  legacy: 'old box, low stakes — the payoff is what you read inside',
+  adaptive: 'learns your pattern — vary your approach or deploy the AI-Disrupter',
+};
+
+/**
  * Default archetype derived from server type when none is explicitly assigned —
  * keeps existing saves and procgen output valid. Deliberate per-landmark
  * overrides land in A5 (#69); this covers the whole world sensibly.
@@ -155,5 +169,10 @@ export class ArchetypeEngine {
   /** The full tuning profile for this server's (resolved) archetype. */
   static profileFor(server: ArchetypeInput): ArchetypeProfile {
     return ARCHETYPE_PROFILES[this.resolve(server)];
+  }
+
+  /** The diegetic recon line for this target's archetype (target-panel legibility). */
+  static reconLine(server: ArchetypeInput): string {
+    return ARCHETYPE_RECON[this.resolve(server)];
   }
 }

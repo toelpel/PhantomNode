@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   ArchetypeEngine,
   ARCHETYPE_PROFILES,
+  ARCHETYPE_RECON,
   type ServerArchetype,
 } from './ArchetypeEngine';
 import type { ServerType } from '../types/network';
@@ -107,5 +108,22 @@ describe('archetype personalities (A1 levers)', () => {
   it('Maze is the one that opens into a LAN (consumed in A2)', () => {
     expect(ARCHETYPE_PROFILES.maze.hasLan).toBe(true);
     expect(ARCHETYPE_PROFILES.fortress.hasLan).toBe(false);
+  });
+});
+
+describe('ArchetypeEngine.reconLine (A4 legibility)', () => {
+  it('gives every archetype a non-empty recon line', () => {
+    for (const a of ALL_ARCHETYPES) {
+      expect(ARCHETYPE_RECON[a]).toBeTruthy();
+      expect(ARCHETYPE_RECON[a].length).toBeGreaterThan(0);
+    }
+  });
+
+  it('resolves a server to its archetype recon line', () => {
+    expect(ArchetypeEngine.reconLine({ type: 'bank' })).toBe(ARCHETYPE_RECON.fortress);
+    expect(ArchetypeEngine.reconLine({ type: 'corporate' })).toBe(ARCHETYPE_RECON.maze);
+    expect(
+      ArchetypeEngine.reconLine({ type: 'corporate', archetype: 'adaptive' }),
+    ).toBe(ARCHETYPE_RECON.adaptive);
   });
 });
