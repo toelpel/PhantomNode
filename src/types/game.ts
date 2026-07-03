@@ -80,6 +80,13 @@ export interface Mission {
   leadStep?: number;
   /** The thread's through-line subject, carried so procgen chains stay on-topic. */
   leadSubject?: string;
+  /**
+   * Data-as-key: this contract is fulfilled by delivering ONE specific stolen
+   * file (the key), named explicitly rather than derived. Set by a lead that
+   * points at the exact file the next job needs. When present, delivery
+   * validates against this instead of the deterministic wanted-file pick.
+   */
+  requiredKey?: { serverId: string; fileName: string };
 }
 
 export interface StockTicker {

@@ -37,4 +37,19 @@ export interface StolenAsset {
    * Set by LootForge.fromFile when the caller flags a duplicate exfiltration.
    */
   flooded?: boolean;
+  /**
+   * Spent on its non-cash use (e.g. a map revealed a node, a credential file was
+   * banked). Like `sold`/`delivered` it can't be reused or resold. See LootForge
+   * .unlockFor + the Vault "Use" action.
+   */
+  used?: boolean;
+}
+
+/** What a stolen asset unlocks beyond cash — the "sell vs keep as key" choice. */
+export type AssetUnlockKind = 'reveal' | 'credential' | 'key';
+
+export interface AssetUnlock {
+  kind: AssetUnlockKind;
+  /** The server this asset reveals (reveal) or pre-solves auth on (credential). */
+  targetId?: string;
 }

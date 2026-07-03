@@ -1,9 +1,12 @@
 import { useMemo, useState } from 'react';
 import { usePlayerStore } from '../../store/playerStore';
 import { useGameStore } from '../../store/gameStore';
+import { useNetworkStore } from '../../store/networkStore';
 import { useUIStore } from '../../store/uiStore';
 import { SoundEngine } from '../../engine/SoundEngine';
 import { BrokerMarket, activeSpikes } from '../../engine/BrokerMarket';
+import { LootForge } from '../../engine/LootForge';
+import { CREDENTIAL_ROTATE_TICKS } from '../../engine/PhishingEngine';
 import { getServerById } from '../../data/servers';
 import { SECTOR_META } from '../../types/sector';
 import type { AssetKind } from '../../types/loot';
@@ -35,9 +38,16 @@ const KIND_COLOR: Record<AssetKind, string> = {
 export function Vault() {
   const vault = usePlayerStore((s) => s.vault);
   const sellAsset = usePlayerStore((s) => s.sellAsset);
+  // Aliased off the `use*` prefix so the rules-of-hooks lint doesn't mistake the
+  // store action for a React hook when it's called inside handlers.
+  const spendAsset = usePlayerStore((s) => s.useAsset);
+  const addCredential = usePlayerStore((s) => s.addCredential);
   const addCredits = useGameStore((s) => s.addCredits);
+  const missions = useGameStore((s) => s.missions);
   const tick = useGameStore((s) => s.clock.tick);
   const pushToast = useUIStore((s) => s.pushToast);
+  const discoveredServerIds = useNetworkStore((s) => s.discoveredServerIds);
+  const discoverServer = useNetworkStore((s) => s.discoverServer);
   const [selectedId, setSelectedId] = useState<string | null>(
     vault[0]?.id ?? null,
   );
@@ -58,7 +68,22 @@ export function Vault() {
     );
   };
 
+  // Data-as-key: an open contract whose required key this asset satisfies — the
+  // player should keep + deliver it, not sell it.
+  const keyContractFor = (a: (typeof vault)[number]) =>
+    a.sold || a.delivered || a.used
+      ? null
+      : (missions.find(
+          (m) =>
+            m.accepted &&
+            !m.completed &&
+            !m.failed &&
+            m.requiredKey?.serverId === a.sourceServerId &&
+            m.requiredKey?.fileName === a.sourceFileName,
+        ) ?? null);
+
   const selected = vault.find((a) => a.id === selectedId) ?? vault[0];
+  const selectedKeyContract = selected ? keyContractFor(selected) : null;
   const unsoldValue = vault
     .filter((a) => !a.sold && !a.delivered)
     .reduce((s, a) => s + effectiveSale(a), 0);
@@ -98,6 +123,61 @@ export function Vault() {
         ttl: 3500,
       });
     }
+  };
+
+  // Non-cash use of the selected asset (data as a key), if any. A reveal only
+  // matters while its target is still hidden.
+  const discovered = useMemo(
+    () => new Set(discoveredServerIds),
+    [discoveredServerIds],
+  );
+  const unlock =
+    selected && !selected.sold && !selected.delivered && !selected.used
+      ? LootForge.unlockFor(selected, getServerById(selected.sourceServerId), discovered)
+      : null;
+  const revealTarget =
+    unlock?.kind === 'reveal' && unlock.targetId && !discovered.has(unlock.targetId)
+      ? getServerById(unlock.targetId)
+      : null;
+  // A credential dump pre-solves auth on a connected partner (unless you already
+  // hold a credential for it).
+  const heldCreds = usePlayerStore((s) => s.credentials);
+  const credTarget =
+    unlock?.kind === 'credential' &&
+    unlock.targetId &&
+    !heldCreds.some((c) => c.serverId === unlock.targetId)
+      ? getServerById(unlock.targetId)
+      : null;
+
+  const handleReveal = (id: string, targetId: string, targetName: string) => {
+    const r = spendAsset(id);
+    if (!r.ok) return;
+    discoverServer(targetId);
+    SoundEngine.scannerComplete?.();
+    pushToast({
+      kind: 'success',
+      title: 'NODE REVEALED',
+      body: `Leaked map exposed ${targetName} on the NetMap.`,
+      ttl: 4000,
+    });
+  };
+
+  const handleBankCred = (id: string, targetId: string, targetName: string) => {
+    const r = spendAsset(id);
+    if (!r.ok) return;
+    // A solid but not-perfect leaked credential; rotates like a phished one (C3).
+    addCredential({
+      serverId: targetId,
+      quality: 0.75,
+      assetSourceId: id,
+      rotatesAtTick: tick + CREDENTIAL_ROTATE_TICKS,
+    });
+    pushToast({
+      kind: 'success',
+      title: 'CREDENTIAL BANKED',
+      body: `Leaked login for ${targetName} — its auth phase is pre-solved next breach.`,
+      ttl: 4000,
+    });
   };
 
   // Top 3 hot offers for the broker strip.
@@ -210,12 +290,21 @@ export function Vault() {
                           ? '· delivered'
                           : a.sold
                             ? '· sold'
-                            : a.flooded
-                              ? '· flooded'
-                              : `¢${eff}`}
+                            : a.used
+                              ? '· used'
+                              : a.flooded
+                                ? '· flooded'
+                                : `¢${eff}`}
                       </span>
                     </div>
-                    <div className="text-[10px] truncate">{a.filename}</div>
+                    <div className="text-[10px] truncate">
+                      {keyContractFor(a) && (
+                        <span className="text-primary" title="Key for an open contract — keep it">
+                          ⌘{' '}
+                        </span>
+                      )}
+                      {a.filename}
+                    </div>
                     <div className="text-[9px] text-muted truncate flex items-center gap-1">
                       <span style={{ color: meta.accent }}>{meta.glyph}</span>
                       {a.sourceServerName}
@@ -260,16 +349,66 @@ export function Vault() {
                   <span className="px-2 py-0.5 border border-border text-muted text-[10px] tracking-widest">
                     SOLD
                   </span>
+                ) : selected.used ? (
+                  <span className="px-2 py-0.5 border border-[#00c8ff] text-accent text-[10px] tracking-widest">
+                    USED
+                  </span>
                 ) : (
-                  <button
-                    type="button"
-                    onClick={() => handleSell(selected.id)}
-                    className="px-2 py-0.5 border border-accent text-accent hover:bg-accent hover:text-background text-[10px] tracking-widest"
-                  >
-                    SELL ¢{effectiveSale(selected).toLocaleString()}
-                  </button>
+                  <div className="flex items-center gap-2">
+                    {revealTarget && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleReveal(selected.id, revealTarget.id, revealTarget.name)
+                        }
+                        title={`Leaked map — reveal ${revealTarget.name} on the NetMap (spends this asset)`}
+                        className="px-2 py-0.5 border border-primary text-primary hover:bg-primary hover:text-background text-[10px] tracking-widest"
+                      >
+                        USE → REVEAL
+                      </button>
+                    )}
+                    {credTarget && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleBankCred(selected.id, credTarget.id, credTarget.name)
+                        }
+                        title={`Leaked login — pre-solve ${credTarget.name}'s auth phase (spends this asset)`}
+                        className="px-2 py-0.5 border border-primary text-primary hover:bg-primary hover:text-background text-[10px] tracking-widest"
+                      >
+                        USE → BANK CREDS
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => handleSell(selected.id)}
+                      className="px-2 py-0.5 border border-accent text-accent hover:bg-accent hover:text-background text-[10px] tracking-widest"
+                    >
+                      SELL ¢{effectiveSale(selected).toLocaleString()}
+                    </button>
+                  </div>
                 )}
               </div>
+              {revealTarget && (
+                <div className="text-[10px] text-primary/70 mb-2">
+                  ⌖ leaked map — keep it to reveal{' '}
+                  <span className="text-accent">{revealTarget.name}</span>, or sell for
+                  cash. Not both.
+                </div>
+              )}
+              {credTarget && (
+                <div className="text-[10px] text-primary/70 mb-2">
+                  ⌖ credential dump — bank it to pre-solve{' '}
+                  <span className="text-accent">{credTarget.name}</span>'s auth, or sell
+                  for cash. Not both.
+                </div>
+              )}
+              {selectedKeyContract && (
+                <div className="text-[10px] text-primary mb-2">
+                  ⌘ KEY for “{selectedKeyContract.title}” — deliver this file to that
+                  contract. Sell it and you forfeit the job.
+                </div>
+              )}
               <pre className="text-muted whitespace-pre-wrap font-mono text-[11px] leading-relaxed flex-1">
                 {selected.contents}
               </pre>

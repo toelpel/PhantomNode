@@ -286,4 +286,12 @@ describe('LeadEngine.toMission', () => {
     expect(mission.leadStep).toBe(lead.step);
     expect(mission.leadSubject).toBe(lead.subject);
   });
+
+  it('names the required key file on the revealed target (D3 data-as-key)', () => {
+    const lead = extract()!;
+    const mission = LeadEngine.toMission(lead, world);
+    expect(mission.requiredKey).toBeTruthy();
+    expect(mission.requiredKey!.serverId).toBe(lead.revealServerId);
+    expect(mission.requiredKey!.fileName).toBeTruthy();
+  });
 });

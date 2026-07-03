@@ -1,8 +1,21 @@
-import type { StolenAsset, AssetKind } from '../types/loot';
+import type { AssetUnlock, StolenAsset, AssetKind } from '../types/loot';
 import type { MissionType } from '../types/game';
-import type { WorldServer } from '../types/network';
+import type { ServerType, WorldServer } from '../types/network';
 import type { ServerFile } from '../types/filesystem';
-import { mulberry32, shortToken } from './rng';
+import { mulberry32, shortToken, hashString } from './rng';
+
+/**
+ * Infra / routing hosts plausibly hold a network map or manifest — stealing a
+ * file off one can reveal a hidden neighbour (data as map knowledge). Other host
+ * types yield credentials / keys instead (D2/D3). See LootForge.unlockFor.
+ */
+const MAP_SOURCE_TYPES: ReadonlySet<ServerType> = new Set([
+  'isp',
+  'darknet',
+  'government',
+  'mesh',
+  'cloud',
+]);
 
 type Rng = () => number;
 
@@ -218,5 +231,39 @@ export const LootForge = {
       sourceFileName: opts.file.name,
       flooded: opts.flooded || undefined,
     };
+  },
+
+  /**
+   * What a stolen asset unlocks beyond cash — the "sell now vs keep as the key"
+   * choice. Deterministic per asset. D1: a network-map file off an infra/routing
+   * host reveals a hidden neighbour (prefers an undiscovered one when the caller
+   * passes `discoveredIds`). D2/D3 extend this to credentials + contract keys.
+   */
+  unlockFor(
+    asset: StolenAsset,
+    server: WorldServer | undefined,
+    discoveredIds?: Set<string>,
+  ): AssetUnlock | null {
+    if (asset.sold || asset.delivered || asset.used || asset.flooded) return null;
+    if (!server) return null;
+    if (asset.kind !== 'file' || server.connections.length === 0) return null;
+    const conns = server.connections;
+
+    // D1 — infra/routing host → a network map that reveals a hidden neighbour.
+    if (MAP_SOURCE_TYPES.has(server.type)) {
+      const hidden = discoveredIds
+        ? conns.filter((id) => !discoveredIds.has(id))
+        : conns;
+      const pool = hidden.length > 0 ? hidden : conns;
+      return { kind: 'reveal', targetId: pool[hashString(asset.id) % pool.length] };
+    }
+
+    // D2 — a credential dump off a non-infra org: creds for a connected partner
+    // that pre-solve that partner's auth phase (prefer one you can already reach).
+    const known = discoveredIds
+      ? conns.filter((id) => discoveredIds.has(id))
+      : conns;
+    const pool = known.length > 0 ? known : conns;
+    return { kind: 'credential', targetId: pool[hashString(`${asset.id}:cred`) % pool.length] };
   },
 };
