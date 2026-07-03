@@ -106,3 +106,54 @@ describe('LootForge.fromFile', () => {
     expect(asset.sourceFileName).toBe(file.name);
   });
 });
+
+import type { StolenAsset } from '../types/loot';
+
+const asset = (over: Partial<StolenAsset> = {}): StolenAsset => ({
+  id: 'a1',
+  kind: 'file',
+  filename: 'netmap_export.db',
+  sourceServerId: 'srv',
+  sourceServerName: 'S',
+  acquiredTick: 0,
+  contents: '',
+  saleValue: 100,
+  sold: false,
+  fromMissionType: 'steal_file',
+  ...over,
+});
+
+describe('LootForge.unlockFor (D1 data-as-key)', () => {
+  it('a file off an infra host reveals a hidden neighbour', () => {
+    const server = makeServer({ type: 'isp', connections: ['nbr', 'far'] });
+    const u = LootForge.unlockFor(asset(), server, new Set(['far'])); // far already known
+    expect(u).not.toBeNull();
+    expect(u!.kind).toBe('reveal');
+    expect(u!.targetId).toBe('nbr'); // prefers the still-hidden connection
+  });
+
+  it('returns null for a non-infra host', () => {
+    const server = makeServer({ type: 'corporate', connections: ['nbr'] });
+    expect(LootForge.unlockFor(asset(), server)).toBeNull();
+  });
+
+  it('returns null for a non-file asset', () => {
+    const server = makeServer({ type: 'isp', connections: ['nbr'] });
+    expect(LootForge.unlockFor(asset({ kind: 'record_wipe' }), server)).toBeNull();
+  });
+
+  it('returns null once the asset is spent', () => {
+    const server = makeServer({ type: 'isp', connections: ['nbr'] });
+    expect(LootForge.unlockFor(asset({ sold: true }), server)).toBeNull();
+    expect(LootForge.unlockFor(asset({ used: true }), server)).toBeNull();
+    expect(LootForge.unlockFor(asset({ delivered: true }), server)).toBeNull();
+    expect(LootForge.unlockFor(asset({ flooded: true }), server)).toBeNull();
+  });
+
+  it('is deterministic per asset id', () => {
+    const server = makeServer({ type: 'darknet', connections: ['a', 'b', 'c'] });
+    expect(LootForge.unlockFor(asset({ id: 'z' }), server)!.targetId).toBe(
+      LootForge.unlockFor(asset({ id: 'z' }), server)!.targetId,
+    );
+  });
+});

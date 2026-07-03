@@ -109,6 +109,8 @@ interface PlayerState {
   /** Mark a file as exfiltrated so future grabs of it flood the market. */
   recordExfiltration: (serverId: string, fileName: string) => void;
   sellAsset: (id: string) => { ok: boolean; revenue: number };
+  /** Spend an asset on its non-cash use (reveal / credential / key). Can't resell. */
+  useAsset: (id: string) => { ok: boolean };
   markAssetDelivered: (id: string) => void;
   addHeat: (n: number) => void;
   decayHeat: () => void;
@@ -453,13 +455,24 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
 
   sellAsset: (id) => {
     const asset = get().vault.find((a) => a.id === id);
-    if (!asset || asset.sold || asset.delivered) return { ok: false, revenue: 0 };
+    if (!asset || asset.sold || asset.delivered || asset.used) {
+      return { ok: false, revenue: 0 };
+    }
     set((s) => ({
       vault: s.vault.map((a) =>
         a.id === id ? { ...a, sold: true } : a,
       ),
     }));
     return { ok: true, revenue: asset.saleValue };
+  },
+
+  useAsset: (id) => {
+    const asset = get().vault.find((a) => a.id === id);
+    if (!asset || asset.sold || asset.delivered || asset.used) return { ok: false };
+    set((s) => ({
+      vault: s.vault.map((a) => (a.id === id ? { ...a, used: true } : a)),
+    }));
+    return { ok: true };
   },
 
   markAssetDelivered: (id) =>
