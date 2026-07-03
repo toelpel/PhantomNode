@@ -56,6 +56,12 @@ export interface HardwareSlot {
   slots: number;
 }
 
+/** One tool loaded into a hack's slots — you can't bring more than the cap. */
+export interface LoadoutEntry {
+  category: SoftwareCategory;
+  toolId: string;
+}
+
 /**
  * Per-minigame skill progression. Each successful, hand-played completion
  * adds points based on the target's security level. Crossing a threshold

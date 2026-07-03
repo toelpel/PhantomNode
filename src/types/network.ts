@@ -36,6 +36,7 @@ export interface LogEntry {
 import type { Sector } from './sector';
 import type { SentinelState } from '../engine/SentinelEngine';
 import type { ServerArchetype } from '../engine/ArchetypeEngine';
+import type { LoadoutEntry } from './player';
 
 /**
  * A persistent foothold left behind after a successful breach — you were
@@ -124,6 +125,9 @@ export interface HackSession {
    * countermeasures. Absent on softer targets. See SentinelEngine.
    */
   sentinel?: SentinelState;
+  /** The tools brought into this hack (slot-capped). usableSoftware filters to
+   *  these while the session is live, so a tool left behind changes every phase. */
+  loadout?: LoadoutEntry[];
 }
 
 export interface TraceState {

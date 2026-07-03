@@ -8,6 +8,8 @@ import { DiscoveryEngine } from '../../engine/DiscoveryEngine';
 import { BackdoorEngine } from '../../engine/BackdoorEngine';
 import { ArchetypeEngine } from '../../engine/ArchetypeEngine';
 import { PhishingEngine } from '../../engine/PhishingEngine';
+import { LoadoutPicker } from '../hacking/LoadoutPicker';
+import { useLoadoutBudget } from '../hacking/useLoadoutBudget';
 import { SECTOR_META } from '../../types/sector';
 import { useNemesisStore, isHopMonitored } from '../../store/nemesisStore';
 import { useUIStore } from '../../store/uiStore';
@@ -893,7 +895,7 @@ export function NetMap() {
         </svg>
       </div>
 
-      <div className="mt-2 shrink-0 h-[64px] border border-border bg-background px-2 flex flex-col justify-center overflow-hidden">
+      <div className="mt-2 shrink-0 min-h-[64px] max-h-[240px] overflow-y-auto border border-border bg-background px-2 py-1.5 flex flex-col justify-center">
         {session?.connected ? (
           <SessionStatus />
         ) : hoveredServer ? (
@@ -1050,6 +1052,9 @@ function RouteSummary({
     phished,
     breached: target.hacked,
   });
+
+  // Loadout budget gates CONNECT; the picker itself renders below the RECON line.
+  const { overBudget, slotsUsed, cap } = useLoadoutBudget();
   const reconTone =
     confidence === 'high'
       ? 'text-primary/80'
@@ -1079,10 +1084,11 @@ function RouteSummary({
         <button
           type="button"
           onClick={onConnect}
-          disabled={!canConnect}
+          disabled={!canConnect || overBudget}
+          title={overBudget ? `Over slot budget — drop a tool (${slotsUsed}/${cap})` : undefined}
           className={[
             'px-4 py-1 text-[11px] tracking-[0.3em] uppercase border',
-            canConnect
+            canConnect && !overBudget
               ? 'border-primary text-primary glow-green hover:bg-primary hover:text-background'
               : 'border-border text-muted',
           ].join(' ')}
@@ -1105,6 +1111,9 @@ function RouteSummary({
           </span>
         )}
       </div>
+      {/* Loadout — bring your kit within the gateway's slot cap. Answering the
+          archetype (which tools to bring) now costs a slot. */}
+      <LoadoutPicker target={target} />
     </div>
   );
 }

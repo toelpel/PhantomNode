@@ -9,6 +9,8 @@ import {
 import { TraceEngine } from '../../engine/TraceEngine';
 import { SoundEngine } from '../../engine/SoundEngine';
 import { getServerById } from '../../data/servers';
+import { LoadoutPicker } from '../hacking/LoadoutPicker';
+import { useLoadoutBudget } from '../hacking/useLoadoutBudget';
 
 /**
  * The sticky bounce-route builder for the mobile NetView. Shows the current
@@ -29,9 +31,12 @@ export function RouteBar() {
   const histogram = useNemesisStore((s) => s.hopHistogram);
 
   const connected = !!session?.connected;
-  const canConnect = route.length >= 2 && !connected;
   const targetId = route[route.length - 1];
   const target = targetId ? getServerById(targetId) : null;
+  // Live server (backdoor/hacked state) for the foothold-aware loadout picker.
+  const liveTarget = targetId ? servers.find((s) => s.id === targetId) : null;
+  const { overBudget } = useLoadoutBudget();
+  const canConnect = route.length >= 2 && !connected && !overBudget;
 
   const ownedHops = route
     .slice(1, -1)
@@ -106,6 +111,12 @@ export function RouteBar() {
               </span>
             )}
           </div>
+
+          {liveTarget && (
+            <div className="mb-2">
+              <LoadoutPicker target={liveTarget} />
+            </div>
+          )}
 
           <div className="flex items-center gap-2">
             <button

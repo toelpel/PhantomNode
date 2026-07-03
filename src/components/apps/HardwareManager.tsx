@@ -8,13 +8,21 @@ import {
 } from '../../engine/DiscoveryEngine';
 import type { PlayerHardware } from '../../types/player';
 import { HARDWARE_CAPS } from '../../store/playerStore';
+import { MAX_LOADOUT_SLOTS } from '../../engine/LoadoutEngine';
 
 type Slot = keyof PlayerHardware;
 
 const CAPS = HARDWARE_CAPS;
 
 const ROWS: Array<{ slot: Slot; label: string; max: number; format: (v: number) => string }> = [
-  { slot: 'cpuSlots', label: 'CPU SLOTS', max: CAPS.cpuSlots, format: (v) => `${v}/${CAPS.cpuSlots} slots` },
+  {
+    slot: 'cpuSlots',
+    label: 'CPU SLOTS',
+    max: CAPS.cpuSlots,
+    // Past the loadout cap, extra slots buy compute (depth), not more tools.
+    format: (v) =>
+      `loadout ${Math.min(v, MAX_LOADOUT_SLOTS)}/${MAX_LOADOUT_SLOTS} tools · ${v}/${CAPS.cpuSlots} compute`,
+  },
   { slot: 'cpuLevel', label: 'CPU LEVEL', max: CAPS.cpuLevel, format: (v) => `Level ${v}` },
   { slot: 'gpu', label: 'GPU', max: CAPS.gpu, format: (v) => (v === 0 ? 'none' : `Level ${v}`) },
   { slot: 'ramGb', label: 'RAM', max: CAPS.ramGb, format: (v) => `${v} GB` },

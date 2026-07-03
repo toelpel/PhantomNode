@@ -1,10 +1,12 @@
 import { create } from 'zustand';
 import type {
+  LoadoutEntry,
   MasteryCategory,
   MasteryState,
   PlayerHardware,
   Software,
 } from '../types/player';
+import { LoadoutEngine } from '../engine/LoadoutEngine';
 import type { Faction, StockTicker } from '../types/game';
 import type { StolenAsset } from '../types/loot';
 import type { Credential, PhishPretext } from '../types/phishing';
@@ -19,6 +21,7 @@ import { MasteryEngine } from '../engine/MasteryEngine';
 import { RequirementsEngine } from '../engine/RequirementsEngine';
 import { PhishingEngine } from '../engine/PhishingEngine';
 import { useUIStore } from './uiStore';
+import { useNetworkStore } from './networkStore';
 
 interface PlayerState {
   hardware: PlayerHardware;
@@ -43,6 +46,9 @@ interface PlayerState {
    * all) of that server's auth phase and is consumed on use. Persisted.
    */
   credentials: Credential[];
+  /** The tool kit the player has chosen for the next hack (picker selection);
+   *  consumed + cleared by startHack. Null → startHack uses a default kit. */
+  pendingLoadout: LoadoutEntry[] | null;
   /**
    * Software ids air-dropped by an anonymous patron (the `darknet_drop` world
    * event) that are waiting to be claimed for free in the Darknet Market's
@@ -116,6 +122,10 @@ interface PlayerState {
   consumeCredential: (serverId: string) => Credential | undefined;
   /** Rotate out aged credentials; returns the server ids that just went cold. */
   pruneStaleCredentials: (currentTick: number) => string[];
+  /** Set the tool kit for the next hack (picker), or null to fall back to default. */
+  setPendingLoadout: (loadout: LoadoutEntry[] | null) => void;
+  /** Best-affordable default kit for the current software + hardware. */
+  defaultLoadout: () => LoadoutEntry[];
   /**
    * Approach-burn: a failed pretext is flagged for a server until `untilTick`,
    * so re-using it there scores worse until the flag decays (see
@@ -215,6 +225,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
   mastery: { ...DEFAULT_MASTERY },
   heat: 0,
   credentials: [],
+  pendingLoadout: null,
   giftedSoftwareIds: [],
   exfiltratedFiles: [],
   pretextFlags: [],
@@ -242,9 +253,17 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
 
   usableSoftware: (category) => {
     const hw = get().hardware;
-    return [...get().software]
+    const runnable = [...get().software]
       .filter((s) => s.category === category && RequirementsEngine.canRun(s, hw))
       .sort((a, b) => b.version - a.version);
+    // In a live hack, only the tools you loaded are available — a tool left
+    // behind can't be used this session. Out of session, every runnable tool is.
+    const loadout = useNetworkStore.getState().session?.loadout;
+    if (!loadout) return runnable;
+    const allowed = new Set(
+      loadout.filter((l) => l.category === category).map((l) => l.toolId),
+    );
+    return runnable.filter((s) => allowed.has(s.id));
   },
 
   hardwareUpgradeCost: (slot) => {
@@ -493,6 +512,11 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
     return stale.map((c) => c.serverId);
   },
 
+  setPendingLoadout: (loadout) => set({ pendingLoadout: loadout }),
+
+  defaultLoadout: () =>
+    LoadoutEngine.defaultLoadout(get().software, get().hardware),
+
   flagPretext: (serverId, pretext, untilTick) =>
     set((s) => ({
       pretextFlags: [
@@ -553,6 +577,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
       mastery: { ...DEFAULT_MASTERY },
       heat: 0,
       credentials: [],
+      pendingLoadout: null,
       giftedSoftwareIds: [],
       exfiltratedFiles: [],
       pretextFlags: [],
