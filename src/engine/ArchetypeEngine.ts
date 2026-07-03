@@ -52,6 +52,8 @@ export interface ArchetypeProfile {
   logNoticeBias: number;
   /** What the target pays out; 'info' feeds the Investigation Board (#64). Consumed: A5/#64. */
   yieldType: 'cash' | 'info';
+  /** Procgen cash-reward multiplier — Fortress pays more, Legacy (info) less. Consumed: A5. */
+  cashMultiplier: number;
 }
 
 /** Minimal shape the engine needs — a full WorldServer satisfies it. */
@@ -75,6 +77,7 @@ export const ARCHETYPE_PROFILES: Record<ServerArchetype, ArchetypeProfile> = {
     hardProxy: true,
     logNoticeBias: 0,
     yieldType: 'cash',
+    cashMultiplier: 1.4, // high-value: the hard target pays the most
   },
   maze: {
     archetype: 'maze',
@@ -86,6 +89,7 @@ export const ARCHETYPE_PROFILES: Record<ServerArchetype, ArchetypeProfile> = {
     hardProxy: false,
     logNoticeBias: 0,
     yieldType: 'cash',
+    cashMultiplier: 1,
   },
   watched: {
     archetype: 'watched',
@@ -97,6 +101,7 @@ export const ARCHETYPE_PROFILES: Record<ServerArchetype, ArchetypeProfile> = {
     hardProxy: false,
     logNoticeBias: 1,
     yieldType: 'cash',
+    cashMultiplier: 1,
   },
   legacy: {
     archetype: 'legacy',
@@ -108,6 +113,7 @@ export const ARCHETYPE_PROFILES: Record<ServerArchetype, ArchetypeProfile> = {
     hardProxy: false,
     logNoticeBias: 0,
     yieldType: 'info',
+    cashMultiplier: 0.6, // info-yielding: cash is a trickle, the payoff is the lead (#64)
   },
   adaptive: {
     archetype: 'adaptive',
@@ -121,6 +127,7 @@ export const ARCHETYPE_PROFILES: Record<ServerArchetype, ArchetypeProfile> = {
     hardProxy: false,
     logNoticeBias: 0,
     yieldType: 'cash',
+    cashMultiplier: 1.15, // a hard modern target pays well
   },
 };
 

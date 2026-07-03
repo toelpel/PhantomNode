@@ -109,6 +109,15 @@ describe('archetype personalities (A1 levers)', () => {
     expect(ARCHETYPE_PROFILES.maze.hasLan).toBe(true);
     expect(ARCHETYPE_PROFILES.fortress.hasLan).toBe(false);
   });
+
+  it('Fortress pays more cash than baseline, Legacy pays less (A5 tuning)', () => {
+    expect(ARCHETYPE_PROFILES.fortress.cashMultiplier).toBeGreaterThan(1);
+    expect(ARCHETYPE_PROFILES.legacy.cashMultiplier).toBeLessThan(1);
+    expect(ARCHETYPE_PROFILES.fortress.cashMultiplier).toBeGreaterThan(
+      ARCHETYPE_PROFILES.legacy.cashMultiplier,
+    );
+    expect(ARCHETYPE_PROFILES.maze.cashMultiplier).toBe(1);
+  });
 });
 
 describe('ArchetypeEngine.reconLine (A4 legibility)', () => {

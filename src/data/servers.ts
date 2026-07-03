@@ -120,6 +120,8 @@ const RAW_SERVERS: Omit<WorldServer, 'sector'>[] = [
     name: 'Archon Research Net',
     ip: '91.55.200.14',
     type: 'academic',
+    // An ancient research mainframe — soft, low-cash, but a trove to read.
+    archetype: 'legacy',
     securityLevel: 3,
     proxies: 3,
     passwordStrength: 3,
@@ -201,6 +203,8 @@ const RAW_SERVERS: Omit<WorldServer, 'sector'>[] = [
     name: 'HELIX Industries HQ',
     ip: '203.99.14.1',
     type: 'corporate',
+    // A hardened defense contractor — a Fortress, not the usual corporate Maze.
+    archetype: 'fortress',
     securityLevel: 4,
     proxies: 4,
     passwordStrength: 4,
@@ -217,6 +221,8 @@ const RAW_SERVERS: Omit<WorldServer, 'sector'>[] = [
     name: 'VANCE Corp Datacenter',
     ip: '77.200.33.8',
     type: 'corporate',
+    // VANCE runs a modern AI-defended datacenter — an Adaptive target.
+    archetype: 'adaptive',
     securityLevel: 4,
     proxies: 4,
     passwordStrength: 4,
@@ -266,6 +272,8 @@ const RAW_SERVERS: Omit<WorldServer, 'sector'>[] = [
     name: 'FirstVault International',
     ip: '104.22.33.7',
     type: 'bank',
+    // A crypto-native vault fronted by an adaptive AI sentinel, not a vault door.
+    archetype: 'adaptive',
     securityLevel: 5,
     proxies: 5,
     passwordStrength: 5,

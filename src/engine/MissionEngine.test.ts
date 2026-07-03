@@ -194,6 +194,35 @@ describe('MissionEngine.generateProcgen', () => {
     ]).toContain(mission!.type);
   });
 
+  it('scales cash by archetype — Fortress pays more than Legacy at equal security', () => {
+    // Same security level, opposite archetypes (via explicit override) → the
+    // Fortress reward outpays the Legacy one. Averaged over many draws to wash
+    // out the random and per-type reward terms.
+    const N = 200;
+    const avg = (archetypeType: 'fortress' | 'legacy') => {
+      let sum = 0;
+      for (let i = 0; i < N; i++) {
+        const m = MissionEngine.generateProcgen({
+          rating: 20, // tier 3 → window [2,3] includes a sec-3 target
+          world: [
+            makeServer({
+              id: 'x',
+              type: 'corporate',
+              sector: 'core',
+              securityLevel: 3,
+              archetype: archetypeType,
+            }),
+          ],
+          excludeIds: new Set(),
+          tick: 1000 + i,
+        });
+        sum += m!.reward;
+      }
+      return sum / N;
+    };
+    expect(avg('fortress')).toBeGreaterThan(avg('legacy'));
+  });
+
   it('respects excludeIds', () => {
     const target = makeServer({ id: 'fin-1', securityLevel: 1 });
     const mission = MissionEngine.generateProcgen({
