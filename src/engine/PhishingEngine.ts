@@ -9,6 +9,7 @@ import type {
   TargetProfile,
 } from '../types/phishing';
 import { mulberry32, hashString } from './rng';
+import { ArchetypeEngine } from './ArchetypeEngine';
 
 /**
  * Pure social-engineering engine. Deterministic + seeded like FileSystemEngine;
@@ -88,8 +89,11 @@ export const PhishingEngine = {
       bestUrgency,
       bestImpersonate: IMPERSONATE_FOR[roleDef.pretext],
       tells: [CHANNEL_TELL[bestChannel], URGENCY_TELL[bestUrgency]],
-      // Higher-security orgs train their people — warier marks.
-      wariness: clamp01(server.securityLevel / 5),
+      // The mark's guard is set by the target's archetype, not its raw security
+      // level. A Fortress (phish-first is the smart play against its hard front
+      // door) keeps a workable — never maxed — mark even at max security; an
+      // Adaptive org's people are the wariest; a Legacy box is a soft touch.
+      wariness: clamp01(ArchetypeEngine.profileFor(server).phishWariness),
     };
   },
 

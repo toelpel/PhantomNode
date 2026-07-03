@@ -38,11 +38,23 @@ describe('PhishingEngine.profileFor', () => {
     expect(a.mark + a.role).not.toBe(b.mark + b.role);
   });
 
-  it('derives bestPretext from the (shown) role and scales wariness with security', () => {
-    const low = PhishingEngine.profileFor(makeServer({ securityLevel: 1 }), 's');
-    const high = PhishingEngine.profileFor(makeServer({ securityLevel: 5 }), 's');
-    expect(low.wariness).toBeLessThan(high.wariness);
-    expect(low.bestPretext).toBeTruthy();
+  it('sets wariness by archetype, not by security level', () => {
+    // Same archetype (Maze) at opposite security levels → identical wariness:
+    // security drives minigame difficulty, the archetype drives the mark.
+    const maze1 = PhishingEngine.profileFor(makeServer({ type: 'corporate', securityLevel: 1 }), 's');
+    const maze5 = PhishingEngine.profileFor(makeServer({ type: 'corporate', securityLevel: 5 }), 's');
+    expect(maze1.wariness).toBe(maze5.wariness);
+    // Archetype is what moves it: a Legacy box is softer than an Adaptive org.
+    const legacy = PhishingEngine.profileFor(makeServer({ type: 'isp' }), 's');
+    const adaptive = PhishingEngine.profileFor(makeServer({ type: 'cloud' }), 's');
+    expect(legacy.wariness).toBeLessThan(adaptive.wariness);
+    expect(maze1.bestPretext).toBeTruthy();
+  });
+
+  it('keeps a Fortress phishable (wariness never maxed) even at max security', () => {
+    // Fortress rewards phishing the maintainer first, so its mark stays workable.
+    const fortress5 = PhishingEngine.profileFor(makeServer({ type: 'bank', securityLevel: 5 }), 's');
+    expect(fortress5.wariness).toBeLessThan(1);
   });
 });
 
@@ -58,9 +70,9 @@ describe('PhishingEngine.evaluateLure', () => {
   });
 
   it('scores lower against a warier mark', () => {
-    const easy = PhishingEngine.profileFor(makeServer({ id: 'ez', securityLevel: 1 }), 's');
-    const hard = PhishingEngine.profileFor(makeServer({ id: 'ez', securityLevel: 5 }), 's');
-    // same seed+id → same role/bestPretext, only wariness differs
+    // Legacy (soft) vs Adaptive (wariest) — same id/seed so only wariness differs.
+    const easy = PhishingEngine.profileFor(makeServer({ id: 'ez', type: 'isp' }), 's');
+    const hard = PhishingEngine.profileFor(makeServer({ id: 'ez', type: 'cloud' }), 's');
     const l = { pretext: easy.bestPretext };
     expect(PhishingEngine.evaluateLure(easy, l)).toBeGreaterThan(
       PhishingEngine.evaluateLure(hard, l),
@@ -85,8 +97,9 @@ describe('PhishingEngine.evaluateLure', () => {
     expect(full).toBeGreaterThan(partial);
   });
 
-  it('a fully-correct coherent lure clears even a mil-grade mark; pretext alone does not', () => {
-    const p = PhishingEngine.profileFor(makeServer({ id: 'mil', securityLevel: 5 }), 's');
+  it('a fully-correct coherent lure clears even the wariest mark; pretext alone does not', () => {
+    // Adaptive = the wariest archetype — the hardest mark to phish.
+    const p = PhishingEngine.profileFor(makeServer({ id: 'mil', type: 'cloud', securityLevel: 5 }), 's');
     const full = PhishingEngine.evaluateLure(p, {
       pretext: p.bestPretext,
       channel: p.bestChannel,
