@@ -4,6 +4,7 @@ import type { Lead } from '../types/lead';
 import { FileSystemEngine } from './FileSystemEngine';
 import { SECTOR_META } from '../types/sector';
 import { hashString } from './rng';
+import { ArchetypeEngine } from './ArchetypeEngine';
 import { LEAD_THREADS, getLeadThread, type LeadThreadPayoff } from '../data/leadThreads';
 
 /**
@@ -26,6 +27,14 @@ const LEAD_TYPES = new Set<MissionType>(['steal_file', 'trace_hacker']);
 /** How many leads a self-generated (procgen) chain runs before its payoff. */
 export const PROCGEN_THREAD_STEPS = 3;
 
+/**
+ * Chance (%) that a qualifying breach STARTS a fresh procgen thread. Keeps leads
+ * meaningful and the board from flooding. Info-yield (Legacy) targets bypass
+ * this and always drop — reading their files is the whole point of hitting them.
+ * Once a thread is going (authored or procgen), it always continues to its end.
+ */
+export const PROCGEN_DROP_RATE = 45;
+
 /** Generic payoff for finishing a procgen chain (authored threads define their own). */
 const PROCGEN_PAYOFF: Pick<LeadThreadPayoff, 'credits' | 'rating'> = {
   credits: 2500,
@@ -47,28 +56,56 @@ export interface MaybeExtractOpts {
   world: WorldServer[];
   /** Ids the player can already see — a lead only points at something hidden. */
   discoveredIds: Set<string>;
+  /** Ids not worth pointing at again — already breached, or already a lead's
+   *  target. Preferred-against, but a fallback still points somewhere. */
+  exhaustedIds?: Set<string>;
   /** Deterministic seed; the mission id is a good, stable choice. */
   seed: string;
 }
 
+/**
+ * Choose the next target, best-fit first, but never a dead end:
+ *   1. a fresh (undiscovered, un-exhausted) neighbour — the trail leads on
+ *   2. any fresh server
+ *   3. a hidden neighbour even if exhausted
+ *   4. any hidden server (reveal-as-a-goal, even beyond current reach)
+ */
 function pickNextTarget(
   source: WorldServer,
   world: WorldServer[],
   discoveredIds: Set<string>,
+  exhaustedIds: Set<string>,
   seed: string,
 ): WorldServer | null {
   const byId = new Map(world.map((s) => [s.id, s]));
-  const undiscovered = (s: WorldServer | undefined): s is WorldServer =>
+  const hidden = (s: WorldServer | undefined): s is WorldServer =>
     !!s && s.type !== 'gateway' && !discoveredIds.has(s.id);
+  const fresh = (s: WorldServer | undefined): s is WorldServer =>
+    hidden(s) && !exhaustedIds.has(s.id);
+  const neighbours = source.connections.map((id) => byId.get(id));
 
-  const neighbours = source.connections.map((id) => byId.get(id)).filter(undiscovered);
-  const pool =
-    neighbours.length > 0
-      ? neighbours
-      : world.filter((s) => undiscovered(s) && s.id !== source.id);
-  if (pool.length === 0) return null;
+  const tiers: WorldServer[][] = [
+    neighbours.filter(fresh),
+    world.filter((s) => fresh(s) && s.id !== source.id),
+    neighbours.filter(hidden),
+    world.filter((s) => hidden(s) && s.id !== source.id),
+  ];
+  const pool = tiers.find((t) => t.length > 0);
+  if (!pool) return null;
   const idx = hashString(`${source.id}:${seed}:reveal`) % pool.length;
   return pool[idx]!;
+}
+
+/**
+ * Should a qualifying breach START a fresh procgen thread? Info-yield (Legacy)
+ * targets always do; everything else drops at PROCGEN_DROP_RATE, deterministic
+ * per (source, seed). Falls back to always-true if the archetype layer (#63)
+ * isn't present.
+ */
+function shouldStartThread(source: WorldServer, seed: string): boolean {
+  const yieldType = ArchetypeEngine.profileFor(source)?.yieldType ?? 'info';
+  if (yieldType === 'info') return true;
+  return hashString(`${source.id}:${seed}:drop`) % 100 < PROCGEN_DROP_RATE;
 }
 
 function buildHint(subject: string, target: WorldServer): string {
@@ -135,7 +172,16 @@ export const LeadEngine = {
 
     // Procgen thread → capped self-generation around undiscovered neighbours.
     if (nextStep > PROCGEN_THREAD_STEPS) return null;
-    const reveal = pickNextTarget(source, world, discoveredIds, seed);
+    // Rate-gate only the START of a fresh thread; a chain already in motion
+    // always continues so it doesn't strand the player mid-investigation.
+    if (nextStep === 1 && !shouldStartThread(source, seed)) return null;
+    const reveal = pickNextTarget(
+      source,
+      world,
+      discoveredIds,
+      opts.exhaustedIds ?? new Set(),
+      seed,
+    );
     if (!reveal) return null;
     const subject =
       mission.leadSubject ??

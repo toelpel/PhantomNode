@@ -671,10 +671,17 @@ export const useGameStore = create<GameState>((set, get) => ({
         leadStep: mission.leadStep,
         leadSubject: mission.leadSubject,
       };
+      // Don't point a new lead at a box already broken into or already named by
+      // another open lead — the trail should push outward.
+      const exhaustedIds = new Set<string>([
+        ...net.servers.filter((sv) => sv.hacked).map((sv) => sv.id),
+        ...get().leads.map((l) => l.revealServerId),
+      ]);
       const lead = LeadEngine.maybeExtract({
         mission: src,
         world: net.servers,
         discoveredIds: new Set(net.discoveredServerIds),
+        exhaustedIds,
         seed: mission.id,
       });
       if (lead) get().addLead(lead);

@@ -25,7 +25,9 @@ function makeServer(over: Partial<WorldServer> = {}): WorldServer {
   };
 }
 
-const source = makeServer({ id: 'src', connections: ['nbr', 'far'] });
+// Legacy (info-yield) source → reliably drops, so candidate-selection tests
+// aren't at the mercy of the procgen drop-rate gate (exercised separately).
+const source = makeServer({ id: 'src', connections: ['nbr', 'far'], archetype: 'legacy' });
 const neighbour = makeServer({ id: 'nbr', name: 'Neighbour', owner: 'Nbr Corp' });
 const far = makeServer({ id: 'far', name: 'Far Node', connections: [] });
 const world = [source, neighbour, far];
@@ -118,6 +120,56 @@ describe('LeadEngine.maybeExtract', () => {
     expect(lead!.subject).toBe('Ledger: Orpheus');
     expect(lead!.step).toBe(2);
     expect(lead!.threadId).toBe('m-1');
+  });
+});
+
+describe('LeadEngine candidate selection + drop rate (B3)', () => {
+  const cashSrc = makeServer({ id: 'src', connections: ['nbr', 'far'], archetype: 'maze' });
+  const b3World = [cashSrc, neighbour, far];
+  const run = (over: Partial<Parameters<typeof LeadEngine.maybeExtract>[0]> = {}) =>
+    LeadEngine.maybeExtract({
+      mission: { id: 'm-1', type: 'steal_file', targetServerId: 'src' },
+      world: b3World,
+      discoveredIds: new Set(['src']),
+      seed: 'm-1',
+      ...over,
+    });
+
+  it('an info-yield (Legacy) source reliably drops a lead', () => {
+    // Legacy source bypasses the rate gate on every seed.
+    for (const seed of ['a', 'b', 'c', 'd', 'e']) {
+      expect(
+        LeadEngine.maybeExtract({
+          mission: { id: seed, type: 'steal_file', targetServerId: 'src' },
+          world,
+          discoveredIds: new Set(['src']),
+          seed,
+        }),
+      ).not.toBeNull();
+    }
+  });
+
+  it('a non-info source is rate-gated — some seeds drop nothing', () => {
+    // Over many distinct seeds a cash-yield source drops on only a fraction,
+    // so at least one seed must return null (the gate is doing something).
+    const drops = Array.from({ length: 40 }, (_, i) =>
+      run({ mission: { id: `s${i}`, type: 'steal_file', targetServerId: 'src' }, seed: `s${i}` }),
+    );
+    const nulls = drops.filter((d) => d === null).length;
+    expect(nulls).toBeGreaterThan(0);
+    expect(nulls).toBeLessThan(drops.length); // …but not everything
+  });
+
+  it('avoids an exhausted neighbour when a fresh one exists', () => {
+    // nbr is exhausted → the fresh far is chosen.
+    const lead = run({ exhaustedIds: new Set(['nbr']) });
+    expect(lead!.revealServerId).toBe('far');
+  });
+
+  it('still points somewhere when every hidden server is exhausted (fallback)', () => {
+    const lead = run({ exhaustedIds: new Set(['nbr', 'far']) });
+    expect(lead).not.toBeNull();
+    expect(['nbr', 'far']).toContain(lead!.revealServerId);
   });
 });
 
