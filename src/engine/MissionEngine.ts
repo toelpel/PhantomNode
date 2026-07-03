@@ -1,6 +1,7 @@
 import type { Faction, Mission, MissionType } from '../types/game';
 import type { SecurityLevel, WorldServer } from '../types/network';
 import { SECTOR_META } from '../types/sector';
+import { ArchetypeEngine } from './ArchetypeEngine';
 
 export class MissionEngine {
   static getAvailableMissions(
@@ -124,10 +125,13 @@ export class MissionEngine {
     const target =
       candidates[Math.floor(Math.random() * candidates.length)]!;
 
-    // LAN infiltration only makes sense on a target that opens into a LAN
-    // (high-security). Drop it from the pool for softer targets.
+    // LAN infiltration only makes sense on a target that actually opens into a
+    // LAN — decided by its archetype (Maze), not its raw security level. Drop it
+    // from the pool for every other target so a contract never advertises an
+    // approach the target doesn't support.
+    const hasLan = ArchetypeEngine.profileFor(target).hasLan;
     const typesBySector = TYPES_BY_SECTOR_KEY(target.sector).filter(
-      (t) => t !== 'lan_infil' || target.securityLevel >= 4,
+      (t) => t !== 'lan_infil' || hasLan,
     );
     const type = typesBySector[Math.floor(Math.random() * typesBySector.length)]!;
 

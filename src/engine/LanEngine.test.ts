@@ -102,11 +102,19 @@ describe('LanEngine.hardenOne (sentinel LOCK HARDEN)', () => {
 });
 
 describe('LanEngine.hasLan', () => {
-  it('flags high-security targets only', () => {
-    expect(LanEngine.hasLan(makeServer({ securityLevel: 5 }))).toBe(true);
-    expect(LanEngine.hasLan(makeServer({ securityLevel: 4 }))).toBe(true);
-    expect(LanEngine.hasLan(makeServer({ securityLevel: 3 }))).toBe(false);
-    expect(LanEngine.hasLan(makeServer({ securityLevel: 1 }))).toBe(false);
+  it('opens into a LAN by archetype, not by security level', () => {
+    // Maze (corporate / mesh / iot) opens into a LAN — even at low security.
+    expect(LanEngine.hasLan(makeServer({ type: 'corporate', securityLevel: 1 }))).toBe(true);
+    expect(LanEngine.hasLan(makeServer({ type: 'mesh', securityLevel: 2 }))).toBe(true);
+    expect(LanEngine.hasLan(makeServer({ type: 'iot', securityLevel: 1 }))).toBe(true);
+    // Fortress (bank / government) does not — even at max security.
+    expect(LanEngine.hasLan(makeServer({ type: 'bank', securityLevel: 5 }))).toBe(false);
+    expect(LanEngine.hasLan(makeServer({ type: 'government', securityLevel: 5 }))).toBe(false);
+  });
+
+  it('respects an explicit archetype override', () => {
+    expect(LanEngine.hasLan(makeServer({ type: 'bank', archetype: 'maze' }))).toBe(true);
+    expect(LanEngine.hasLan(makeServer({ type: 'corporate', archetype: 'fortress' }))).toBe(false);
   });
 });
 
