@@ -26,6 +26,7 @@ import { Vault } from '../apps/Vault';
 import { LogViewer } from '../apps/LogViewer';
 import { IRC } from '../apps/IRC';
 import { Achievements } from '../apps/Achievements';
+import { Investigation } from '../apps/Investigation';
 import { HackSession } from '../hacking/HackSession';
 import { Phishing } from '../hacking/Phishing';
 import type { AppType } from '../../types/game';
@@ -42,6 +43,7 @@ const APP_REGISTRY: Record<AppType, () => ReactElement> = {
   logs: () => <LogViewer />,
   irc: () => <IRC />,
   achievements: () => <Achievements />,
+  investigation: () => <Investigation />,
 };
 
 export function Desktop() {

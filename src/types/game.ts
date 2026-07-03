@@ -27,7 +27,8 @@ export type AppType =
   | 'vault'
   | 'logs'
   | 'irc'
-  | 'achievements';
+  | 'achievements'
+  | 'investigation';
 
 export interface WindowState {
   id: string;

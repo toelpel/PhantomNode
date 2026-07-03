@@ -9,7 +9,9 @@ import type {
   PlayerIdentity,
   WindowState,
 } from '../types/game';
+import type { Lead } from '../types/lead';
 import { MISSIONS } from '../data/missions';
+import { LeadEngine } from '../engine/LeadEngine';
 import { SEED_NEWS } from '../data/news';
 import { SEED_MAIL } from '../data/mail';
 import { useNetworkStore } from './networkStore';
@@ -40,6 +42,9 @@ interface GameState {
   activeApp: string | null;
   missions: Mission[];
   activeMission: Mission | null;
+  /** Investigation Board — leads pulled from hacks; following one reveals a
+   *  hidden target + spawns a linked contract. See LeadEngine. */
+  leads: Lead[];
   news: NewsItem[];
   mail: MailItem[];
   booted: boolean;
@@ -78,6 +83,11 @@ interface GameState {
   completeMission: (id: string, elapsedTicks: number) => void;
   failMission: (id: string) => void;
   setActiveMission: (m: Mission | null) => void;
+
+  /** Pin a freshly-extracted lead to the Investigation Board (deduped by id). */
+  addLead: (lead: Lead) => void;
+  /** Follow a lead: reveal its target + spawn the linked contract, mark followed. */
+  followLead: (id: string) => void;
 
   addNews: (
     headline: string,
@@ -146,6 +156,7 @@ const APP_TITLE: Record<AppType, string> = {
   logs: 'logscrub.exe',
   irc: 'irc.exe',
   achievements: 'trophies.exe',
+  investigation: 'investigate.exe',
 };
 
 const APP_DEFAULT_SIZE: Record<AppType, { width: number; height: number }> = {
@@ -160,6 +171,7 @@ const APP_DEFAULT_SIZE: Record<AppType, { width: number; height: number }> = {
   logs: { width: 620, height: 440 },
   irc: { width: 600, height: 420 },
   achievements: { width: 560, height: 460 },
+  investigation: { width: 640, height: 480 },
 };
 
 /**
@@ -187,6 +199,7 @@ export const useGameStore = create<GameState>((set, get) => ({
   activeApp: null,
   missions: MISSIONS.map((m) => ({ ...m })),
   activeMission: null,
+  leads: [],
   news: SEED_NEWS.map((n) => ({ ...n })),
   mail: SEED_MAIL.map((m) => ({ ...m })),
   booted: false,
@@ -643,6 +656,56 @@ export const useGameStore = create<GameState>((set, get) => ({
         faction: 'neutral',
       });
     }
+
+    // Investigation Board: a breach that hands you information (a stolen file, a
+    // trace dossier) can surface a lead pointing at the next target, extracted
+    // from what you just took. (#64)
+    if (LeadEngine.canDrop(mission.type)) {
+      const net = useNetworkStore.getState();
+      const lead = LeadEngine.maybeExtract({
+        mission: {
+          id: mission.id,
+          type: mission.type,
+          targetServerId: mission.targetServerId,
+        },
+        world: net.servers,
+        discoveredIds: new Set(net.discoveredServerIds),
+        seed: mission.id,
+      });
+      if (lead) get().addLead(lead);
+    }
+  },
+
+  addLead: (lead) => {
+    set((s) =>
+      s.leads.some((l) => l.id === lead.id) ? s : { leads: [...s.leads, lead] },
+    );
+    useUIStore.getState().pushToast({
+      kind: 'info',
+      title: 'LEAD UNCOVERED',
+      body: `${lead.subject} → a new trail. Open the Investigation board to follow it.`,
+      ttl: 5000,
+    });
+  },
+
+  followLead: (id) => {
+    const lead = get().leads.find((l) => l.id === id);
+    if (!lead || lead.followed) return;
+    const net = useNetworkStore.getState();
+    net.discoverServer(lead.revealServerId);
+    const mission = LeadEngine.toMission(lead, net.servers);
+    set((s) => ({
+      leads: s.leads.map((l) => (l.id === id ? { ...l, followed: true } : l)),
+      missions: s.missions.some((m) => m.id === mission.id)
+        ? s.missions
+        : [...s.missions, mission],
+    }));
+    useUIStore.getState().pushToast({
+      kind: 'success',
+      title: 'TRAIL FOLLOWED',
+      body: `${mission.title} — target revealed, contract on the board.`,
+      ttl: 5000,
+    });
   },
 
   failMission: (id) =>
@@ -746,6 +809,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       activeApp: null,
       missions: MISSIONS.map((m) => ({ ...m })),
       activeMission: null,
+      leads: [],
       news: SEED_NEWS.map((n) => ({ ...n })),
       mail: SEED_MAIL.map((m) => ({ ...m })),
       // Fresh game data. Land on the gateway menu — the caller (StartMenu new

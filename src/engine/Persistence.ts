@@ -50,6 +50,7 @@ interface SaveBlob {
     credits: number;
     missions: ReturnType<typeof useGameStore.getState>['missions'];
     activeMission: ReturnType<typeof useGameStore.getState>['activeMission'];
+    leads?: ReturnType<typeof useGameStore.getState>['leads'];
     news: ReturnType<typeof useGameStore.getState>['news'];
     mail: ReturnType<typeof useGameStore.getState>['mail'];
   };
@@ -108,6 +109,7 @@ function snapshot(): SaveBlob {
       credits: game.credits,
       missions: game.missions,
       activeMission: game.activeMission,
+      leads: game.leads,
       news: game.news,
       mail: game.mail,
     },
@@ -149,6 +151,9 @@ function restore(blob: AnyBlob): void {
     credits: blob.game.credits,
     missions: blob.game.missions,
     activeMission: blob.game.activeMission,
+    // Leads are additive — an old save (no leads) simply starts with an empty
+    // Investigation board.
+    leads: blob.game.leads ?? [],
     news: blob.game.news,
     mail: blob.game.mail,
     booted: true,
