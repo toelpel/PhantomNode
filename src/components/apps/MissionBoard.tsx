@@ -1,4 +1,5 @@
 import { useGameStore } from '../../store/gameStore';
+import { useNetworkStore } from '../../store/networkStore';
 import { usePlayerStore } from '../../store/playerStore';
 import { MissionEngine } from '../../engine/MissionEngine';
 import { SoundEngine } from '../../engine/SoundEngine';
@@ -31,6 +32,12 @@ export function MissionBoard() {
   const acceptMission = useGameStore((s) => s.acceptMission);
   const activeMission = useGameStore((s) => s.activeMission);
   const openOrFocusApp = useGameStore((s) => s.openOrFocusApp);
+  // Subscribe so rival ETAs re-render as the rival advances across the NetMap.
+  const npcAgents = useNetworkStore((s) => s.npcAgents);
+  const rivalEta = (missionId: string): number | null =>
+    npcAgents.some((n) => n.raceMissionId === missionId)
+      ? useNetworkStore.getState().rivalEtaFor(missionId)
+      : null;
 
   const available = MissionEngine.getAvailableMissions(
     missions,
@@ -143,6 +150,14 @@ export function MissionBoard() {
                 <div className="text-muted text-[10px] mt-2 italic leading-relaxed">
                   {m.description}
                 </div>
+                {(() => {
+                  const eta = rivalEta(m.id);
+                  return eta != null ? (
+                    <div className="text-danger text-[10px] mt-1 tracking-widest animate-pulse">
+                      ⚠ RIVAL INBOUND · ETA ~{eta}t — beat them to it
+                    </div>
+                  ) : null;
+                })()}
               </div>
             );
           })

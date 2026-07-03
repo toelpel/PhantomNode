@@ -12,6 +12,7 @@ import type {
 import type { Lead } from '../types/lead';
 import { MISSIONS } from '../data/missions';
 import { LeadEngine } from '../engine/LeadEngine';
+import { RivalEngine } from '../engine/RivalEngine';
 import { SEED_NEWS } from '../data/news';
 import { SEED_MAIL } from '../data/mail';
 import { useNetworkStore } from './networkStore';
@@ -82,6 +83,8 @@ interface GameState {
   acceptMission: (id: string) => void;
   completeMission: (id: string, elapsedTicks: number) => void;
   failMission: (id: string) => void;
+  /** A rival beat you to a contract — fail it with a mail + toast. */
+  scoopMission: (id: string) => void;
   setActiveMission: (m: Mission | null) => void;
 
   /** Pin a freshly-extracted lead to the Investigation Board (deduped by id). */
@@ -222,6 +225,9 @@ export const useGameStore = create<GameState>((set, get) => ({
     if (net.session?.connected) net.tickTrace(state.clock.speed);
     if (net.trace.active) net.tickTraceEscalation();
     net.tickNpcs(nextTick);
+    // A rival that reached a contract target before you scoops it.
+    const scooped = net.consumeScoopedMission();
+    if (scooped) get().scoopMission(scooped);
     net.tickProbe(nextTick);
     // Deferred access-log fallout — admins notice unscrubbed footprints.
     net.tickLogNotices(nextTick);
@@ -493,6 +499,22 @@ export const useGameStore = create<GameState>((set, get) => ({
     // Contract briefings include the target IP — they auto-reveal the node.
     // Hops between gateway and target are still up to the player to scan.
     useNetworkStore.getState().discoverServer(mission.targetServerId);
+    // A rival hacker may race you to this contract while you dither — a visible
+    // clock on the front half of the job. Trainer-tier jobs are never contested.
+    if (RivalEngine.shouldAssignRival(mission, mission.id)) {
+      const eta = useNetworkStore
+        .getState()
+        .assignRival(mission.id, mission.targetServerId);
+      if (eta != null) {
+        const targetName = getServerById(mission.targetServerId)?.name ?? 'the target';
+        useUIStore.getState().pushToast({
+          kind: 'warning',
+          title: 'RIVAL INBOUND',
+          body: `Another crew is moving on ${targetName} — ETA ~${eta}t. Get there first or lose the job.`,
+          ttl: 6000,
+        });
+      }
+    }
     // GHOST_7 reacts when the player accepts the S1 finale.
     if (mission.id === 'm-S1-finale') {
       nemesisOnFinaleAccept();
@@ -748,6 +770,27 @@ export const useGameStore = create<GameState>((set, get) => ({
       ),
       activeMission: s.activeMission?.id === id ? null : s.activeMission,
     })),
+
+  scoopMission: (id) => {
+    const mission = get().missions.find((m) => m.id === id);
+    // Only an open, accepted, not-yet-done contract can be scooped.
+    if (!mission || mission.completed || mission.failed || !mission.accepted) return;
+    get().failMission(id);
+    useNetworkStore.getState().setActiveMissionTarget(null);
+    get().addMail({
+      from: mission.employer,
+      subject: `[CONTRACT VOID] ${mission.title}`,
+      body: `Too slow. Another crew hit ${mission.title} before you moved. The contract is off — we don't pay for second place.\n\nNext time, don't sit on it.`,
+      read: false,
+      faction: mission.faction,
+    });
+    useUIStore.getState().pushToast({
+      kind: 'warning',
+      title: 'CONTRACT SCOOPED',
+      body: `A rival breached ${mission.title} first — the job is gone. Move faster on the next one.`,
+      ttl: 6000,
+    });
+  },
 
   setActiveMission: (m) => set({ activeMission: m }),
 

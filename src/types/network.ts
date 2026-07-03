@@ -140,6 +140,10 @@ export interface NpcAgent {
   currentNodeId: string;
   targetNodeId: string;
   progress: number;
+  /** When set, this NPC is a rival racing to a contract's target (not drifting).
+   *  Cleared when it arrives (scoop) or the player connects to the target. */
+  raceMissionId?: string;
+  raceTargetId?: string;
 }
 
 export interface BounceRoute {

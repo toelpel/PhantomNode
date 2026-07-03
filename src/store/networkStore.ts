@@ -21,6 +21,7 @@ import {
 import { LogEngine } from '../engine/LogEngine';
 import { LanEngine } from '../engine/LanEngine';
 import { ArchetypeEngine } from '../engine/ArchetypeEngine';
+import { RivalEngine } from '../engine/RivalEngine';
 import { BackdoorEngine } from '../engine/BackdoorEngine';
 import { SoundEngine } from '../engine/SoundEngine';
 import {
@@ -156,6 +157,8 @@ interface NetworkState {
     /** True if the active contract's actual deed was performed this session. */
     objectiveDone: boolean;
   } | null;
+  /** A contract a rival reached before the player — consumed by gameStore.tick. */
+  scoopedMissionId: string | null;
 
   hoverServer: (id: string | null) => void;
   selectServer: (id: string) => void;
@@ -167,6 +170,15 @@ interface NetworkState {
   removeHop: (id: string) => void;
   clearRoute: () => void;
   setActiveMissionTarget: (id: string | null) => void;
+  /** Assign a free NPC as a rival racing to a contract target. Returns the ETA
+   *  in ticks, or null if no rival could be assigned (none free / unreachable). */
+  assignRival: (missionId: string, targetId: string) => number | null;
+  /** Stop any rival racing to `targetId` (the player just connected → claimed). */
+  cancelRivalFor: (targetId: string) => void;
+  /** Pop the scooped-contract id, if a rival arrived first this tick. */
+  consumeScoopedMission: () => string | null;
+  /** Live ETA (ticks) of the rival racing this contract, or null if none. */
+  rivalEtaFor: (missionId: string) => number | null;
   setHackedServer: (id: string) => void;
   hardenServer: (id: string) => void;
   softenServer: (id: string) => void;
@@ -282,6 +294,7 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
   hoveredServerId: null,
   activeMissionTarget: null,
   npcAgents: initialNpcs(),
+  scoopedMissionId: null,
   warnedAt40: false,
   warnedAt70: false,
   currentTick: 0,
@@ -328,6 +341,51 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
   clearRoute: () => set({ selectedRoute: [] }),
 
   setActiveMissionTarget: (id) => set({ activeMissionTarget: id }),
+
+  assignRival: (missionId, targetId) => {
+    const servers = get().servers;
+    // Pick a free NPC (not already racing) that can reach the target.
+    const free = get().npcAgents.find((n) => !n.raceTargetId);
+    if (!free) return null;
+    const nextHop = RivalEngine.nextHopToward(servers, free.currentNodeId, targetId);
+    const hops = RivalEngine.hopsBetween(servers, free.currentNodeId, targetId);
+    if (nextHop === null || !Number.isFinite(hops)) return null;
+    set((s) => ({
+      npcAgents: s.npcAgents.map((n) =>
+        n.id === free.id
+          ? { ...n, raceMissionId: missionId, raceTargetId: targetId, targetNodeId: nextHop, progress: 0 }
+          : n,
+      ),
+    }));
+    return RivalEngine.etaTicks(hops, 0);
+  },
+
+  cancelRivalFor: (targetId) => {
+    if (!get().npcAgents.some((n) => n.raceTargetId === targetId)) return;
+    const servers = get().servers;
+    set((s) => ({
+      npcAgents: s.npcAgents.map((n) => {
+        if (n.raceTargetId !== targetId) return n;
+        // Resume drifting: aim at any neighbour of where it currently sits.
+        const here = servers.find((sv) => sv.id === n.currentNodeId);
+        const nb = here?.connections[0] ?? n.currentNodeId;
+        return { ...n, raceMissionId: undefined, raceTargetId: undefined, targetNodeId: nb };
+      }),
+    }));
+  },
+
+  consumeScoopedMission: () => {
+    const id = get().scoopedMissionId;
+    if (id) set({ scoopedMissionId: null });
+    return id;
+  },
+
+  rivalEtaFor: (missionId) => {
+    const npc = get().npcAgents.find((n) => n.raceMissionId === missionId);
+    if (!npc || !npc.raceTargetId) return null;
+    const hops = RivalEngine.hopsBetween(get().servers, npc.currentNodeId, npc.raceTargetId);
+    return RivalEngine.etaTicks(hops, npc.progress);
+  },
 
   bumpTrace: (n) =>
     set((s) => {
@@ -634,6 +692,9 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
     const targetId = route[route.length - 1]!;
     const target = get().servers.find((s) => s.id === targetId);
     if (!target) return;
+
+    // Connecting = claiming: any rival racing to this target stands down.
+    get().cancelRivalFor(targetId);
 
     const ownedHops = route
       .slice(1, -1)
@@ -1023,25 +1084,43 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
   tickNpcs: (currentTick) => {
     if (currentTick % 8 !== 0) return;
     const servers = get().servers;
+    let scooped: string | null = null;
     set((s) => ({
       npcAgents: s.npcAgents.map((npc) => {
         const nextProgress = npc.progress + 0.18;
-        if (nextProgress >= 1) {
-          // Arrived. Pick a new neighbour.
-          const here = servers.find((sv) => sv.id === npc.targetNodeId);
-          const neighbours = here?.connections ?? [npc.currentNodeId];
-          const candidate =
-            neighbours[Math.floor(Math.random() * neighbours.length)] ?? npc.currentNodeId;
+        if (nextProgress < 1) return { ...npc, progress: nextProgress };
+
+        // Arrived at targetNodeId.
+        const arrivedAt = npc.targetNodeId;
+
+        // A rival that reached its contract target scoops it — the store cancels
+        // the rival on connect, so if it's still racing the player never claimed.
+        if (npc.raceTargetId && arrivedAt === npc.raceTargetId) {
+          scooped = npc.raceMissionId ?? null;
+          const here = servers.find((sv) => sv.id === arrivedAt);
+          const nb = here?.connections[0] ?? arrivedAt;
           return {
             ...npc,
-            currentNodeId: npc.targetNodeId,
-            targetNodeId: candidate,
+            currentNodeId: arrivedAt,
+            targetNodeId: nb,
             progress: 0,
+            raceMissionId: undefined,
+            raceTargetId: undefined,
           };
         }
-        return { ...npc, progress: nextProgress };
+
+        // A rival mid-route steps along the shortest path; a drifter wanders.
+        const here = servers.find((sv) => sv.id === arrivedAt);
+        const neighbours = here?.connections ?? [npc.currentNodeId];
+        const candidate = npc.raceTargetId
+          ? RivalEngine.nextHopToward(servers, arrivedAt, npc.raceTargetId) ??
+            neighbours[0] ??
+            arrivedAt
+          : neighbours[Math.floor(Math.random() * neighbours.length)] ?? arrivedAt;
+        return { ...npc, currentNodeId: arrivedAt, targetNodeId: candidate, progress: 0 };
       }),
     }));
+    if (scooped) set({ scoopedMissionId: scooped });
   },
 
   tickLogNotices: (currentTick) => {
