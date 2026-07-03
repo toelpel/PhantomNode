@@ -43,6 +43,7 @@ export function Vault() {
   const spendAsset = usePlayerStore((s) => s.useAsset);
   const addCredential = usePlayerStore((s) => s.addCredential);
   const addCredits = useGameStore((s) => s.addCredits);
+  const missions = useGameStore((s) => s.missions);
   const tick = useGameStore((s) => s.clock.tick);
   const pushToast = useUIStore((s) => s.pushToast);
   const discoveredServerIds = useNetworkStore((s) => s.discoveredServerIds);
@@ -67,7 +68,22 @@ export function Vault() {
     );
   };
 
+  // Data-as-key: an open contract whose required key this asset satisfies — the
+  // player should keep + deliver it, not sell it.
+  const keyContractFor = (a: (typeof vault)[number]) =>
+    a.sold || a.delivered || a.used
+      ? null
+      : (missions.find(
+          (m) =>
+            m.accepted &&
+            !m.completed &&
+            !m.failed &&
+            m.requiredKey?.serverId === a.sourceServerId &&
+            m.requiredKey?.fileName === a.sourceFileName,
+        ) ?? null);
+
   const selected = vault.find((a) => a.id === selectedId) ?? vault[0];
+  const selectedKeyContract = selected ? keyContractFor(selected) : null;
   const unsoldValue = vault
     .filter((a) => !a.sold && !a.delivered)
     .reduce((s, a) => s + effectiveSale(a), 0);
@@ -281,7 +297,14 @@ export function Vault() {
                                 : `¢${eff}`}
                       </span>
                     </div>
-                    <div className="text-[10px] truncate">{a.filename}</div>
+                    <div className="text-[10px] truncate">
+                      {keyContractFor(a) && (
+                        <span className="text-primary" title="Key for an open contract — keep it">
+                          ⌘{' '}
+                        </span>
+                      )}
+                      {a.filename}
+                    </div>
                     <div className="text-[9px] text-muted truncate flex items-center gap-1">
                       <span style={{ color: meta.accent }}>{meta.glyph}</span>
                       {a.sourceServerName}
@@ -378,6 +401,12 @@ export function Vault() {
                   ⌖ credential dump — bank it to pre-solve{' '}
                   <span className="text-accent">{credTarget.name}</span>'s auth, or sell
                   for cash. Not both.
+                </div>
+              )}
+              {selectedKeyContract && (
+                <div className="text-[10px] text-primary mb-2">
+                  ⌘ KEY for “{selectedKeyContract.title}” — deliver this file to that
+                  contract. Sell it and you forfeit the job.
                 </div>
               )}
               <pre className="text-muted whitespace-pre-wrap font-mono text-[11px] leading-relaxed flex-1">

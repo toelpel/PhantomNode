@@ -226,8 +226,15 @@ export const LeadEngine = {
   toMission(lead: Lead, world: WorldServer[]): Mission {
     const target = world.find((s) => s.id === lead.revealServerId);
     const sec = (target?.securityLevel ?? 1) as SecurityLevel;
+    const missionId = `ml-${lead.id}`;
+    // Data-as-key: the lead points at the exact file the trail needs. Naming it
+    // explicitly lets the Vault flag it as a key (keep, don't sell) and delivery
+    // validate against it. Uses the same seed the delivery fallback would.
+    const keyFile = target
+      ? FileSystemEngine.targetFileFor(target, missionId)
+      : undefined;
     return {
-      id: `ml-${lead.id}`,
+      id: missionId,
       title: `Follow the trail: ${lead.subject}`,
       employer: 'Anonymous Tip',
       description: `${lead.hint}\n\nGet into ${
@@ -247,6 +254,10 @@ export const LeadEngine = {
       threadId: lead.threadId,
       leadStep: lead.step,
       leadSubject: lead.subject,
+      // The specific file this trail needs — the Vault flags it as a key.
+      requiredKey: keyFile
+        ? { serverId: lead.revealServerId, fileName: keyFile.name }
+        : undefined,
     };
   },
 };

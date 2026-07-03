@@ -962,11 +962,20 @@ export const useGameStore = create<GameState>((set, get) => ({
       if (wanted) rightFile = asset.sourceFileName === wanted.name;
     }
 
-    const isCorrect =
-      !!mission &&
-      asset.sourceServerId === mission.targetServerId &&
-      (asset.forMissionId == null || asset.forMissionId === mission.id) &&
-      rightFile;
+    const notEarmarkedElsewhere =
+      asset.forMissionId == null || asset.forMissionId === mission?.id;
+    // Data-as-key: an explicit required key overrides the derived host/file
+    // checks — the contract is fulfilled only by that exact stolen file.
+    const key = mission?.requiredKey;
+    const isCorrect = key
+      ? !!mission &&
+        notEarmarkedElsewhere &&
+        asset.sourceServerId === key.serverId &&
+        asset.sourceFileName === key.fileName
+      : !!mission &&
+        asset.sourceServerId === mission.targetServerId &&
+        notEarmarkedElsewhere &&
+        rightFile;
 
     if (!isCorrect) {
       const attempts = (mission?.deliveryAttempts ?? 0) + 1;
