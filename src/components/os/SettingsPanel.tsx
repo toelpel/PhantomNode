@@ -4,6 +4,7 @@ import { useGameStore } from '../../store/gameStore';
 import { SoundEngine } from '../../engine/SoundEngine';
 import { Persistence, type SlotMeta } from '../../engine/Persistence';
 import { ConfirmDialog } from './ConfirmDialog';
+import { NodeTransferPanel } from './NodeTransferPanel';
 import type { GameSpeed } from '../../store/settings';
 
 /**
@@ -596,6 +597,15 @@ function SessionsTab() {
             IMPORT AS NEW SLOT
           </button>
         </div>
+
+        {/* Cloud sync — renders only when VITE_CLOUD_SYNC_URL is configured. */}
+        <NodeTransferPanel
+          variant="desktop"
+          onPulled={() => {
+            refresh();
+            useUIStore.getState().closeSettings();
+          }}
+        />
       </div>
 
       <div className="px-4 py-2 border-t border-border bg-background text-muted type-micro tracking-widest min-h-[1.75rem] flex items-center">

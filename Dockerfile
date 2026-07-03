@@ -9,6 +9,14 @@ RUN --mount=type=cache,target=/root/.npm \
     npm ci --no-audit --no-fund
 
 COPY . .
+
+# Cloud save sync Worker URL — Vite inlines VITE_* env into the static bundle at
+# build time. Supplied by the CI build-arg from the GitHub repo Variable
+# VITE_CLOUD_SYNC_URL (see .github/workflows/build-image.yml). Empty by default,
+# which leaves cloud sync disabled (the Node Transfer UI hides itself).
+ARG VITE_CLOUD_SYNC_URL=""
+ENV VITE_CLOUD_SYNC_URL=$VITE_CLOUD_SYNC_URL
+
 RUN npm run build
 
 # --- runner -----------------------------------------------------------------

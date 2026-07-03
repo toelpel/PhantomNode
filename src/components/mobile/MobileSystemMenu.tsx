@@ -5,6 +5,7 @@ import { useUIStore } from '../../store/uiStore';
 import { useMobileStore } from '../../store/mobileStore';
 import { SoundEngine } from '../../engine/SoundEngine';
 import { Persistence, type SlotMeta } from '../../engine/Persistence';
+import { NodeTransferPanel } from '../os/NodeTransferPanel';
 
 const SPEEDS = [1, 2, 4] as const;
 
@@ -160,6 +161,8 @@ export function MobileSystemMenu() {
               )}
             </div>
           )}
+          {/* Cloud sync — renders only when VITE_CLOUD_SYNC_URL is configured. */}
+          <NodeTransferPanel variant="mobile" onPulled={close} />
           <MenuRow
             label="SETTINGS"
             hint="audio · motion · display"

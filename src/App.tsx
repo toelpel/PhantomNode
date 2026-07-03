@@ -7,6 +7,7 @@ import { SettingsPanel } from './components/os/SettingsPanel';
 import { useGameStore } from './store/gameStore';
 import { useUIStore } from './store/uiStore';
 import { SoundEngine } from './engine/SoundEngine';
+import { initCloudSyncFromEnv } from './engine/CloudSync';
 import { useNetworkStore } from './store/networkStore';
 import { useScreenZoom } from './hooks/useScreenZoom';
 import { useIsMobile } from './hooks/useIsMobile';
@@ -53,6 +54,9 @@ function App() {
     // audio engine + reduced-motion snapshot on boot. defaultSpeed is exposed
     // via getDefaultSpeed() for new sessions.
     applySettings();
+    // Wire cloud sync to the Worker if VITE_CLOUD_SYNC_URL is set; otherwise it
+    // stays disabled and the Node Transfer UI hides itself.
+    initCloudSyncFromEnv();
   }, [applySettings]);
 
   useEffect(() => {
