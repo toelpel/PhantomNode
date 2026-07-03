@@ -146,6 +146,31 @@ export const ARCHETYPE_RECON: Record<ServerArchetype, string> = {
 };
 
 /**
+ * How sure your RECON read is. Intel is UNCERTAIN until you invest: a fresh scan
+ * only hints, and you sharpen it by scanning deeper, phishing the maintainer,
+ * breaching the box, or reading a stolen map. So scouting is a graded bet ("go
+ * in blind or spend time to know?"), not a free lookup of the archetype table.
+ */
+export type ReconConfidence = 'low' | 'medium' | 'high';
+
+/** Signals that sharpen a RECON read. Each is an *investment* the player made. */
+export interface ReconInputs {
+  /** Gateway scanner level 1..5 — passive baseline. */
+  scannerLevel: number;
+  /** You phished the maintainer (you've talked to the inside). */
+  phished?: boolean;
+  /** You've breached this box before — you know its shape. */
+  breached?: boolean;
+  /** You hold a stolen network map / manifest for it (Data-as-Key, #77). */
+  hasStolenMap?: boolean;
+}
+
+// Investment weights + thresholds — the one place to tune "how much to know".
+const RECON_WEIGHT = { phished: 2, breached: 3, stolenMap: 2 } as const;
+const RECON_MEDIUM_AT = 3; // scanner alone can reach "medium"…
+const RECON_HIGH_AT = 6; // …but "high" needs a real investment (probe/phish/breach/map)
+
+/**
  * Default archetype derived from server type when none is explicitly assigned —
  * keeps existing saves and procgen output valid. Deliberate per-landmark
  * overrides land in A5 (#69); this covers the whole world sensibly.
@@ -181,5 +206,30 @@ export class ArchetypeEngine {
   /** The diegetic recon line for this target's archetype (target-panel legibility). */
   static reconLine(server: ArchetypeInput): string {
     return ARCHETYPE_RECON[this.resolve(server)];
+  }
+
+  /** How sure a RECON read is, given how much the player has invested in scouting. */
+  static reconConfidence(inputs: ReconInputs): ReconConfidence {
+    const score =
+      Math.max(0, inputs.scannerLevel) +
+      (inputs.phished ? RECON_WEIGHT.phished : 0) +
+      (inputs.breached ? RECON_WEIGHT.breached : 0) +
+      (inputs.hasStolenMap ? RECON_WEIGHT.stolenMap : 0);
+    if (score >= RECON_HIGH_AT) return 'high';
+    if (score >= RECON_MEDIUM_AT) return 'medium';
+    return 'low';
+  }
+
+  /**
+   * The RECON line graded by confidence: 'high' reveals the full actionable
+   * archetype line; 'medium' names the archetype but hedged; 'low' reveals
+   * nothing and points at how to sharpen it.
+   */
+  static reconLineAt(server: ArchetypeInput, confidence: ReconConfidence): string {
+    if (confidence === 'high') return ARCHETYPE_RECON[this.resolve(server)];
+    if (confidence === 'medium') {
+      return `reads like a ${this.resolve(server)} — unconfirmed. scan deeper to be sure`;
+    }
+    return 'signal too thin to read — scan deeper, phish the maintainer, or breach it';
   }
 }

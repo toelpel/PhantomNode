@@ -1031,6 +1031,23 @@ function RouteSummary({
   onConnect: () => void;
   onPhish: () => void;
 }) {
+  // Intel is uncertain until you invest — a fresh scan only hints, and it
+  // sharpens with scanner level, phishing the maintainer, or having breached it.
+  const scannerLevel = usePlayerStore((s) => s.hardware.scanner);
+  const phished = usePlayerStore((s) =>
+    s.credentials.some((c) => c.serverId === target.id),
+  );
+  const confidence = ArchetypeEngine.reconConfidence({
+    scannerLevel,
+    phished,
+    breached: target.hacked,
+  });
+  const reconTone =
+    confidence === 'high'
+      ? 'text-primary/80'
+      : confidence === 'medium'
+        ? 'text-accent/80'
+        : 'text-muted';
   return (
     <div className="flex flex-col gap-1 text-[11px]">
       <div className="flex items-center justify-between">
@@ -1066,11 +1083,14 @@ function RouteSummary({
         </button>
       </div>
       </div>
-      {/* Recon dossier — the target's archetype, so the approach is a choice.
-          Given weight (accent bar + tint) so it's read before [CONNECT]. */}
+      {/* Recon dossier — graded by how much you've scouted. Low confidence hints;
+          invest (scan/phish/breach) to sharpen it into an actionable read. */}
       <div className="text-[10px] border-l-2 border-accent/60 bg-accent/5 pl-2 pr-1 py-1">
         <span className="text-accent tracking-widest">◈ RECON</span>{' '}
-        <span className="text-primary/80">{ArchetypeEngine.reconLine(target)}</span>
+        <span className="text-muted">[{confidence.toUpperCase()}]</span>{' '}
+        <span className={reconTone}>
+          {ArchetypeEngine.reconLineAt(target, confidence)}
+        </span>
       </div>
     </div>
   );
