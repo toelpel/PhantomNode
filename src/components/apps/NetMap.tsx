@@ -1066,10 +1066,11 @@ function RouteSummary({
         </button>
       </div>
       </div>
-      {/* Recon dossier — the target's archetype, so the approach is a choice. */}
-      <div className="text-[10px] text-muted">
-        <span className="text-accent tracking-widest">RECON</span>{' '}
-        {ArchetypeEngine.reconLine(target)}
+      {/* Recon dossier — the target's archetype, so the approach is a choice.
+          Given weight (accent bar + tint) so it's read before [CONNECT]. */}
+      <div className="text-[10px] border-l-2 border-accent/60 bg-accent/5 pl-2 pr-1 py-1">
+        <span className="text-accent tracking-widest">◈ RECON</span>{' '}
+        <span className="text-primary/80">{ArchetypeEngine.reconLine(target)}</span>
       </div>
     </div>
   );

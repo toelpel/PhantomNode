@@ -141,7 +141,7 @@ export const ARCHETYPE_RECON: Record<ServerArchetype, string> = {
   fortress: 'hardened front door — phish the maintainer or slip in on a foothold',
   maze: 'thin shell, deep internal network — bring the LAN suite and move fast',
   watched: 'lightly guarded, but it notices — scrub your logs and get out quick',
-  legacy: 'old box, low stakes — the payoff is what you read inside',
+  legacy: 'old box, low stakes — read its files, they point onward',
   adaptive: 'learns your pattern — vary your approach or deploy the AI-Disrupter',
 };
 

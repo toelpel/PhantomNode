@@ -36,9 +36,15 @@ export function Investigation() {
 
   return (
     <div className="h-full overflow-y-auto p-3 text-[12px] text-primary/90">
-      <div className="text-accent tracking-[0.3em] text-[11px] mb-3">
+      <div className="text-accent tracking-[0.3em] text-[11px] mb-1">
         INVESTIGATION BOARD
       </div>
+      {leads.some((l) => !l.followed) && (
+        <div className="text-muted/70 text-[10px] mb-3 leading-relaxed">
+          Follow a lead → reveals its target on the NetMap and drops a contract
+          onto your board.
+        </div>
+      )}
 
       {leads.length === 0 && (
         <div className="text-muted text-[11px] leading-relaxed">
@@ -78,6 +84,7 @@ export function Investigation() {
                     </div>
                     <button
                       type="button"
+                      title={`Reveal ${serverName(lead.revealServerId)} on the NetMap and add a contract for it`}
                       onClick={() => {
                         SoundEngine.uiClick();
                         followLead(lead.id);
