@@ -6,6 +6,7 @@ import { SoundEngine } from '../../engine/SoundEngine';
 import { TraceEngine } from '../../engine/TraceEngine';
 import { DiscoveryEngine } from '../../engine/DiscoveryEngine';
 import { BackdoorEngine } from '../../engine/BackdoorEngine';
+import { ArchetypeEngine } from '../../engine/ArchetypeEngine';
 import { SECTOR_META } from '../../types/sector';
 import { useNemesisStore, isHopMonitored } from '../../store/nemesisStore';
 import { useUIStore } from '../../store/uiStore';
@@ -1031,7 +1032,8 @@ function RouteSummary({
   onPhish: () => void;
 }) {
   return (
-    <div className="flex items-center justify-between text-[11px]">
+    <div className="flex flex-col gap-1 text-[11px]">
+      <div className="flex items-center justify-between">
       <div>
         <span className="text-muted">TARGET</span>{' '}
         <span className="text-primary tracking-widest">{target.name}</span>
@@ -1062,6 +1064,13 @@ function RouteSummary({
         >
           [ CONNECT ]
         </button>
+      </div>
+      </div>
+      {/* Recon dossier — the target's archetype, so the approach is a choice.
+          Given weight (accent bar + tint) so it's read before [CONNECT]. */}
+      <div className="text-[10px] border-l-2 border-accent/60 bg-accent/5 pl-2 pr-1 py-1">
+        <span className="text-accent tracking-widest">◈ RECON</span>{' '}
+        <span className="text-primary/80">{ArchetypeEngine.reconLine(target)}</span>
       </div>
     </div>
   );

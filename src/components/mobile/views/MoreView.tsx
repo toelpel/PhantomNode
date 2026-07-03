@@ -8,14 +8,16 @@ import { IRC } from '../../apps/IRC';
 import { Terminal } from '../../apps/Terminal';
 import { LogViewer } from '../../apps/LogViewer';
 import { Achievements } from '../../apps/Achievements';
+import { Investigation } from '../../apps/Investigation';
 import { MobileView } from '../MobileView';
 
-type Sub = 'irc' | 'terminal' | 'logs' | 'achievements';
+type Sub = 'irc' | 'terminal' | 'logs' | 'achievements' | 'investigation';
 const SUB_TITLE: Record<Sub, string> = {
   irc: 'IRC RELAY',
   terminal: 'CONSOLE',
   logs: 'LOG VIEWER',
   achievements: 'TROPHY CASE',
+  investigation: 'INVESTIGATION',
 };
 
 /**
@@ -53,6 +55,7 @@ export function MoreView() {
           {sub === 'terminal' && <Terminal />}
           {sub === 'logs' && <LogViewer />}
           {sub === 'achievements' && <Achievements />}
+          {sub === 'investigation' && <Investigation />}
         </div>
       </MobileView>
     );
@@ -79,6 +82,7 @@ export function MoreView() {
             </span>
           </button>
         )}
+        <Row icon="connection" label="INVESTIGATION" hint="leads & threads" onClick={() => open(setSub, 'investigation')} />
         <Row icon="irc" label="IRC RELAY" hint="underground chat" onClick={() => open(setSub, 'irc')} />
         <Row icon="terminal" label="CONSOLE" hint="power-user shell" onClick={() => open(setSub, 'terminal')} />
         <Row icon="log" label="LOG VIEWER" hint="scrub host footprints" onClick={() => open(setSub, 'logs')} />

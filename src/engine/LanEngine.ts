@@ -8,6 +8,7 @@ import type {
   LanState,
 } from '../types/lan';
 import { mulberry32, hashString } from './rng';
+import { ArchetypeEngine } from './ArchetypeEngine';
 
 /**
  * Pure internal-LAN engine. Deterministic + seeded like FileSystemEngine; no
@@ -33,15 +34,18 @@ const BASE_COST: Record<'scan' | 'probe' | 'spoof' | 'force', number> = {
 };
 const WRONG_COST = 10; // wrong verb / honeypot — a real spike (never scaled)
 
-/** High-value targets (sec ≥ this) open into an internal LAN. */
-const LAN_MIN_SECURITY = 4;
-
 const edgeKey = (a: string, b: string): [string, string] =>
   a < b ? [a, b] : [b, a];
 
 export const LanEngine = {
+  /**
+   * Does this target open into an internal LAN after auth? Decided by its
+   * archetype (Maze does; Fortress/Watched/Legacy/Adaptive don't), not its raw
+   * security level — a low-security Maze still opens into a LAN. The graph's
+   * *depth* still scales with securityLevel (see graphFor).
+   */
   hasLan(server: WorldServer): boolean {
-    return server.securityLevel >= LAN_MIN_SECURITY;
+    return ArchetypeEngine.profileFor(server).hasLan;
   },
 
   /**

@@ -35,6 +35,7 @@ export interface LogEntry {
 
 import type { Sector } from './sector';
 import type { SentinelState } from '../engine/SentinelEngine';
+import type { ServerArchetype } from '../engine/ArchetypeEngine';
 
 /**
  * A persistent foothold left behind after a successful breach — you were
@@ -67,6 +68,10 @@ export interface WorldServer {
   connections: string[];
   hacked: boolean;
   owned: boolean;
+  /** This target's personality — which approach it rewards/punishes, decoupled
+   *  from `securityLevel`. Optional: when absent, ArchetypeEngine.resolve
+   *  derives a default from `type`, so existing saves and procgen stay valid. */
+  archetype?: ServerArchetype;
   /** Per-channel cooldown — a sector side-channel, once pulled, can't be pulled
    *  again on THIS server until the given game-tick. Keyed by channel id, so
    *  using one channel doesn't lock the others. Persists with the server. */

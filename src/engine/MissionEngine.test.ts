@@ -95,18 +95,35 @@ describe('MissionEngine phish/lan_infil mission types', () => {
     expect(MissionEngine.generateNewsHeadline('lan_infil', server)).toContain(owner);
   });
 
-  it('never generates lan_infil on a low-security target', () => {
-    // A sole sec-3 candidate must not yield lan_infil (no LAN below sec 4).
+  it('never generates lan_infil on a non-Maze target (no LAN)', () => {
+    // A Fortress (bank) in a sector whose whitelist offers lan_infil must still
+    // never yield it — a Fortress doesn't open into a LAN, whatever its security.
     for (let i = 0; i < 40; i++) {
       const m = MissionEngine.generateProcgen({
-        rating: 20, // tier 3 → a sec-3 target is in range
-        world: [makeServer({ id: 'lo', sector: 'core', securityLevel: 3 })],
+        rating: 40, // tier 5 → a sec-4 target is in range
+        world: [makeServer({ id: 'ft', type: 'bank', sector: 'finance', securityLevel: 4 })],
         excludeIds: new Set(),
         tick: 100 + i,
       });
       expect(m).not.toBeNull();
       expect(m?.type).not.toBe('lan_infil');
     }
+  });
+
+  it('can generate lan_infil on a Maze target regardless of security', () => {
+    // corporate = Maze → opens into a LAN even at low security, so over many
+    // draws from a core-sector Maze (whitelist includes lan_infil) it appears.
+    const types = new Set<string>();
+    for (let i = 0; i < 80; i++) {
+      const m = MissionEngine.generateProcgen({
+        rating: 8, // tier 2 → a sec-2 target is in range
+        world: [makeServer({ id: 'mz', type: 'corporate', sector: 'core', securityLevel: 2 })],
+        excludeIds: new Set(),
+        tick: 500 + i,
+      });
+      if (m) types.add(m.type);
+    }
+    expect(types.has('lan_infil')).toBe(true);
   });
 });
 
@@ -165,14 +182,45 @@ describe('MissionEngine.generateProcgen', () => {
     expect(mission!.reputationGain).toBeGreaterThanOrEqual(2);
     // rating < 10 → always independent
     expect(mission!.faction).toBe('independent');
-    // finance whitelist (includes phish since S4)
+    // finance whitelist (includes phish since S4; lan_infil is valid too now
+    // that a corporate finance node is a Maze and opens into a LAN).
     expect([
       'steal_file',
       'bank_transfer',
       'plant_evidence',
       'delete_record',
       'phish',
+      'lan_infil',
     ]).toContain(mission!.type);
+  });
+
+  it('scales cash by archetype — Fortress pays more than Legacy at equal security', () => {
+    // Same security level, opposite archetypes (via explicit override) → the
+    // Fortress reward outpays the Legacy one. Averaged over many draws to wash
+    // out the random and per-type reward terms.
+    const N = 200;
+    const avg = (archetypeType: 'fortress' | 'legacy') => {
+      let sum = 0;
+      for (let i = 0; i < N; i++) {
+        const m = MissionEngine.generateProcgen({
+          rating: 20, // tier 3 → window [2,3] includes a sec-3 target
+          world: [
+            makeServer({
+              id: 'x',
+              type: 'corporate',
+              sector: 'core',
+              securityLevel: 3,
+              archetype: archetypeType,
+            }),
+          ],
+          excludeIds: new Set(),
+          tick: 1000 + i,
+        });
+        sum += m!.reward;
+      }
+      return sum / N;
+    };
+    expect(avg('fortress')).toBeGreaterThan(avg('legacy'));
   });
 
   it('respects excludeIds', () => {
