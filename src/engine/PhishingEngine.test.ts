@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { PhishingEngine } from './PhishingEngine';
+import { PhishingEngine, CREDENTIAL_ROTATE_TICKS } from './PhishingEngine';
 import type { SecurityLevel, WorldServer } from '../types/network';
 import type { Sector } from '../types/sector';
 
@@ -177,5 +177,20 @@ describe('PhishingEngine.authPreSolve', () => {
     expect(PhishingEngine.authPreSolve(0.5, 6)).toBe(3);
     expect(PhishingEngine.authPreSolve(2, 6)).toBe(6);
     expect(PhishingEngine.authPreSolve(-1, 6)).toBe(0);
+  });
+});
+
+describe('PhishingEngine.credentialFresh (C3 rotation)', () => {
+  it('is warm before its rotation tick and cold at/after it', () => {
+    const cred = { rotatesAtTick: 100 };
+    expect(PhishingEngine.credentialFresh(cred, 99)).toBe(true);
+    expect(PhishingEngine.credentialFresh(cred, 100)).toBe(false);
+    expect(PhishingEngine.credentialFresh(cred, 500)).toBe(false);
+  });
+  it('a credential with no rotation clock never goes cold', () => {
+    expect(PhishingEngine.credentialFresh({}, 1e9)).toBe(true);
+  });
+  it('the rotation window is generous (nudge, not whip)', () => {
+    expect(CREDENTIAL_ROTATE_TICKS).toBeGreaterThanOrEqual(300);
   });
 });

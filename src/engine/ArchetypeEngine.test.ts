@@ -136,3 +136,37 @@ describe('ArchetypeEngine.reconLine (A4 legibility)', () => {
     ).toBe(ARCHETYPE_RECON.adaptive);
   });
 });
+
+describe('ArchetypeEngine.reconConfidence (C2 uncertain intel)', () => {
+  it('a weak scanner alone reads low', () => {
+    expect(ArchetypeEngine.reconConfidence({ scannerLevel: 1 })).toBe('low');
+    expect(ArchetypeEngine.reconConfidence({ scannerLevel: 2 })).toBe('low');
+  });
+  it('a decent scanner reaches medium but not high on its own', () => {
+    expect(ArchetypeEngine.reconConfidence({ scannerLevel: 3 })).toBe('medium');
+    expect(ArchetypeEngine.reconConfidence({ scannerLevel: 5 })).toBe('medium');
+  });
+  it('an investment (phish / breach / stolen map) is what buys high confidence', () => {
+    expect(ArchetypeEngine.reconConfidence({ scannerLevel: 5, phished: true })).toBe('high');
+    expect(ArchetypeEngine.reconConfidence({ scannerLevel: 3, breached: true })).toBe('high');
+    expect(ArchetypeEngine.reconConfidence({ scannerLevel: 1, breached: true })).toBe('medium');
+    expect(ArchetypeEngine.reconConfidence({ scannerLevel: 1, hasStolenMap: true })).toBe('medium');
+  });
+});
+
+describe('ArchetypeEngine.reconLineAt (C2 graded reveal)', () => {
+  it('high confidence reveals the full actionable archetype line', () => {
+    expect(ArchetypeEngine.reconLineAt({ type: 'bank' }, 'high')).toBe(ARCHETYPE_RECON.fortress);
+  });
+  it('medium names the archetype but hedged', () => {
+    const line = ArchetypeEngine.reconLineAt({ type: 'bank' }, 'medium');
+    expect(line).toContain('fortress');
+    expect(line).toMatch(/unconfirmed/i);
+    expect(line).not.toBe(ARCHETYPE_RECON.fortress);
+  });
+  it('low reveals nothing and points at how to sharpen it', () => {
+    const line = ArchetypeEngine.reconLineAt({ type: 'bank' }, 'low');
+    expect(line).not.toContain('fortress');
+    expect(line).toMatch(/scan|phish|breach/i);
+  });
+});

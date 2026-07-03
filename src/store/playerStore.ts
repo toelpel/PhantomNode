@@ -17,6 +17,7 @@ import {
 } from '../data/stocks';
 import { MasteryEngine } from '../engine/MasteryEngine';
 import { RequirementsEngine } from '../engine/RequirementsEngine';
+import { PhishingEngine } from '../engine/PhishingEngine';
 import { useUIStore } from './uiStore';
 
 interface PlayerState {
@@ -113,6 +114,8 @@ interface PlayerState {
   credentialFor: (serverId: string) => Credential | undefined;
   /** Take + remove the credential for a server (used at the auth phase). */
   consumeCredential: (serverId: string) => Credential | undefined;
+  /** Rotate out aged credentials; returns the server ids that just went cold. */
+  pruneStaleCredentials: (currentTick: number) => string[];
   /**
    * Approach-burn: a failed pretext is flagged for a server until `untilTick`,
    * so re-using it there scores worse until the flag decays (see
@@ -472,6 +475,24 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
     return cred;
   },
 
+  /**
+   * Rotate out phished credentials the maintainer has aged past — the dawdle
+   * tax. Returns the server ids that just went cold so the caller can harden
+   * them (you scouted, sat on it, they tightened the door). See gameStore.tick.
+   */
+  pruneStaleCredentials: (currentTick) => {
+    const stale = get().credentials.filter(
+      (c) => !PhishingEngine.credentialFresh(c, currentTick),
+    );
+    if (stale.length === 0) return [];
+    set((s) => ({
+      credentials: s.credentials.filter((c) =>
+        PhishingEngine.credentialFresh(c, currentTick),
+      ),
+    }));
+    return stale.map((c) => c.serverId);
+  },
+
   flagPretext: (serverId, pretext, untilTick) =>
     set((s) => ({
       pretextFlags: [
@@ -491,7 +512,9 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
     ),
 
   isMaintainerPhished: (serverId, currentTick) =>
-    get().credentials.some((c) => c.serverId === serverId) ||
+    get().credentials.some(
+      (c) => c.serverId === serverId && PhishingEngine.credentialFresh(c, currentTick),
+    ) ||
     get().pretextFlags.some(
       (f) => f.serverId === serverId && f.untilTick > currentTick,
     ),
