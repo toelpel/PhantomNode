@@ -733,6 +733,11 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
     // and (in later slices) the LAN gate and phishing wariness.
     const archetypeProfile = ArchetypeEngine.profileFor(target);
 
+    // The kit you bring: the picker's selection, or a best-affordable default.
+    // usableSoftware filters to it while the session is live.
+    const player = usePlayerStore.getState();
+    const loadout = player.pendingLoadout ?? player.defaultLoadout();
+
     const session: HackSession = {
       id: `sess-${Date.now()}`,
       missionId,
@@ -761,6 +766,7 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
             startBias: archetypeProfile.sentinelStartBias,
           })
         : undefined,
+      loadout,
     };
     set({
       session,
@@ -768,6 +774,8 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
       warnedAt40: false,
       warnedAt70: false,
     });
+    // The picker selection is consumed — next hack re-defaults unless re-picked.
+    player.setPendingLoadout(null);
     SoundEngine.startAmbient();
     if (session.sentinel) maybeSentinelIntro(target.name);
     if (skipBypass) {
