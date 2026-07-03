@@ -8,8 +8,8 @@ import { DiscoveryEngine } from '../../engine/DiscoveryEngine';
 import { BackdoorEngine } from '../../engine/BackdoorEngine';
 import { ArchetypeEngine } from '../../engine/ArchetypeEngine';
 import { PhishingEngine } from '../../engine/PhishingEngine';
-import { RequirementsEngine } from '../../engine/RequirementsEngine';
-import { LoadoutEngine } from '../../engine/LoadoutEngine';
+import { LoadoutPicker } from '../hacking/LoadoutPicker';
+import { useLoadoutBudget } from '../hacking/useLoadoutBudget';
 import { SECTOR_META } from '../../types/sector';
 import { useNemesisStore, isHopMonitored } from '../../store/nemesisStore';
 import { useUIStore } from '../../store/uiStore';
@@ -895,7 +895,7 @@ export function NetMap() {
         </svg>
       </div>
 
-      <div className="mt-2 shrink-0 h-[64px] border border-border bg-background px-2 flex flex-col justify-center overflow-hidden">
+      <div className="mt-2 shrink-0 min-h-[64px] max-h-[240px] overflow-y-auto border border-border bg-background px-2 py-1.5 flex flex-col justify-center">
         {session?.connected ? (
           <SessionStatus />
         ) : hoveredServer ? (
@@ -1053,33 +1053,8 @@ function RouteSummary({
     breached: target.hacked,
   });
 
-  // Loadout: pick which tools to bring, up to the gateway's slot cap. "Bring
-  // everything" is no longer free — the archetype is a question with a price.
-  const software = usePlayerStore((s) => s.software);
-  const hardware = usePlayerStore((s) => s.hardware);
-  const pendingLoadout = usePlayerStore((s) => s.pendingLoadout);
-  const setPendingLoadout = usePlayerStore((s) => s.setPendingLoadout);
-  const defaultLoadout = usePlayerStore((s) => s.defaultLoadout);
-  const usableTools = useMemo(
-    () => software.filter((sw) => RequirementsEngine.canRun(sw, hardware)),
-    [software, hardware],
-  );
-  const cap = LoadoutEngine.capFor(hardware);
-  // Default the kit the first time the connect panel appears with none chosen.
-  useEffect(() => {
-    if (pendingLoadout === null) setPendingLoadout(defaultLoadout());
-  }, [pendingLoadout, setPendingLoadout, defaultLoadout]);
-  const selected = pendingLoadout ?? [];
-  const slotsUsed = selected.length;
-  const overBudget = slotsUsed > cap;
-  const toggleTool = (sw: (typeof usableTools)[number]) => {
-    const has = selected.some((l) => l.toolId === sw.id);
-    setPendingLoadout(
-      has
-        ? selected.filter((l) => l.toolId !== sw.id)
-        : [...selected, { category: sw.category, toolId: sw.id }],
-    );
-  };
+  // Loadout budget gates CONNECT; the picker itself renders below the RECON line.
+  const { overBudget, slotsUsed, cap } = useLoadoutBudget();
   const reconTone =
     confidence === 'high'
       ? 'text-primary/80'
@@ -1138,37 +1113,7 @@ function RouteSummary({
       </div>
       {/* Loadout — bring your kit within the gateway's slot cap. Answering the
           archetype (which tools to bring) now costs a slot. */}
-      {usableTools.length > 0 && (
-        <div className="text-[10px]">
-          <span className="text-muted tracking-widest">LOADOUT </span>
-          <span className={overBudget ? 'text-danger' : 'text-accent'}>
-            {slotsUsed}/{cap}
-          </span>
-          {overBudget && <span className="text-danger"> · drop a tool</span>}
-          <div className="flex flex-wrap gap-1 mt-1">
-            {usableTools.map((sw) => {
-              const on = selected.some((l) => l.toolId === sw.id);
-              return (
-                <button
-                  key={sw.id}
-                  type="button"
-                  onClick={() => toggleTool(sw)}
-                  title={`${sw.category} · v${sw.version}`}
-                  className={[
-                    'px-1.5 py-0.5 border tracking-wide',
-                    on
-                      ? 'border-primary text-primary bg-primary/10'
-                      : 'border-border text-muted hover:border-muted',
-                  ].join(' ')}
-                >
-                  {on ? '▣ ' : '□ '}
-                  {sw.name} v{sw.version}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      )}
+      <LoadoutPicker target={target} />
     </div>
   );
 }
