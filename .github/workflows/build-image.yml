@@ -83,5 +83,12 @@ jobs:
           file: ./Dockerfile
           push: true
           platforms: linux/amd64
+          # Bake the cloud-save Worker URL into the bundle. Set the repo/org
+          # Variable (Settings → Secrets and variables → Actions → Variables):
+          #   VITE_CLOUD_SYNC_URL = https://phantomnode.phantomnode.workers.dev
+          # It is a public endpoint, so a Variable (not a Secret) is correct.
+          # Unset → empty → cloud sync stays disabled.
+          build-args: |
+            VITE_CLOUD_SYNC_URL=${{ vars.VITE_CLOUD_SYNC_URL }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}

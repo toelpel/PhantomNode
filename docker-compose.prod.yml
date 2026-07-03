@@ -9,6 +9,11 @@
 #   TRAEFIK_NETWORK       external network Traefik watches (default: apps)
 #   TRAEFIK_CERTRESOLVER  cert resolver name in your Traefik static config (default: letsencrypt)
 #   TRAEFIK_ENTRYPOINT    websecure entrypoint name (default: websecure)
+#
+# NOTE: the cloud-save Worker URL (VITE_CLOUD_SYNC_URL) is NOT set here. Vite
+# bakes it into the static bundle at BUILD time, so it comes from the GitHub repo
+# Variable via the CI build-arg (see .github/workflows/build-image.yml). A
+# Portainer runtime env would not reach the already-built JS.
 
 x-labels-common: &labels_common
   lab.owner: toelpel
