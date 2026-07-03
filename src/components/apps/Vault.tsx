@@ -6,6 +6,7 @@ import { useUIStore } from '../../store/uiStore';
 import { SoundEngine } from '../../engine/SoundEngine';
 import { BrokerMarket, activeSpikes } from '../../engine/BrokerMarket';
 import { LootForge } from '../../engine/LootForge';
+import { CREDENTIAL_ROTATE_TICKS } from '../../engine/PhishingEngine';
 import { getServerById } from '../../data/servers';
 import { SECTOR_META } from '../../types/sector';
 import type { AssetKind } from '../../types/loot';
@@ -40,6 +41,7 @@ export function Vault() {
   // Aliased off the `use*` prefix so the rules-of-hooks lint doesn't mistake the
   // store action for a React hook when it's called inside handlers.
   const spendAsset = usePlayerStore((s) => s.useAsset);
+  const addCredential = usePlayerStore((s) => s.addCredential);
   const addCredits = useGameStore((s) => s.addCredits);
   const tick = useGameStore((s) => s.clock.tick);
   const pushToast = useUIStore((s) => s.pushToast);
@@ -121,6 +123,15 @@ export function Vault() {
     unlock?.kind === 'reveal' && unlock.targetId && !discovered.has(unlock.targetId)
       ? getServerById(unlock.targetId)
       : null;
+  // A credential dump pre-solves auth on a connected partner (unless you already
+  // hold a credential for it).
+  const heldCreds = usePlayerStore((s) => s.credentials);
+  const credTarget =
+    unlock?.kind === 'credential' &&
+    unlock.targetId &&
+    !heldCreds.some((c) => c.serverId === unlock.targetId)
+      ? getServerById(unlock.targetId)
+      : null;
 
   const handleReveal = (id: string, targetId: string, targetName: string) => {
     const r = spendAsset(id);
@@ -131,6 +142,24 @@ export function Vault() {
       kind: 'success',
       title: 'NODE REVEALED',
       body: `Leaked map exposed ${targetName} on the NetMap.`,
+      ttl: 4000,
+    });
+  };
+
+  const handleBankCred = (id: string, targetId: string, targetName: string) => {
+    const r = spendAsset(id);
+    if (!r.ok) return;
+    // A solid but not-perfect leaked credential; rotates like a phished one (C3).
+    addCredential({
+      serverId: targetId,
+      quality: 0.75,
+      assetSourceId: id,
+      rotatesAtTick: tick + CREDENTIAL_ROTATE_TICKS,
+    });
+    pushToast({
+      kind: 'success',
+      title: 'CREDENTIAL BANKED',
+      body: `Leaked login for ${targetName} — its auth phase is pre-solved next breach.`,
       ttl: 4000,
     });
   };
@@ -315,6 +344,18 @@ export function Vault() {
                         USE → REVEAL
                       </button>
                     )}
+                    {credTarget && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleBankCred(selected.id, credTarget.id, credTarget.name)
+                        }
+                        title={`Leaked login — pre-solve ${credTarget.name}'s auth phase (spends this asset)`}
+                        className="px-2 py-0.5 border border-primary text-primary hover:bg-primary hover:text-background text-[10px] tracking-widest"
+                      >
+                        USE → BANK CREDS
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => handleSell(selected.id)}
@@ -330,6 +371,13 @@ export function Vault() {
                   ⌖ leaked map — keep it to reveal{' '}
                   <span className="text-accent">{revealTarget.name}</span>, or sell for
                   cash. Not both.
+                </div>
+              )}
+              {credTarget && (
+                <div className="text-[10px] text-primary/70 mb-2">
+                  ⌖ credential dump — bank it to pre-solve{' '}
+                  <span className="text-accent">{credTarget.name}</span>'s auth, or sell
+                  for cash. Not both.
                 </div>
               )}
               <pre className="text-muted whitespace-pre-wrap font-mono text-[11px] leading-relaxed flex-1">

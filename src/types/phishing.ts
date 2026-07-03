@@ -65,4 +65,7 @@ export interface Credential {
   /** Game-tick the maintainer rotates it — after this it's cold (dawdle tax).
    *  Absent → never rotates (old saves / non-phished sources). */
   rotatesAtTick?: number;
+  /** Set when this credential was banked from a stolen credential-file asset
+   *  (LootForge.unlockFor 'credential') rather than phished. */
+  assetSourceId?: string;
 }

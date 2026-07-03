@@ -132,9 +132,25 @@ describe('LootForge.unlockFor (D1 data-as-key)', () => {
     expect(u!.targetId).toBe('nbr'); // prefers the still-hidden connection
   });
 
-  it('returns null for a non-infra host', () => {
+  it('a file off a non-infra org yields a credential for a partner (D2)', () => {
     const server = makeServer({ type: 'corporate', connections: ['nbr'] });
-    expect(LootForge.unlockFor(asset(), server)).toBeNull();
+    const u = LootForge.unlockFor(asset(), server);
+    expect(u).not.toBeNull();
+    expect(u!.kind).toBe('credential');
+    expect(u!.targetId).toBe('nbr');
+  });
+
+  it('a credential dump prefers a partner you can already reach', () => {
+    const server = makeServer({ type: 'bank', connections: ['hidden', 'known'] });
+    const u = LootForge.unlockFor(asset(), server, new Set(['known']));
+    expect(u!.kind).toBe('credential');
+    expect(u!.targetId).toBe('known');
+  });
+
+  it('returns null for a host with no connections', () => {
+    expect(
+      LootForge.unlockFor(asset(), makeServer({ type: 'corporate', connections: [] })),
+    ).toBeNull();
   });
 
   it('returns null for a non-file asset', () => {

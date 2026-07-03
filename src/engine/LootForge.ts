@@ -246,19 +246,24 @@ export const LootForge = {
   ): AssetUnlock | null {
     if (asset.sold || asset.delivered || asset.used || asset.flooded) return null;
     if (!server) return null;
-    if (
-      asset.kind === 'file' &&
-      MAP_SOURCE_TYPES.has(server.type) &&
-      server.connections.length > 0
-    ) {
-      const conns = server.connections;
+    if (asset.kind !== 'file' || server.connections.length === 0) return null;
+    const conns = server.connections;
+
+    // D1 — infra/routing host → a network map that reveals a hidden neighbour.
+    if (MAP_SOURCE_TYPES.has(server.type)) {
       const hidden = discoveredIds
         ? conns.filter((id) => !discoveredIds.has(id))
         : conns;
       const pool = hidden.length > 0 ? hidden : conns;
-      const targetId = pool[hashString(asset.id) % pool.length];
-      return { kind: 'reveal', targetId };
+      return { kind: 'reveal', targetId: pool[hashString(asset.id) % pool.length] };
     }
-    return null;
+
+    // D2 — a credential dump off a non-infra org: creds for a connected partner
+    // that pre-solve that partner's auth phase (prefer one you can already reach).
+    const known = discoveredIds
+      ? conns.filter((id) => discoveredIds.has(id))
+      : conns;
+    const pool = known.length > 0 ? known : conns;
+    return { kind: 'credential', targetId: pool[hashString(`${asset.id}:cred`) % pool.length] };
   },
 };
