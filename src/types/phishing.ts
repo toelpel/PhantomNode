@@ -62,4 +62,7 @@ export interface Credential {
   /** 0..1 — drives how much of the password phase it pre-solves. */
   quality: number;
   sourceMissionId?: string | null;
+  /** Game-tick the maintainer rotates it — after this it's cold (dawdle tax).
+   *  Absent → never rotates (old saves / non-phished sources). */
+  rotatesAtTick?: number;
 }

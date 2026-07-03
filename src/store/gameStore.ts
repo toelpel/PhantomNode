@@ -228,6 +228,18 @@ export const useGameStore = create<GameState>((set, get) => ({
     // A rival that reached a contract target before you scoops it.
     const scooped = net.consumeScoopedMission();
     if (scooped) get().scoopMission(scooped);
+    // Dawdle tax: phished credentials the maintainer has aged out go cold, and
+    // that host tightens its door a notch (you scouted, sat on it, they noticed).
+    const rotated = player.pruneStaleCredentials(nextTick);
+    if (rotated.length > 0) {
+      rotated.forEach((id) => net.hardenServer(id));
+      ui.pushToast({
+        kind: 'info',
+        title: 'INTEL STALE',
+        body: `A maintainer rotated credentials — your phished access there is cold, and the door tightened. Move on fresh intel next time.`,
+        ttl: 5000,
+      });
+    }
     net.tickProbe(nextTick);
     // Deferred access-log fallout — admins notice unscrubbed footprints.
     net.tickLogNotices(nextTick);

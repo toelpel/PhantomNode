@@ -7,6 +7,7 @@ import { TraceEngine } from '../../engine/TraceEngine';
 import { DiscoveryEngine } from '../../engine/DiscoveryEngine';
 import { BackdoorEngine } from '../../engine/BackdoorEngine';
 import { ArchetypeEngine } from '../../engine/ArchetypeEngine';
+import { PhishingEngine } from '../../engine/PhishingEngine';
 import { SECTOR_META } from '../../types/sector';
 import { useNemesisStore, isHopMonitored } from '../../store/nemesisStore';
 import { useUIStore } from '../../store/uiStore';
@@ -1033,10 +1034,17 @@ function RouteSummary({
 }) {
   // Intel is uncertain until you invest — a fresh scan only hints, and it
   // sharpens with scanner level, phishing the maintainer, or having breached it.
+  // Phished intel is the sharpest but perishable — it rotates on a T-minus.
   const scannerLevel = usePlayerStore((s) => s.hardware.scanner);
-  const phished = usePlayerStore((s) =>
-    s.credentials.some((c) => c.serverId === target.id),
+  const currentTick = useNetworkStore((s) => s.currentTick);
+  const cred = usePlayerStore((s) =>
+    s.credentials.find((c) => c.serverId === target.id),
   );
+  const phished = !!cred && PhishingEngine.credentialFresh(cred, currentTick);
+  const intelTminus =
+    phished && cred?.rotatesAtTick != null
+      ? Math.max(0, cred.rotatesAtTick - currentTick)
+      : null;
   const confidence = ArchetypeEngine.reconConfidence({
     scannerLevel,
     phished,
@@ -1091,6 +1099,11 @@ function RouteSummary({
         <span className={reconTone}>
           {ArchetypeEngine.reconLineAt(target, confidence)}
         </span>
+        {intelTminus != null && (
+          <span className="text-[#e0a020] ml-1" title="Phished credentials rotate — use them before they go cold">
+            · intel ~{intelTminus}t
+          </span>
+        )}
       </div>
     </div>
   );

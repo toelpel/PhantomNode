@@ -4,7 +4,7 @@ import { usePlayerStore } from '../../store/playerStore';
 import { useGameStore } from '../../store/gameStore';
 import { getServerById } from '../../data/servers';
 import { SoundEngine } from '../../engine/SoundEngine';
-import { PhishingEngine } from '../../engine/PhishingEngine';
+import { PhishingEngine, CREDENTIAL_ROTATE_TICKS } from '../../engine/PhishingEngine';
 import type {
   PhishChannel,
   PhishImpersonate,
@@ -102,9 +102,13 @@ export function Phishing() {
     const outcome = PhishingEngine.outcomeFor(score, socialMastery);
     if (outcome.tier !== 'fail') {
       const full = outcome.tier === 'full';
-      usePlayerStore
-        .getState()
-        .addCredential({ serverId: server.id, quality: outcome.quality });
+      // The credential is warm now but the maintainer rotates it if you sit on
+      // it — phished intel is the sharpest read, and the most perishable.
+      usePlayerStore.getState().addCredential({
+        serverId: server.id,
+        quality: outcome.quality,
+        rotatesAtTick: useGameStore.getState().clock.tick + CREDENTIAL_ROTATE_TICKS,
+      });
       // Hand-played success builds mastery (perfect = a full-tier landing).
       usePlayerStore
         .getState()

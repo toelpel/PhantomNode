@@ -69,7 +69,19 @@ function pick<T>(rng: Rng, arr: readonly T[]): T {
 
 const clamp01 = (n: number) => Math.max(0, Math.min(1, n));
 
+/**
+ * How long a phished credential stays warm before the maintainer rotates it.
+ * Generous by design — phishing stays a valid unhurried planning tool within
+ * this window (nudge, not whip); it only bites if you truly sit on the intel.
+ */
+export const CREDENTIAL_ROTATE_TICKS = 400;
+
 export const PhishingEngine = {
+  /** Is this credential still warm (not yet rotated)? Absent clock → always. */
+  credentialFresh(cred: { rotatesAtTick?: number }, tick: number): boolean {
+    return cred.rotatesAtTick == null || tick < cred.rotatesAtTick;
+  },
+
   /**
    * The person behind a server. Deterministic per (server.id, seed): the same
    * contract always faces the same mark, stable across save/load.

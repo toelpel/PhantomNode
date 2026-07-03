@@ -70,3 +70,16 @@ describe('networkStore rival race (C1)', () => {
     expect(eta!).toBeGreaterThanOrEqual(0);
   });
 });
+
+describe('networkStore.hardenServer cap (C3 harden-on-age)', () => {
+  it('tightening an aged host never pushes security past the max', () => {
+    // The dawdle tax hardens a rotated host; hardening is capped so repeated
+    // aging can't runaway.
+    const id = 'bank-archipelago'; // already max security (5) in the world
+    for (let i = 0; i < 5; i++) useNetworkStore.getState().hardenServer(id);
+    const sv = useNetworkStore.getState().servers.find((s) => s.id === id)!;
+    expect(sv.securityLevel).toBeLessThanOrEqual(5);
+    expect(sv.proxies).toBeLessThanOrEqual(5);
+    expect(sv.passwordStrength).toBeLessThanOrEqual(5);
+  });
+});
