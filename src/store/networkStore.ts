@@ -140,6 +140,8 @@ interface NetworkState {
   npcAgents: NpcAgent[];
   warnedAt40: boolean;
   warnedAt70: boolean;
+  /** One-shot "bail now" nudge fired the first time a live trace crosses 75%. */
+  warnedBail: boolean;
   /** Mirrored from gameStore.clock.tick at the start of every tick. */
   currentTick: number;
   /** Server ids the player can see fully (name, IP, security). */
@@ -237,6 +239,13 @@ interface NetworkState {
    * hitting 100% while connected — still routes through disconnect(false).)
    */
   abandonHack: () => void;
+  /**
+   * Back-hack one bounce hop during a live escalation: scrub the outermost
+   * still-dirty node, slowing the trace's climb. Clearing the whole route in
+   * time shakes the trace off entirely (gateway safe). No-op outside an active
+   * escalation. This is the player's counterplay to a forced disconnect.
+   */
+  backHackHop: () => void;
   resetSession: () => void;
 
   setCurrentTick: (tick: number) => void;
@@ -297,6 +306,7 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
   scoopedMissionId: null,
   warnedAt40: false,
   warnedAt70: false,
+  warnedBail: false,
   currentTick: 0,
   discoveredServerIds: [...INITIAL_DISCOVERED],
   probe: null,
@@ -773,6 +783,7 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
       trace: { ...INITIAL_TRACE },
       warnedAt40: false,
       warnedAt70: false,
+      warnedBail: false,
     });
     // The picker selection is consumed — next hack re-defaults unless re-picked.
     player.setPendingLoadout(null);
@@ -989,11 +1000,50 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
       trace: { ...INITIAL_TRACE },
       warnedAt40: false,
       warnedAt70: false,
+      warnedBail: false,
       lastCompletion: completion,
     });
     // Mark the box breached + harvest its routing table, same as a clean exit —
     // you were inside regardless of how you left.
     if (session.accessGranted) get().setHackedServer(session.targetServerId);
+  },
+
+  backHackHop: () => {
+    const { trace, session } = get();
+    // Only meaningful mid-escalation — the session persists after a forced
+    // disconnect, which is exactly what makes retreating through it possible.
+    if (!trace.active || !session) return;
+    const nextNode = TraceEngine.nextBackHackNode(
+      session.bounceRoute,
+      session.logsCleaned,
+    );
+    if (!nextNode) return;
+
+    const logsCleaned = [...session.logsCleaned, nextNode];
+    const remaining = TraceEngine.uncleanedHops(
+      session.bounceRoute,
+      logsCleaned,
+    ).length;
+
+    if (remaining === 0) {
+      // Whole route scrubbed in time — the trace loses the thread. Gateway
+      // safe; the heat from the close call (added at disconnect) still stands.
+      SoundEngine.missionComplete();
+      set({
+        session: { ...session, logsCleaned },
+        trace: { ...trace, active: false },
+      });
+      useUIStore.getState().pushToast({
+        kind: 'success',
+        title: 'TRACE SHAKEN',
+        body: 'You scrubbed every hop before it landed — the trace lost you. Gateway safe.',
+        ttl: 4500,
+      });
+    } else {
+      // One hop down — next tick climbs slower. Keep going.
+      SoundEngine.proxyBypassed();
+      set({ session: { ...session, logsCleaned } });
+    }
   },
 
   resetSession: () =>
@@ -1003,6 +1053,7 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
       trace: { ...INITIAL_TRACE },
       warnedAt40: false,
       warnedAt70: false,
+      warnedBail: false,
       probe: null,
       discoveredServerIds: [...INITIAL_DISCOVERED],
       // Drop any procgen-spawned servers and their anchor patches so a new
@@ -1050,6 +1101,19 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
       SoundEngine.traceWarning();
       set({ warnedAt70: true });
     }
+    // Loud, actionable "get out" nudge before the point of no return. Above
+    // ~90% the per-tick climb can outrun a reaction, so 75% is the last honest
+    // window to bail without being caught.
+    if (next >= 75 && !state.warnedBail) {
+      SoundEngine.traceWarning();
+      useUIStore.getState().pushToast({
+        kind: 'warning',
+        title: 'TRACE CRITICAL · 75%',
+        body: 'Bail now [ESC] — the trace is about to close. Push on and a forced disconnect starts an escalation.',
+        ttl: 4000,
+      });
+      set({ warnedBail: true });
+    }
     set({ session: { ...session, traceProgress: next } });
 
     // The sentinel reads the clock: dwelling on a live connection feeds it, and
@@ -1071,13 +1135,19 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
     const { trace, session } = get();
     if (!trace.active) return;
     const uncleaned = session
-      ? session.bounceRoute.filter(
-          (id) => id !== 'gateway' && !session.logsCleaned.includes(id),
-        ).length
+      ? TraceEngine.uncleanedHops(session.bounceRoute, session.logsCleaned)
+          .length
       : 1;
+    // Every hop the player back-hacks drops this step; scrubbing them all stops
+    // the escalation entirely (the trace loses the thread). Safety net in case
+    // the route is somehow clean here — shake the trace rather than keep ticking.
+    if (session && uncleaned === 0) {
+      set({ trace: { ...trace, active: false } });
+      return;
+    }
     // Softer than Uplink's brutal escalation — gives the player a window
     // to back-hack a hop and clean logs before gateway seizure.
-    const step = 3 * Math.max(1, uncleaned);
+    const step = TraceEngine.escalationStep(uncleaned);
     const nextProgress = Math.min(100, trace.progress + step);
     if (nextProgress >= 100) {
       SoundEngine.gatewaySeized();

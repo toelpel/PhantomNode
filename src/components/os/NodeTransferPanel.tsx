@@ -56,6 +56,10 @@ export function NodeTransferPanel({
   onPulled?: () => void;
 }) {
   const pushToast = useUIStore((s) => s.pushToast);
+  // Subscribed so the push label reflects the live session, and so handlePush
+  // can tell a real game apart from the fresh idle menu state (data-loss guard).
+  const appScreen = useGameStore((s) => s.appScreen);
+  const liveCredits = useGameStore((s) => s.credits);
 
   const [code, setCode] = useState<string>(() => loadLastCode());
   const [entry, setEntry] = useState<string>(() => loadLastCode());
@@ -65,6 +69,18 @@ export function NodeTransferPanel({
 
   const enabled = useMemo(() => CloudSync.isEnabled(), []);
   if (!enabled) return null;
+
+  const playing = appScreen === 'playing';
+
+  // What PUSH will actually upload — shown on the button so the player can see
+  // it BEFORE clicking. In-game that's the live session; in the menu it's the
+  // stored active slot (which we never overwrite from here).
+  const pushPreview: { day: number; credits: number } | null = playing
+    ? { day: dayFromTick(useGameStore.getState().clock.tick), credits: liveCredits }
+    : (() => {
+        const m = activeSlotMeta();
+        return m ? { day: m.dayCount, credits: m.credits } : null;
+      })();
 
   const flash = (msg: string) => {
     setStatus(msg);
@@ -93,12 +109,15 @@ export function NodeTransferPanel({
 
   const handlePush = async () => {
     SoundEngine.uiClick();
-    // Write current progress into the active slot first, creating one if needed,
-    // so the cloud copy reflects live play (supports brand-new players).
-    Persistence.save();
+    // Capture live progress into the active slot ONLY while a game is actually
+    // running. From the menu the live stores are a FRESH idle session (Day 1),
+    // so calling save() there would overwrite the last-active slot with that
+    // fresh state — a data-loss footgun. In the menu we push the stored active
+    // slot untouched instead.
+    if (playing) Persistence.save();
     const slotId = Persistence.getActiveSlotId();
     if (!slotId) {
-      flash('no active session to push');
+      flash('no save to push — load or start a session first');
       return;
     }
     const targetCode = code || CloudSync.generateCode();
@@ -224,8 +243,19 @@ export function NodeTransferPanel({
           disabled={busy}
           className="w-full py-2 border border-accent text-accent type-micro tracking-widest hover:bg-accent hover:text-background transition-colors disabled:opacity-40"
         >
-          {busy ? 'WORKING…' : code ? 'PUSH UPDATE TO CLOUD' : 'PUSH TO CLOUD'}
+          {busy
+            ? 'WORKING…'
+            : pushPreview
+              ? `${code ? 'UPDATE' : 'PUSH'} · DAY ${pushPreview.day} · ¢${pushPreview.credits.toLocaleString()}`
+              : code
+                ? 'PUSH UPDATE TO CLOUD'
+                : 'PUSH TO CLOUD'}
         </button>
+        {!playing && pushPreview && (
+          <div className="mt-1 type-micro text-muted tracking-widest">
+            // pushing your last saved slot · load it to push live progress
+          </div>
+        )}
 
         {code && (
           <div className="mt-2 flex items-stretch gap-px border border-border bg-border">

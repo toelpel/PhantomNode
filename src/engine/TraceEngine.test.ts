@@ -138,6 +138,67 @@ describe('TraceEngine.heatMultiplier', () => {
   });
 });
 
+describe('TraceEngine.backHackOrder', () => {
+  it('retreats target-side first, walking back toward home', () => {
+    const route = ['gateway', 'isp-a', 'corp-b', 'bank-c'];
+    // bank-c is the target (outermost); gateway is never a hop to scrub.
+    expect(TraceEngine.backHackOrder(route)).toEqual([
+      'bank-c',
+      'corp-b',
+      'isp-a',
+    ]);
+  });
+
+  it('excludes the gateway even in a bare route', () => {
+    expect(TraceEngine.backHackOrder(['gateway'])).toEqual([]);
+  });
+});
+
+describe('TraceEngine.uncleanedHops', () => {
+  it('lists only hops still holding logs, in retreat order', () => {
+    const route = ['gateway', 'isp-a', 'corp-b', 'bank-c'];
+    expect(TraceEngine.uncleanedHops(route, ['corp-b'])).toEqual([
+      'bank-c',
+      'isp-a',
+    ]);
+  });
+
+  it('is empty once every hop is scrubbed', () => {
+    const route = ['gateway', 'isp-a', 'corp-b'];
+    expect(TraceEngine.uncleanedHops(route, ['isp-a', 'corp-b'])).toEqual([]);
+  });
+});
+
+describe('TraceEngine.nextBackHackNode', () => {
+  it('is the outermost still-dirty hop', () => {
+    const route = ['gateway', 'isp-a', 'corp-b', 'bank-c'];
+    expect(TraceEngine.nextBackHackNode(route, [])).toBe('bank-c');
+    expect(TraceEngine.nextBackHackNode(route, ['bank-c'])).toBe('corp-b');
+  });
+
+  it('is null once the route is fully scrubbed (trace shaken)', () => {
+    const route = ['gateway', 'isp-a', 'corp-b'];
+    expect(TraceEngine.nextBackHackNode(route, ['isp-a', 'corp-b'])).toBeNull();
+  });
+});
+
+describe('TraceEngine.escalationStep', () => {
+  it('scales with the number of dirty hops', () => {
+    expect(TraceEngine.escalationStep(1)).toBe(3);
+    expect(TraceEngine.escalationStep(3)).toBe(9);
+  });
+
+  it('keeps a floor of one hop so a stray active trace still closes', () => {
+    expect(TraceEngine.escalationStep(0)).toBe(3);
+  });
+
+  it('a scrubbed hop measurably slows the next tick', () => {
+    expect(TraceEngine.escalationStep(2)).toBeLessThan(
+      TraceEngine.escalationStep(3),
+    );
+  });
+});
+
 describe('TraceEngine.isGatewayReached', () => {
   it('is true only at full escalation with uncleaned logs', () => {
     expect(TraceEngine.isGatewayReached(100, 1)).toBe(true);
