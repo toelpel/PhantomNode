@@ -33,6 +33,14 @@ const PHASE_FACTOR: Record<string, number> = {
 const ACCESS_IDLE_FACTOR = 0.15;
 
 /**
+ * Per-tick escalation step, per bounce hop still holding the player's logs.
+ * Once a forced disconnect starts the trace closing in, each hop you haven't
+ * scrubbed adds this much every tick — so back-hacking a hop measurably slows
+ * the climb, and scrubbing them all shakes the trace off entirely.
+ */
+const ESCALATION_STEP_PER_HOP = 3;
+
+/**
  * Discrete trace cost of a noisy action taken while inside a host. Reading
  * (cat/peek/ls) is free; pulling data or writing to the box pings the trace.
  * Tunable balance knobs — the hybrid model's whole tension lives here.
@@ -94,6 +102,48 @@ export class TraceEngine {
       this.dwellMultiplier(elapsedTicks) *
       this.phaseFactor(phase)
     );
+  }
+
+  /**
+   * The order the player retreats along while back-hacking during an
+   * escalation: target-side first, walking back toward home. The gateway is
+   * never counted — it's the box you're defending, not a hop you scrub.
+   */
+  static backHackOrder(bounceRoute: string[]): string[] {
+    return [...bounceRoute].reverse().filter((id) => id !== 'gateway');
+  }
+
+  /**
+   * Bounce hops (excl. gateway) that still hold the player's logs — the set the
+   * escalation climbs on, and the set the player is racing to clear.
+   */
+  static uncleanedHops(
+    bounceRoute: string[],
+    logsCleaned: string[],
+  ): string[] {
+    return this.backHackOrder(bounceRoute).filter(
+      (id) => !logsCleaned.includes(id),
+    );
+  }
+
+  /**
+   * The next hop the player can back-hack (the outermost still-dirty node), or
+   * null when the whole route is scrubbed and the trace is shaken.
+   */
+  static nextBackHackNode(
+    bounceRoute: string[],
+    logsCleaned: string[],
+  ): string | null {
+    return this.uncleanedHops(bounceRoute, logsCleaned)[0] ?? null;
+  }
+
+  /**
+   * Per-tick escalation step for a given number of still-dirty hops. Every hop
+   * you scrub drops the next tick's climb; clearing them all stops it (handled
+   * by the caller, which shakes the trace at zero).
+   */
+  static escalationStep(uncleanedCount: number): number {
+    return ESCALATION_STEP_PER_HOP * Math.max(1, uncleanedCount);
   }
 
   /**
