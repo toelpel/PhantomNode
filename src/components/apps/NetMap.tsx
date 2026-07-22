@@ -895,15 +895,14 @@ export function NetMap() {
         </svg>
       </div>
 
-      <div className="mt-2 shrink-0 min-h-[64px] max-h-[240px] overflow-y-auto border border-border bg-background px-2 py-1.5 flex flex-col justify-center">
+      {/* Info panel. The hovered-node readout renders as an OVERLAY on top of
+          the route summary rather than replacing it — swapping the content
+          changed this panel's height, which resized the flex-1 map above it,
+          rescaled the SVG, and slid the node out from under the cursor. That
+          fired mouseleave → panel grew back → mouseenter → flicker loop. */}
+      <div className="relative mt-2 shrink-0 min-h-[64px] max-h-[240px] overflow-y-auto border border-border bg-background px-2 py-1.5 flex flex-col justify-center">
         {session?.connected ? (
           <SessionStatus />
-        ) : hoveredServer ? (
-          <ServerInfo
-            server={hoveredServer}
-            isGhost={!discoveredSet.has(hoveredServer.id) && ghosts.has(hoveredServer.id)}
-            isProbing={probe?.serverId === hoveredServer.id}
-          />
         ) : targetServer && route.length >= 2 ? (
           <RouteSummary
             target={targetServer}
@@ -932,6 +931,21 @@ export function NetMap() {
             click a known node to start a bounce route · click a [?] ghost to
             probe it · drag empty space or two-finger scroll to pan · pinch or
             ctrl+scroll to zoom
+          </div>
+        )}
+
+        {/* Hover readout — absolutely positioned so it never changes the
+            panel's height (and therefore never resizes the map). */}
+        {!session?.connected && hoveredServer && (
+          <div className="absolute inset-0 z-10 bg-background px-2 py-1.5 flex flex-col justify-center">
+            <ServerInfo
+              server={hoveredServer}
+              isGhost={
+                !discoveredSet.has(hoveredServer.id) &&
+                ghosts.has(hoveredServer.id)
+              }
+              isProbing={probe?.serverId === hoveredServer.id}
+            />
           </div>
         )}
       </div>
