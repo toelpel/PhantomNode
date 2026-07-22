@@ -83,22 +83,99 @@ describe('type → outer-form mapping', () => {
   });
 });
 
-describe('vertex / edge count tracks security 1..5', () => {
-  ([1, 2, 3, 4, 5] as SecurityLevel[]).forEach((sec) => {
-    it(`security ${sec} produces ${sec} vertices and ${sec} edges`, () => {
-      const s = base({ id: `sec-${sec}`, securityLevel: sec });
-      expect(s.vertices).toHaveLength(sec);
-      expect(s.edges).toHaveLength(sec);
-    });
+describe('interior motif', () => {
+  const MOTIFS = ['ring', 'star', 'cross', 'nested', 'bars'];
+  const TYPES: ServerType[] = [
+    'corporate',
+    'bank',
+    'government',
+    'academic',
+    'darknet',
+    'iot',
+    'gateway',
+    'isp',
+    'cloud',
+    'exchange',
+    'mesh',
+  ];
+
+  const complexity = (s: ReturnType<typeof base>) =>
+    s.vertices.length + s.edges.length;
+
+  const centroid = (s: ReturnType<typeof base>) => ({
+    x: s.vertices.reduce((a, v) => a + v.x, 0) / s.vertices.length,
+    y: s.vertices.reduce((a, v) => a + v.y, 0) / s.vertices.length,
+  });
+
+  it('picks a known motif family', () => {
+    for (const t of TYPES) {
+      const s = base({ id: `m-${t}`, type: t });
+      expect(MOTIFS).toContain(s.motif);
+    }
+  });
+
+  it('keeps the same motif family as a server hardens', () => {
+    const motifs = ([1, 2, 3, 4, 5] as SecurityLevel[]).map(
+      (sec) => base({ id: 'corp-vantage', securityLevel: sec }).motif,
+    );
+    expect(new Set(motifs).size).toBe(1);
+  });
+
+  it('interior complexity is non-decreasing with security', () => {
+    for (const t of TYPES) {
+      const vals = ([1, 2, 3, 4, 5] as SecurityLevel[]).map((sec) =>
+        complexity(base({ id: `c-${t}`, type: t, securityLevel: sec })),
+      );
+      for (let i = 1; i < vals.length; i++) {
+        expect(vals[i]!).toBeGreaterThanOrEqual(vals[i - 1]!);
+      }
+      // A mil-grade node has to actually look denser than a soft one.
+      expect(vals[4]!).toBeGreaterThan(vals[0]!);
+    }
+  });
+
+  // This is what separates a designed emblem from the old random scatter.
+  it('is balanced about the centre for every type and security', () => {
+    for (const t of TYPES) {
+      for (const sec of [1, 3, 5] as SecurityLevel[]) {
+        const c = centroid(base({ id: `s-${t}`, type: t, securityLevel: sec }));
+        expect(Math.abs(c.x - 24)).toBeLessThan(0.5);
+        expect(Math.abs(c.y - 24)).toBeLessThan(0.5);
+      }
+    }
+  });
+
+  it('always draws at least one stroke', () => {
+    for (const t of TYPES) {
+      for (const sec of [1, 2, 3, 4, 5] as SecurityLevel[]) {
+        const s = base({ id: `e-${t}`, type: t, securityLevel: sec });
+        expect(s.edges.length).toBeGreaterThan(0);
+        expect(s.vertices.length).toBeGreaterThan(1);
+      }
+    }
   });
 
   it('all interior vertices sit within the 48 box', () => {
-    const s = base({ id: 'bounds', securityLevel: 5 });
-    for (const v of s.vertices) {
-      expect(v.x).toBeGreaterThanOrEqual(0);
-      expect(v.x).toBeLessThanOrEqual(48);
-      expect(v.y).toBeGreaterThanOrEqual(0);
-      expect(v.y).toBeLessThanOrEqual(48);
+    for (const t of TYPES) {
+      const s = base({ id: `b-${t}`, type: t, securityLevel: 5 });
+      for (const v of s.vertices) {
+        expect(v.x).toBeGreaterThanOrEqual(0);
+        expect(v.x).toBeLessThanOrEqual(48);
+        expect(v.y).toBeGreaterThanOrEqual(0);
+        expect(v.y).toBeLessThanOrEqual(48);
+      }
+    }
+  });
+
+  it('every edge references a real vertex', () => {
+    for (const t of TYPES) {
+      for (const sec of [1, 3, 5] as SecurityLevel[]) {
+        const s = base({ id: `r-${t}`, type: t, securityLevel: sec });
+        for (const e of s.edges) {
+          expect(s.vertices[e.a]).toBeDefined();
+          expect(s.vertices[e.b]).toBeDefined();
+        }
+      }
     }
   });
 });

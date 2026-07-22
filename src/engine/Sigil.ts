@@ -75,15 +75,26 @@ export interface SigilColors {
   edge: string;
 }
 
+/**
+ * Interior motif family. Every family is built geometrically and is symmetric
+ * about the centre — the mark has to read as a *designed emblem* at 20px on the
+ * NetMap, which a random point cloud never does.
+ */
+export type InteriorMotif = 'ring' | 'star' | 'cross' | 'nested' | 'bars';
+
 export interface Sigil {
   /** Stable source id the sigil was generated from. */
   id: string;
   size: number;
   outer: OuterForm;
-  /** Interior vertices — count === securityLevel. */
+  /** Interior vertices — motif geometry, not a random scatter. */
   vertices: Point[];
-  /** Interior edges — count === securityLevel. */
+  /** Interior edges — the motif's connections. */
   edges: Edge[];
+  /** Which motif family the interior was built from. */
+  motif: InteriorMotif;
+  /** Line-only motifs suppress the per-vertex dots so they stay clean. */
+  hideVertexDots: boolean;
   colors: SigilColors;
   overlay: OverlayMarker | null;
   /** Distinguishes a server sigil from a faction emblem. */
@@ -245,39 +256,146 @@ function buildOuterForm(kind: OuterFormKind, rng: () => number): OuterForm {
   }
 }
 
-// ── Interior vertices + edges ─────────────────────────────────────────────────
-function buildInterior(
-  security: number,
-  rng: () => number,
-): { vertices: Point[]; edges: Edge[] } {
-  const n = clamp(security, 1, 5);
-  const vertices: Point[] = [];
+// ── Interior motif ────────────────────────────────────────────────────────────
+const MOTIFS: readonly InteriorMotif[] = [
+  'ring',
+  'star',
+  'cross',
+  'nested',
+  'bars',
+];
+
+/** How many sides a `nested` echo of the outer silhouette should use. */
+function sidesForForm(kind: OuterFormKind): number {
+  switch (kind) {
+    case 'triangle-lattice':
+    case 'chevron-stack':
+      return 3;
+    case 'diamond':
+    case 'concentric-squares':
+      return 4;
+    case 'pentagon':
+      return 5;
+    case 'octagon':
+      return 8;
+    default:
+      return 6;
+  }
+}
+
+/** Snap rotation to 1/12 turns so a mark never looks accidentally askew. */
+function quantizedRotation(rng: () => number): number {
+  return (Math.round(rng() * 12) / 12) * Math.PI * 2;
+}
+
+/** Seeded size variation, quantized so it reads as intent, not jitter. */
+function quantizedScale(rng: () => number): number {
+  return Math.round((0.85 + rng() * 0.3) * 20) / 20;
+}
+
+function ringPoints(n: number, r: number, rot: number): Point[] {
+  const pts: Point[] = [];
   for (let i = 0; i < n; i++) {
-    const angle = rng() * Math.PI * 2;
-    const radius = rng() * 18; // stays inside the 48-box comfortably
-    vertices.push({
-      x: round(CENTER + Math.cos(angle) * radius),
-      y: round(CENTER + Math.sin(angle) * radius),
+    const a = rot - Math.PI / 2 + (i / n) * Math.PI * 2;
+    pts.push({
+      x: round(CENTER + Math.cos(a) * r),
+      y: round(CENTER + Math.sin(a) * r),
     });
   }
-  // `security` edges between rng-chosen vertices. Higher security = denser cage.
+  return pts;
+}
+
+/**
+ * Build the interior mark. The family + rotation + scale come from the id seed
+ * (so a server always wears the same emblem), while `security` drives DENSITY
+ * within that family — a mil-grade node wears a visibly denser weave than a
+ * soft target. Every family is centre-symmetric by construction.
+ */
+function buildInterior(
+  formKind: OuterFormKind,
+  security: number,
+  rng: () => number,
+): {
+  vertices: Point[];
+  edges: Edge[];
+  motif: InteriorMotif;
+  hideVertexDots: boolean;
+} {
+  const s = clamp(security, 1, 5);
+  // Draw the seeded traits BEFORE any security branch so the same id keeps the
+  // same emblem family as a server hardens.
+  const motif = MOTIFS[Math.floor(rng() * MOTIFS.length)]!;
+  const rot = quantizedRotation(rng);
+  const k = quantizedScale(rng);
+
+  const vertices: Point[] = [];
   const edges: Edge[] = [];
-  if (n >= 2) {
-    for (let i = 0; i < n; i++) {
-      let a = Math.floor(rng() * n);
-      let b = Math.floor(rng() * n);
-      if (b === a) b = (b + 1) % n;
-      edges.push({ a, b });
+  let hideVertexDots = false;
+
+  switch (motif) {
+    case 'ring': {
+      // Closed ring of nodes around a hub — density = security.
+      const n = clamp(s + 2, 3, 7);
+      vertices.push(...ringPoints(n, 10.5 * k, rot));
+      for (let i = 0; i < n; i++) edges.push({ a: i, b: (i + 1) % n });
+      vertices.push({ x: CENTER, y: CENTER });
+      break;
     }
-  } else {
-    // Single-vertex node: one edge from centre out to it so it isn't empty.
-    // Represented as an edge to itself is meaningless, so tie vertex 0 to a
-    // synthetic centre point appended to the vertices list would change counts;
-    // instead keep exactly `security` (=1) edges as a degenerate self-loop the
-    // renderer draws as a spoke from centre.
-    edges.push({ a: 0, b: 0 });
+    case 'star': {
+      // Chorded star — the chord skip widens at high security, so the weave
+      // visibly tightens.
+      const n = clamp(s + 4, 5, 7);
+      const skip = s >= 4 ? 3 : 2;
+      vertices.push(...ringPoints(n, 12 * k, rot));
+      for (let i = 0; i < n; i++) edges.push({ a: i, b: (i + skip) % n });
+      break;
+    }
+    case 'cross': {
+      const arms = s >= 3 ? 8 : 4;
+      vertices.push(...ringPoints(arms, 12 * k, rot));
+      for (let i = 0; i < arms / 2; i++) edges.push({ a: i, b: i + arms / 2 });
+      vertices.push({ x: CENTER, y: CENTER });
+      break;
+    }
+    case 'nested': {
+      // The mark echoes its own outer silhouette, one ring per two sec steps.
+      const sides = sidesForForm(formKind);
+      const rings = clamp(Math.ceil(s / 2), 1, 3);
+      const radii = [12.5, 8, 4];
+      for (let r = 0; r < rings; r++) {
+        const base = vertices.length;
+        // Alternate half-step rotation so the rings interlock.
+        vertices.push(
+          ...ringPoints(sides, radii[r]! * k, rot + (r % 2) * (Math.PI / sides)),
+        );
+        for (let i = 0; i < sides; i++) {
+          edges.push({ a: base + i, b: base + ((i + 1) % sides) });
+        }
+      }
+      hideVertexDots = true;
+      break;
+    }
+    case 'bars': {
+      // Stacked data bars, symmetric about the centre line.
+      const rows = clamp(s, 2, 5);
+      const widths = [12, 7, 10.5, 5, 9];
+      const span = (rows - 1) * 5.5;
+      for (let i = 0; i < rows; i++) {
+        const y = round(CENTER - span / 2 + i * 5.5);
+        const w = widths[i % widths.length]! * k;
+        const base = vertices.length;
+        vertices.push(
+          { x: round(CENTER - w), y },
+          { x: round(CENTER + w), y },
+        );
+        edges.push({ a: base, b: base + 1 });
+      }
+      hideVertexDots = true;
+      break;
+    }
   }
-  return { vertices, edges };
+
+  return { vertices, edges, motif, hideVertexDots };
 }
 
 // ── Public API ─────────────────────────────────────────────────────────────────
@@ -300,7 +418,11 @@ export function generateSigil(input: SigilServerInput): Sigil {
   const rng = mulberry32(hashString(input.id));
   const formKind = outerFormForType(input.type);
   const outer = buildOuterForm(formKind, rng);
-  const { vertices, edges } = buildInterior(input.securityLevel, rng);
+  const { vertices, edges, motif, hideVertexDots } = buildInterior(
+    formKind,
+    input.securityLevel,
+    rng,
+  );
   const hueKey = hueKeyForServer(input.owner, input.type);
   const colors = colorsFor(hueKey, input.securityLevel);
 
@@ -317,6 +439,8 @@ export function generateSigil(input: SigilServerInput): Sigil {
     outer,
     vertices,
     edges,
+    motif,
+    hideVertexDots,
     colors,
     overlay,
     variant: 'server',
@@ -425,6 +549,8 @@ export function generateFactionEmblem(faction: FactionEmblemKey): Sigil {
       outer,
       vertices,
       edges,
+      motif: 'nested',
+      hideVertexDots: false,
       colors: colorsFor('helix', 5),
       overlay: null,
       variant: 'faction',
@@ -460,6 +586,8 @@ export function generateFactionEmblem(faction: FactionEmblemKey): Sigil {
     outer,
     vertices,
     edges,
+    motif: 'star',
+    hideVertexDots: false,
     colors: colorsFor('vance', 5),
     overlay: null,
     variant: 'faction',

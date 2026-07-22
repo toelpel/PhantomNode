@@ -51,6 +51,10 @@ function ptsAttr(pts: { x: number; y: number }[]): string {
   return pts.map((p) => `${p.x},${p.y}`).join(' ');
 }
 
+function round2(n: number): number {
+  return Math.round(n * 100) / 100;
+}
+
 function OuterShape({
   outer,
   stroke,
@@ -166,16 +170,65 @@ function OuterShape({
         </g>
       );
     }
+    case 'triangle-lattice': {
+      // Triangle + its point-reflection = a lattice star. Without the second
+      // triangle a government node was indistinguishable from an ISP chevron.
+      const Poly = draw ? motion.polygon : 'polygon';
+      const mirrored = outer.points.map((p) => ({
+        x: round2(SIGIL_SIZE - p.x),
+        y: round2(SIGIL_SIZE - p.y),
+      }));
+      return (
+        <g filter={filter}>
+          <Poly
+            points={ptsAttr(outer.points)}
+            fill={fill}
+            stroke={stroke}
+            strokeWidth={1.6}
+            variants={V}
+          />
+          <Poly
+            points={ptsAttr(mirrored)}
+            fill="none"
+            stroke={stroke}
+            strokeWidth={1.3}
+            opacity={0.8}
+            variants={V}
+          />
+        </g>
+      );
+    }
+    case 'chevron-stack': {
+      // Two stacked chevrons — a relay pushing traffic along. Drawn as open
+      // polylines, not the polygon fallback that made it read as a triangle.
+      const Path = draw ? motion.path : 'path';
+      const w = 14;
+      const rows = [C - 7, C + 4];
+      return (
+        <g filter={filter}>
+          {rows.map((y, i) => (
+            <Path
+              key={i}
+              d={`M ${C - w} ${y} L ${C} ${y + 9} L ${C + w} ${y}`}
+              fill="none"
+              stroke={stroke}
+              strokeWidth={1.8}
+              opacity={i === 0 ? 1 : 0.75}
+              variants={V}
+            />
+          ))}
+        </g>
+      );
+    }
     default: {
-      // Polygon-ish forms: hexagon, pentagon, octagon, diamond,
-      // triangle-lattice, chevron-stack.
+      // Polygon-ish forms: hexagon, pentagon, octagon, diamond.
       const Poly = draw ? motion.polygon : 'polygon';
       return (
         <Poly
           points={ptsAttr(outer.points)}
           fill={fill}
           stroke={stroke}
-          strokeWidth={1.4}
+          strokeWidth={1.6}
           filter={filter}
           variants={V}
         />
@@ -193,7 +246,7 @@ export function Sigil({
   draw = false,
 }: SigilProps) {
   const C = SIGIL_SIZE / 2;
-  const { outer, vertices, edges, colors, overlay } = sigil;
+  const { outer, vertices, edges, colors, overlay, hideVertexDots } = sigil;
 
   // Reduced-motion (or draw off) → render static, exactly as before.
   const animate = draw && !reducedMotion();
@@ -242,8 +295,8 @@ export function Sigil({
               x2={a.x}
               y2={a.y}
               stroke={colors.edge}
-              strokeWidth={0.9}
-              opacity={0.85}
+              strokeWidth={1.7}
+              opacity={0.95}
               variants={V}
             />
           );
@@ -257,24 +310,26 @@ export function Sigil({
             x2={b.x}
             y2={b.y}
             stroke={colors.edge}
-            strokeWidth={0.9}
-            opacity={0.85}
+            strokeWidth={1.7}
+            opacity={0.95}
             variants={V}
           />
         );
       })}
 
-      {/* Interior vertices. */}
-      {vertices.map((v, i) => (
-        <VertexCircle
-          key={i}
-          cx={v.x}
-          cy={v.y}
-          r={1.5}
-          fill={colors.stroke}
-          variants={V}
-        />
-      ))}
+      {/* Interior vertices. Line-only motifs (nested rings, stacked bars)
+          suppress them — dots on every corner turned the mark into noise. */}
+      {!hideVertexDots &&
+        vertices.map((v, i) => (
+          <VertexCircle
+            key={i}
+            cx={v.x}
+            cy={v.y}
+            r={1.9}
+            fill={colors.stroke}
+            variants={V}
+          />
+        ))}
 
       {/* State overlay. */}
       {overlay?.kind === 'breached' && (
