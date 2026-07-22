@@ -334,3 +334,78 @@ describe('catalogue mix quality', () => {
     }
   });
 });
+
+describe('catalogue musicality', () => {
+  // The mix rules above ask whether anything is broken. These ask whether the
+  // track is doing anything — a piece can be perfectly voiced, perfectly
+  // balanced, and still be two minutes of nothing happening.
+
+  const barTicks = TPB * 4;
+
+  it('never plays the same drum bar over and over', () => {
+    // Velocity wobble is not enough: the ear hears the FIGURE first, and a
+    // pattern identical from bar 1 to bar 24 reads as a loop no matter how
+    // much is moving above it. Six tracks failed this before fills, ghost
+    // notes and pattern variation went into the kit helpers.
+    for (const track of TRACKS) {
+      const model = compose(track);
+      const bars = Math.ceil(model.durationTicks / barTicks);
+      const patterns = new Map<string, number>();
+      let total = 0;
+      for (let bar = 0; bar < bars; bar++) {
+        const hits = model.notes.filter(
+          (n) =>
+            n.channel === CH.DRUMS &&
+            n.tick >= bar * barTicks &&
+            n.tick < (bar + 1) * barTicks,
+        );
+        if (!hits.length) continue;
+        total++;
+        const key = hits
+          .map((n) => `${n.midi}@${n.tick - bar * barTicks}`)
+          .sort()
+          .join(',');
+        patterns.set(key, (patterns.get(key) ?? 0) + 1);
+      }
+      // Below a handful of bars the ratio is noise: 6 of 8 is "75%" and means
+      // nothing. Matches the threshold the audit script uses.
+      if (total <= 8) continue;
+      const commonest = Math.max(...patterns.values());
+      expect(commonest / total, `${track.id} drum-bar repetition`).toBeLessThan(0.7);
+    }
+  });
+
+  it('makes the second pass the climax, not the exposition', () => {
+    // A2 is the return to the main material and should carry more weight than
+    // A. When it carries less, the track peaks in its first third and coasts —
+    // which is exactly what a listener feels as "this goes nowhere".
+    for (const track of TRACKS) {
+      const model = compose(track);
+      const weight = (name: string) => {
+        const sec = model.sections.find((s) => s.name === name);
+        if (!sec) return null;
+        const bars = Math.max(1, (sec.endTick - sec.startTick) / barTicks);
+        return (
+          model.notes
+            .filter((n) => n.tick >= sec.startTick && n.tick < sec.endTick)
+            .reduce((acc, n) => acc + n.velocity, 0) / bars
+        );
+      };
+      const a = weight('A');
+      const a2 = weight('A2');
+      if (a === null || a2 === null) continue;
+      expect(a2, `${track.id} A2 must outweigh A`).toBeGreaterThan(a * 1.05);
+    }
+  });
+
+  it('gives every track a melody with somewhere to go', () => {
+    for (const track of TRACKS) {
+      const model = compose(track);
+      const lead = model.notes.filter((n) => n.channel === CH.LEAD);
+      if (lead.length < 8) continue;
+      const range =
+        Math.max(...lead.map((n) => n.midi)) - Math.min(...lead.map((n) => n.midi));
+      expect(range, `${track.id} melodic range`).toBeGreaterThanOrEqual(7);
+    }
+  });
+});

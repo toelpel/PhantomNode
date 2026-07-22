@@ -16,7 +16,7 @@
 import { TRACKS } from '../src/data/tracks';
 import { compose, ticksToSec } from '../src/engine/MusicComposer';
 import { profileForTier, channelsFor } from '../src/engine/SoundcardEngine';
-import { CH, type ComposedTrack, type ScheduledNote } from '../src/types/music';
+import { CH, TPB, type ComposedTrack, type ScheduledNote } from '../src/types/music';
 
 const CHAN_NAME: Record<number, string> = {
   [CH.BASS]: 'BASS',
@@ -350,6 +350,177 @@ function analyse(id: string): { findings: Finding[]; stats: string[] } {
         detail: `section "${s.name}" runs ${sec.toFixed(0)}s without a structural change`,
       });
     }
+  }
+
+
+  // ═══ Musicality ═══════════════════════════════════════════════════════════
+  // The checks above ask whether anything is broken. These ask whether the
+  // track is doing anything — a piece can be perfectly voiced, perfectly
+  // balanced, and still be four minutes of nothing happening.
+
+  const barTicks = TPB * 4;
+  const barCount = Math.max(1, Math.ceil(m.durationTicks / barTicks));
+  const notesInBar = (bar: number, pred: (n: ScheduledNote) => boolean = () => true) =>
+    m.notes.filter(
+      (n) => pred(n) && n.tick >= bar * barTicks && n.tick < (bar + 1) * barTicks,
+    );
+
+  // ── 12. Does the track build? ─────────────────────────────────────────────
+  // A2 is the second pass over the main material and should be the peak. If it
+  // carries less weight than A, the track peaks in its first third and coasts.
+  const sectionEnergy = (name: string) => {
+    const sec = m.sections.find((x) => x.name === name);
+    if (!sec) return null;
+    const ns = m.notes.filter((n) => n.tick >= sec.startTick && n.tick < sec.endTick);
+    const bars = Math.max(1, (sec.endTick - sec.startTick) / barTicks);
+    return ns.reduce((acc, n) => acc + n.velocity, 0) / bars;
+  };
+  const eA = sectionEnergy('A');
+  const eB = sectionEnergy('B');
+  const eA2 = sectionEnergy('A2');
+  if (eA && eA2) {
+    stats.push(
+      `  build A ${eA.toFixed(0)} → B ${(eB ?? 0).toFixed(0)} → A2 ${eA2.toFixed(0)} (per bar)`,
+    );
+    if (eA2 < eA * 1.05) {
+      findings.push({
+        severity: 'med',
+        code: 'NO-BUILD',
+        detail: `A2 carries ${((eA2 / eA - 1) * 100).toFixed(0)}% more weight than A — the climax does not climb`,
+      });
+    }
+    if (eB && Math.abs(eB - eA) / eA < 0.12) {
+      findings.push({
+        severity: 'low',
+        code: 'FLAT-CONTRAST',
+        detail: `B sits within ${((Math.abs(eB - eA) / eA) * 100).toFixed(0)}% of A — the middle section is not a change of scene`,
+      });
+    }
+  }
+
+  // ── 13. Is the bass doing anything? ───────────────────────────────────────
+  const bassNotes = (byChan.get(CH.BASS) ?? []).filter((n) => n.durTicks > 0);
+  if (bassNotes.length > 12) {
+    const distinct = new Set(bassNotes.map((n) => n.midi)).size;
+    const sorted = [...bassNotes].sort((a, b) => a.tick - b.tick);
+    let moves = 0;
+    for (let i = 1; i < sorted.length; i++) {
+      if (sorted[i]!.midi !== sorted[i - 1]!.midi) moves++;
+    }
+    stats.push(
+      `  bass  ${distinct} distinct pitches · ${((moves / sorted.length) * 100).toFixed(0)}% of notes change pitch`,
+    );
+    if (distinct <= 2) {
+      findings.push({
+        severity: 'med',
+        code: 'STATIC-BASS',
+        detail: `the bass plays ${distinct} distinct pitch${distinct === 1 ? '' : 'es'} for the whole track`,
+      });
+    }
+  }
+
+  // ── 14. Melodic contour ───────────────────────────────────────────────────
+  const lead = [...(byChan.get(CH.LEAD) ?? [])].sort((a, b) => a.tick - b.tick);
+  if (lead.length > 8) {
+    let leaps = 0;
+    let repeats = 0;
+    let longestRepeat = 0;
+    let run = 1;
+    for (let i = 1; i < lead.length; i++) {
+      const iv = Math.abs(lead[i]!.midi - lead[i - 1]!.midi);
+      if (iv > 4) leaps++;
+      if (iv === 0) {
+        repeats++;
+        run++;
+        longestRepeat = Math.max(longestRepeat, run);
+      } else {
+        run = 1;
+      }
+    }
+    const range = Math.max(...lead.map((n) => n.midi)) - Math.min(...lead.map((n) => n.midi));
+    stats.push(
+      `  lead  range ${range}st · ${((leaps / lead.length) * 100).toFixed(0)}% leaps · longest repeat run ${longestRepeat}`,
+    );
+    if (range < 7) {
+      findings.push({
+        severity: 'med',
+        code: 'NARROW-MELODY',
+        detail: `the lead never travels more than ${range} semitones — no shape to remember`,
+      });
+    }
+    if (leaps / lead.length > 0.55) {
+      findings.push({
+        severity: 'low',
+        code: 'LEAPY-MELODY',
+        detail: `${((leaps / lead.length) * 100).toFixed(0)}% of melodic intervals are leaps — hard to sing, hard to recall`,
+      });
+    }
+    if (longestRepeat >= 4) {
+      findings.push({
+        severity: 'low',
+        code: 'REPEATED-NOTE',
+        detail: `the lead hits the same pitch ${longestRepeat} times in a row`,
+      });
+    }
+  }
+
+  // ── 15. Drum monotony ─────────────────────────────────────────────────────
+  const drumBars = new Map<string, number>();
+  let drumBarTotal = 0;
+  for (let bar = 0; bar < barCount; bar++) {
+    const hits = notesInBar(bar, (n) => n.channel === CH.DRUMS);
+    if (!hits.length) continue;
+    drumBarTotal++;
+    const key = hits
+      .map((n) => `${n.midi}@${n.tick - bar * barTicks}`)
+      .sort()
+      .join(',');
+    drumBars.set(key, (drumBars.get(key) ?? 0) + 1);
+  }
+  if (drumBarTotal > 8) {
+    const commonest = Math.max(...drumBars.values());
+    stats.push(
+      `  drums ${drumBars.size} distinct bar patterns across ${drumBarTotal} bars (commonest ${commonest}×)`,
+    );
+    if (commonest / drumBarTotal > 0.7) {
+      findings.push({
+        severity: 'med',
+        code: 'DRUM-LOOP',
+        detail: `${((commonest / drumBarTotal) * 100).toFixed(0)}% of drum bars are byte-identical — a loop, not a performance`,
+      });
+    }
+  }
+
+  // ── 16. Section transitions ───────────────────────────────────────────────
+  // Sections that simply switch sound like a playlist. A fill, a crash or a
+  // drop in the bar before is what makes an arrangement feel authored.
+  let unmarked = 0;
+  for (const sec of m.sections.slice(1)) {
+    const prevBar = Math.floor(sec.startTick / barTicks) - 1;
+    if (prevBar < 0) continue;
+    const before = notesInBar(prevBar);
+    const at = notesInBar(prevBar + 1);
+    const hasCrash = at.some((n) => n.channel === CH.DRUMS && (n.midi === 49 || n.midi === 55));
+    const hasFill =
+      notesInBar(prevBar, (n) => n.channel === CH.DRUMS).length >
+      notesInBar(Math.max(0, prevBar - 1), (n) => n.channel === CH.DRUMS).length * 1.3;
+    const bigChange = Math.abs(at.length - before.length) / Math.max(1, before.length) > 0.35;
+    // A drop in DYNAMICS is a transition too, and on a ballad it is the only
+    // correct one — counting notes alone would demand a crash cymbal in the
+    // middle of a jazz tune.
+    const avgVel = (ns: ScheduledNote[]) =>
+      ns.length ? ns.reduce((a, n) => a + n.velocity, 0) / ns.length : 0;
+    const vBefore = avgVel(before);
+    const vAt = avgVel(at);
+    const dynShift = vBefore > 0 && Math.abs(vAt - vBefore) / vBefore > 0.18;
+    if (!hasCrash && !hasFill && !bigChange && !dynShift) unmarked++;
+  }
+  if (unmarked > 0) {
+    findings.push({
+      severity: 'low',
+      code: 'UNMARKED-TRANSITION',
+      detail: `${unmarked} section change${unmarked === 1 ? '' : 's'} arrive with no fill, crash or change in density`,
+    });
   }
 
   return { findings, stats };

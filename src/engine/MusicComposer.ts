@@ -465,6 +465,36 @@ export function shape(
 }
 
 /**
+ * A drummer's bar-end fill.
+ *
+ * Sections that simply switch sound like a playlist rather than an
+ * arrangement. Two beats of toms into the downbeat is the cheapest possible
+ * way to say "here comes something".
+ */
+export function drumFill(c: Composer, barStartTick: number, intensity = 1): void {
+  const beat = c.beats(1);
+  const sixteenth = c.beats(0.25);
+  const toms = [DRUM.TOM_HIGH, DRUM.TOM_MID, DRUM.TOM_LOW, DRUM.TOM_LOW];
+  for (let i = 0; i < 8; i++) {
+    c.drum(
+      toms[Math.floor(i / 2)]!,
+      barStartTick + beat * 2 + i * sixteenth,
+      Math.min(120, Math.round((68 + i * 4) * intensity)),
+    );
+  }
+}
+
+/**
+ * Humanised hat velocity.
+ *
+ * A hi-hat line at one velocity is the loudest possible tell that nobody is
+ * playing. Real players lean on the downbeat and let the offbeats fall back.
+ */
+function hatVel(c: Composer, base: number, index: number): number {
+  return base + (index % 2 === 0 ? 8 : 0) + Math.round((c.rng() - 0.5) * 7);
+}
+
+/**
  * Four-on-the-floor: kick every beat, snare on 2 and 4, eighth hats.
  *
  * `noSnare` drops the backbeat entirely — dub techno wants the kick and the
@@ -490,15 +520,31 @@ export function fourOnFloor(
   const hat = opts.hat ?? 42;
   for (let bar = 0; bar < bars; bar++) {
     const b = startTick + bar * beat * 4;
-    for (let i = 0; i < 4; i++) c.drum(DRUM.KICK, b + i * beat, kick);
+    const last = bar === bars - 1;
+    // Every eighth bar the drummer does something. Without this the pattern is
+    // byte-identical from bar 1 to bar 24, which the ear reads as a loop even
+    // when everything above it is moving.
+    const fillBar = bars >= 8 && bar % 8 === 7 && !last;
+    for (let i = 0; i < 4; i++) {
+      c.drum(DRUM.KICK, b + i * beat, kick + Math.round((c.rng() - 0.5) * 6));
+    }
     if (!opts.noSnare) {
-      c.drum(DRUM.SNARE, b + beat, snare);
-      c.drum(DRUM.SNARE, b + beat * 3, snare);
+      c.drum(DRUM.SNARE, b + beat, snare + Math.round((c.rng() - 0.5) * 8));
+      c.drum(DRUM.SNARE, b + beat * 3, snare + Math.round((c.rng() - 0.5) * 8));
+      // An occasional ghost on the last sixteenth — felt more than heard.
+      if (c.rng() < 0.22) c.drum(DRUM.SNARE, b + beat * 4 - eighth / 2, snare - 34);
     }
-    for (let i = 0; i < 8; i++) {
-      const open = i === (opts.openAt ?? 7);
-      c.drum(open ? DRUM.HAT_OPEN : DRUM.HAT_CLOSED, b + i * eighth, open ? hat + 18 : hat);
+    const hats = fillBar ? 4 : 8;
+    for (let i = 0; i < hats; i++) {
+      const open = !fillBar && i === (opts.openAt ?? 7);
+      c.drum(
+        open ? DRUM.HAT_OPEN : DRUM.HAT_CLOSED,
+        b + i * eighth,
+        open ? hat + 18 : hatVel(c, hat, i),
+      );
     }
+    if (fillBar) drumFill(c, b, 0.9);
+    if (bar % 8 === 0 && bars >= 8) c.drum(DRUM.CRASH, b, 72);
   }
 }
 
@@ -519,12 +565,21 @@ export function halfTime(
   const hat = opts.hat ?? 34;
   for (let bar = 0; bar < bars; bar++) {
     const b = startTick + bar * beat * 4;
-    c.drum(DRUM.KICK, b, kick);
+    const fillBar = bars >= 8 && bar % 8 === 7 && bar !== bars - 1;
+    c.drum(DRUM.KICK, b, kick + Math.round((c.rng() - 0.5) * 6));
     c.drum(DRUM.KICK, b + Math.round(beat * 2.5), kick - 10);
-    c.drum(DRUM.SNARE, b + beat * 2, snare);
-    for (let i = 0; i < 16; i++) {
-      c.drum(DRUM.HAT_CLOSED, b + i * sixteenth, i % 2 === 0 ? hat + 8 : hat);
+    c.drum(DRUM.SNARE, b + beat * 2, snare + Math.round((c.rng() - 0.5) * 8));
+    // Pattern variation, not just velocity: a flat figure with wobbly
+    // dynamics is still a loop, and the ear hears the figure first.
+    if (c.rng() < 0.25) c.drum(DRUM.KICK, b + Math.round(beat * 3.5), kick - 22);
+    if (c.rng() < 0.2) c.drum(DRUM.SNARE, b + Math.round(beat * 3.75), snare - 38);
+    if (c.rng() < 0.18) c.drum(DRUM.HAT_OPEN, b + Math.round(beat * 1.5), hat + 20);
+    // Half-time lives or dies on the hats; a flat sixteenth line kills it.
+    for (let i = 0; i < (fillBar ? 8 : 16); i++) {
+      c.drum(DRUM.HAT_CLOSED, b + i * sixteenth, hatVel(c, hat, i));
     }
+    if (fillBar) drumFill(c, b, 0.75);
+    if (bar % 8 === 0 && bars >= 8) c.drum(DRUM.CRASH, b, 62);
   }
 }
 
@@ -568,9 +623,16 @@ export function pulseKit(
   const kick = opts.kick ?? 84;
   for (let bar = 0; bar < bars; bar++) {
     const b = startTick + bar * beat * 4;
-    c.drum(DRUM.KICK, b, kick);
+    c.drum(DRUM.KICK, b, kick + Math.round((c.rng() - 0.5) * 6));
     c.drum(DRUM.KICK, b + beat * 2, kick - 12);
-    for (let i = 0; i < 4; i++) c.drum(DRUM.SHAKER, b + i * beat + c.beats(0.5), 28);
+    for (let i = 0; i < 4; i++) {
+      c.drum(DRUM.SHAKER, b + i * beat + c.beats(0.5), 28 + Math.round((c.rng() - 0.5) * 9));
+    }
+    // A sparse kit still has to sound played. With only a handful of bars on
+    // screen there is nowhere for a fill to hide, so the variation has to be
+    // per-bar and frequent enough to register.
+    if (c.rng() < 0.45) c.drum(DRUM.SIDE_STICK, b + beat * 3 + c.beats(0.5), 34);
+    if (c.rng() < 0.3) c.drum(DRUM.SHAKER, b + beat * 2 + c.beats(0.25), 22);
   }
 }
 

@@ -525,14 +525,20 @@ function buildCarrierLost(c: Composer): void {
 
   /** Brushed kit: side-stick on 2 and 4, ride keeping the swing. */
   const brushes = (start: number, bars: number, vel = 44) => {
+    const j = (n: number) => n + Math.round((c.rng() - 0.5) * 8);
     for (let b = 0; b < bars; b++) {
       const x = start + b * bar;
-      c.drum(DRUM.KICK_SOFT, x, vel + 6);
-      c.drum(DRUM.SIDE_STICK, x + beat, vel);
-      c.drum(DRUM.SIDE_STICK, x + beat * 3, vel);
+      c.drum(DRUM.KICK_SOFT, x, j(vel + 6));
+      c.drum(DRUM.SIDE_STICK, x + beat, j(vel));
+      c.drum(DRUM.SIDE_STICK, x + beat * 3, j(vel));
       for (const off of [0, 1, 1.66, 2, 3, 3.66]) {
-        c.drum(DRUM.RIDE, x + Math.round(off * beat), vel - 4);
+        c.drum(DRUM.RIDE, x + Math.round(off * beat), j(vel - 4));
       }
+      // Nobody plays a jazz bar twice. A dropped ride, a bell accent, a
+      // pushed kick — small, and the difference between a kit and a click.
+      if (c.rng() < 0.3) c.drum(DRUM.RIDE_BELL, x + Math.round(beat * 2.66), vel + 4);
+      if (c.rng() < 0.25) c.drum(DRUM.KICK_SOFT, x + Math.round(beat * 2.5), vel - 12);
+      if (c.rng() < 0.2) c.drum(DRUM.SIDE_STICK, x + Math.round(beat * 3.66), vel - 20);
     }
   };
 
@@ -565,8 +571,8 @@ function buildCarrierLost(c: Composer): void {
   t += 12 * bar;
 
   c.section('B', t);
-  brushes(t, 8, 38);
-  bassRoots(c, CH.BASS, t, B, 8, -24, 70);
+  brushes(t, 8, 30);
+  bassRoots(c, CH.BASS, t, B, 8, -24, 58);
   sustainChords(c, CH.PAD, t, B, 8, 54);
   sustainChords(c, CH.STRINGS, t, B, 8, 44, 1, 'upper');
   for (let b = 0; b < 8; b++) {
@@ -831,7 +837,7 @@ function buildHexBloom(c: Composer): void {
   t += 4 * bar;
 
   c.section('A', t);
-  arpRun(c, CH.ARP, t, A, 16, 54);
+  arpRun(c, CH.ARP, t, A, 16, 54, 8);
   pulsingBass(c, CH.BASS, t, A, 16, -24, 90);
   fourOnFloor(c, t, 16, { kick: 96, snare: 76, hat: 40 });
   offbeatStabs(c, CH.KEYS, t, A, 16, 46, 2);
@@ -849,7 +855,7 @@ function buildHexBloom(c: Composer): void {
   t += 8 * bar;
 
   c.section('A2', t);
-  arpRun(c, CH.ARP, t, A, 16, 58, 8);
+  arpRun(c, CH.ARP, t, A, 16, 58);
   pulsingBass(c, CH.BASS, t, A, 16, -24, 96);
   fourOnFloor(c, t, 16, { kick: 100, snare: 80, hat: 46 });
   offbeatStabs(c, CH.KEYS, t, A, 16, 52, 2);
@@ -1036,15 +1042,19 @@ function buildSaltwaterProtocol(c: Composer): void {
   const B = [c.sev(1, 3), c.sev(4, 3), c.sev(5, 2), c.sev(0, 3)];
 
   const bossa = (start: number, bars: number, vel = 42) => {
+    const j = (n: number) => n + Math.round((c.rng() - 0.5) * 8);
     for (let b = 0; b < bars; b++) {
       const x = start + b * bar;
-      c.drum(DRUM.KICK_SOFT, x, vel + 12);
-      c.drum(DRUM.KICK_SOFT, x + Math.round(beat * 2.5), vel);
-      c.drum(DRUM.SIDE_STICK, x + beat, vel + 4);
-      c.drum(DRUM.SIDE_STICK, x + beat * 3, vel + 4);
+      c.drum(DRUM.KICK_SOFT, x, j(vel + 12));
+      c.drum(DRUM.KICK_SOFT, x + Math.round(beat * 2.5), j(vel));
+      // The bossa clave alternates across the bar pair; playing one half of it
+      // over and over is the thing that makes a bossa sound like a preset.
+      c.drum(DRUM.SIDE_STICK, x + beat, j(vel + 4));
+      c.drum(DRUM.SIDE_STICK, x + beat * (b % 2 === 0 ? 3 : 2.5), j(vel + 4));
       for (const off of [0.5, 1.5, 2.5, 3.5]) {
-        c.drum(DRUM.SHAKER, x + Math.round(off * beat), vel - 12);
+        c.drum(DRUM.SHAKER, x + Math.round(off * beat), j(vel - 12));
       }
+      if (c.rng() < 0.25) c.drum(DRUM.TAMBOURINE, x + Math.round(beat * 1.75), vel - 16);
     }
   };
 
