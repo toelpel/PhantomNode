@@ -3,10 +3,12 @@ import {
   compose,
   degreeToMidi,
   pitchClassesFor,
+  spreadVoicing,
   ticksToSec,
   Composer,
   GM,
 } from './MusicComposer';
+import { channelsFor, profileForTier } from './SoundcardEngine';
 import { CH, TPB, type CatalogTrack, type ScheduledNote } from '../types/music';
 import { TRACKS } from '../data/tracks';
 
@@ -207,6 +209,128 @@ describe('catalogue integrity', () => {
         if (ch === CH.DRUMS) continue;
         expect(known.has(cfg.program)).toBe(true);
       }
+    }
+  });
+});
+
+// ── Mix engineering ──────────────────────────────────────────────────────────
+// These encode what a mix audit of the catalogue found the hard way. Each one
+// is a rule that was broken across most of the library before it was checked.
+
+describe('spreadVoicing', () => {
+  it('opens a closed triad out of the mud', () => {
+    // [E2 G2 B2] — root, third, fifth all under C3 — is the single most common
+    // way an otherwise fine arrangement turns to porridge on real speakers.
+    expect(spreadVoicing([40, 43, 47])).toEqual([40, 47, 55]);
+  });
+
+  it('catches an interval straddling the mud line, not just one under it', () => {
+    // A2 + C3: the upper note clears C3 but the LOWER one does not, and mud is
+    // caused by what is underneath. An earlier rule keyed off the upper note
+    // and let this through.
+    expect(spreadVoicing([45, 48, 52, 55])[1]).toBeGreaterThanOrEqual(52);
+  });
+
+  it('leaves close voicings alone up high, where they belong', () => {
+    expect(spreadVoicing([69, 72, 76])).toEqual([69, 72, 76]);
+  });
+
+  it('keeps the root as the lowest note', () => {
+    for (const chord of [[36, 40, 43], [40, 43, 47, 50], [33, 36, 40]]) {
+      expect(Math.min(...spreadVoicing(chord))).toBe(Math.min(...chord));
+    }
+  });
+
+  it('preserves every pitch class — it opens a chord, it does not change it', () => {
+    const pcs = (ns: number[]) => [...new Set(ns.map(pcOf))].sort((a, b) => a - b);
+    const chord = [40, 43, 47, 50];
+    expect(pcs(spreadVoicing(chord))).toEqual(pcs(chord));
+  });
+
+  it('terminates on a chord that cannot be opened further', () => {
+    expect(() => spreadVoicing([0, 1, 2, 3])).not.toThrow();
+  });
+});
+
+describe('catalogue mix quality', () => {
+  // The audit that produced these thresholds lives in scripts/audit-music.ts.
+  // These are the two findings that were catastrophic across the library and
+  // must never come back.
+
+  it('no track voices a muddy interval in the low register', () => {
+    for (const track of TRACKS) {
+      const model = compose(track);
+      const ticks = Array.from({ length: 200 }, (_, i) =>
+        Math.floor((i / 200) * model.durationTicks),
+      );
+      let mud = 0;
+      for (const t of ticks) {
+        const on = model.notes
+          .filter(
+            (n) =>
+              n.channel !== CH.DRUMS && n.tick <= t && n.tick + n.durTicks > t,
+          )
+          .map((n) => n.midi)
+          .sort((a, b) => a - b);
+        for (let i = 1; i < on.length; i++) {
+          const iv = on[i]! - on[i - 1]!;
+          if (iv === 0) continue;
+          const low = on[i - 1]!;
+          if (low < 43 ? iv < 7 : low < 48 ? iv < 5 : false) mud++;
+        }
+      }
+      expect(mud / ticks.length, `${track.id} low-register mud`).toBeLessThan(0.05);
+    }
+  });
+
+  it('gives every busy part real dynamics', () => {
+    // A part of 20+ notes at one velocity is not quiet or loud, it is typed —
+    // and the ear identifies it as a machine within a couple of bars.
+    for (const track of TRACKS) {
+      const model = compose(track);
+      const byChan = new Map<number, number[]>();
+      for (const n of model.notes) {
+        if (n.channel === CH.DRUMS) continue;
+        byChan.set(n.channel, [...(byChan.get(n.channel) ?? []), n.velocity]);
+      }
+      for (const [ch, vels] of byChan) {
+        if (vels.length < 20) continue;
+        const span = Math.max(...vels) - Math.min(...vels);
+        expect(span, `${track.id} ch${ch} velocity span`).toBeGreaterThanOrEqual(8);
+      }
+    }
+  });
+
+  it('leaves the cheapest card enough of each arrangement to be the same song', () => {
+    // Tier 1 should render a THINNER version, not a different and worse one.
+    // At a four-channel cap it was dropping 56-72% of the melodic notes.
+    const profile = profileForTier(1)!;
+    for (const track of TRACKS) {
+      const model = compose(track);
+      const kept = new Set(channelsFor(profile, model.channels.keys()));
+      const melodic = model.notes.filter((n) => n.channel !== CH.DRUMS);
+      const dropped = melodic.filter((n) => !kept.has(n.channel)).length;
+      expect(dropped / melodic.length, `${track.id} tier-1 loss`).toBeLessThan(0.5);
+      // And whatever else goes, the tune itself stays.
+      if (melodic.some((n) => n.channel === CH.LEAD)) {
+        expect(kept.has(CH.LEAD), `${track.id} keeps the lead`).toBe(true);
+      }
+    }
+  });
+
+  it('keeps the stereo image roughly centred', () => {
+    for (const track of TRACKS) {
+      const model = compose(track);
+      let sum = 0;
+      let weight = 0;
+      for (const [ch, cfg] of model.channels) {
+        if (ch === CH.DRUMS) continue;
+        const n = model.notes.filter((x) => x.channel === ch).length;
+        sum += (cfg.pan - 64) * cfg.volume * n;
+        weight += cfg.volume * n;
+      }
+      const balance = weight ? sum / weight : 0;
+      expect(Math.abs(balance), `${track.id} pan balance`).toBeLessThan(8);
     }
   });
 });

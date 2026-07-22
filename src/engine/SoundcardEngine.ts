@@ -26,21 +26,25 @@ const PROFILES: readonly FidelityProfile[] = [
     tier: 1,
     name: 'OPL-2 FM',
     renderer: 'fm',
-    channelCap: 4,
+    // Nine voices is what the real chip drove; six leaves room for the mix bus
+    // and still reads as a period card. Four (the first guess) was both
+    // historically wrong and cut 56–72% of every arrangement — a thinner
+    // render is the goal, a different and worse song is not.
+    channelCap: 6,
     stereo: false,
     reverb: 0,
     chorus: 0,
-    blurb: 'FM synthesis · 4 voices · mono — cheap, and it sounds it',
+    blurb: 'FM synthesis · 6 voices · mono — cheap, and it sounds it',
   },
   {
     tier: 2,
     name: 'WAVE-16',
     renderer: 'soundfont',
-    channelCap: 6,
+    channelCap: 8,
     stereo: false,
     reverb: 0.3,
     chorus: 0,
-    blurb: 'wavetable · 6 voices · mono — real instruments, finally',
+    blurb: 'wavetable · 8 voices · mono — real instruments, finally',
   },
   {
     tier: 3,

@@ -136,18 +136,62 @@ export function degreeToMidi(
   return root + 12 * (octave + octaveShift) + steps[wrapped]!;
 }
 
-/** Triad (root/third/fifth) built on a scale degree, all inside the key. */
+/** Below this, close intervals stop being harmony and start being mud. */
+export const MUD_LINE = 48; // C3
+
+/**
+ * Open a chord out so it survives the low register.
+ *
+ * A closed triad is fine from C3 up and turns to porridge below it: the third
+ * of an E2 chord sits a minor third off the root, and on any real speaker that
+ * is one indistinct low rumble rather than a chord. Arrangers have handled
+ * this the same way for three hundred years — keep the root, keep the fifth,
+ * and throw the third up an octave.
+ *
+ * The rule here is exactly that, applied until every interval *sitting on* a
+ * note below the mud line is at least a fifth: `[E2 G2 B2]` becomes
+ * `[E2 B2 G3]`. It keys off the lower note of each pair, not the upper — mud
+ * is caused by what is underneath, so a pair straddling the line (A2 + C3) is
+ * just as bad and has to be caught too. Chords wholly above C3 are returned
+ * untouched, because close voicings are the point up there.
+ */
+export function spreadVoicing(notes: readonly number[], mudLine = MUD_LINE): number[] {
+  const out = [...notes].sort((a, b) => a - b);
+  // Bounded: each pass lifts one tone an octave, and a tone can only be
+  // lifted so many times before it clears the line.
+  for (let guard = 0; guard < 12; guard++) {
+    let moved = false;
+    for (let i = 1; i < out.length; i++) {
+      if (out[i - 1]! < mudLine && out[i]! - out[i - 1]! < 7) {
+        out[i] = out[i]! + 12;
+        moved = true;
+        break;
+      }
+    }
+    if (!moved) break;
+    out.sort((a, b) => a - b);
+  }
+  return out;
+}
+
+/**
+ * Triad on a scale degree, voiced for its register.
+ *
+ * Returns a *playable* voicing rather than a textbook stack — see
+ * `spreadVoicing`. Every track builds its harmony through here, so the low-end
+ * rule is applied once and holds everywhere.
+ */
 export function triad(
   root: number,
   scale: ScaleName,
   deg: number,
   octave: number,
 ): number[] {
-  return [
+  return spreadVoicing([
     degreeToMidi(root, scale, deg, octave),
     degreeToMidi(root, scale, deg + 2, octave),
     degreeToMidi(root, scale, deg + 4, octave),
-  ];
+  ]);
 }
 
 /** Seventh chord on a scale degree — the extra colour a triad can't carry. */
@@ -157,7 +201,12 @@ export function seventh(
   deg: number,
   octave: number,
 ): number[] {
-  return [...triad(root, scale, deg, octave), degreeToMidi(root, scale, deg + 6, octave)];
+  return spreadVoicing([
+    degreeToMidi(root, scale, deg, octave),
+    degreeToMidi(root, scale, deg + 2, octave),
+    degreeToMidi(root, scale, deg + 4, octave),
+    degreeToMidi(root, scale, deg + 6, octave),
+  ]);
 }
 
 // ── Composer ─────────────────────────────────────────────────────────────────
@@ -290,7 +339,12 @@ export class Composer {
     durTicks: number,
     velocity = 70,
   ): number {
-    for (const m of midis) this.note(channel, m, tick, durTicks, velocity);
+    // Voices inside one chord never land at exactly the same weight, and a
+    // stack of identical velocities is the sound of a sequencer. The wobble is
+    // seeded, so it is the same wobble every playthrough.
+    for (const m of midis) {
+      this.note(channel, m, tick, durTicks, velocity + Math.round((this.rng() - 0.5) * 6));
+    }
     return tick + durTicks;
   }
 
@@ -311,7 +365,8 @@ export class Composer {
         m,
         tick + Math.round(i * step),
         Math.max(8, Math.round(step * gate)),
-        velocity,
+        // Lean on the first note of the figure so the arpeggio has a pulse.
+        velocity + (i === 0 ? 8 : 0) + Math.round((this.rng() - 0.5) * 7),
       );
     });
     return tick + totalTicks;
@@ -329,10 +384,22 @@ export class Composer {
     gate = 0.92,
   ): number {
     let cursor = startTick;
+    let sounded = 0;
     for (const [midi, beats] of notes) {
       const dur = this.beats(beats);
       if (midi !== null) {
-        this.note(channel, midi, cursor, Math.max(8, Math.round(dur * gate)), velocity);
+        // A melody is the last place flat velocity survives and the first place
+        // the ear notices it. Lean into the opening note, lift the long ones
+        // (a held note carries the phrase), and let the rest breathe.
+        const lean = sounded === 0 ? 7 : beats >= 2 ? 4 : 0;
+        this.note(
+          channel,
+          midi,
+          cursor,
+          Math.max(8, Math.round(dur * gate)),
+          velocity + lean + Math.round((this.rng() - 0.5) * 8),
+        );
+        sounded++;
       }
       cursor += dur;
     }
@@ -374,6 +441,28 @@ export class Composer {
 // Fourteen tracks is exactly where hand-writing every hi-hat stops being
 // composition and starts being typing. Each helper works in the composer's
 // tick domain so they layer freely.
+
+/**
+ * Accent and micro-variation on a velocity.
+ *
+ * A figure written at one flat velocity does not sound quiet or loud, it
+ * sounds *typed* — the ear reads perfectly even dynamics as a machine within a
+ * couple of bars. `accent` marks the note the bar leans on; `spread` is the
+ * human wobble around it.
+ *
+ * Draws from the track's seeded RNG, so the wobble is identical on every
+ * playthrough: this humanises the performance without making a track a
+ * different piece each time you press play.
+ */
+export function shape(
+  c: Composer,
+  base: number,
+  opts: { accent?: boolean; spread?: number } = {},
+): number {
+  const spread = opts.spread ?? 6;
+  const jitter = Math.round((c.rng() - 0.5) * spread);
+  return base + (opts.accent ? 9 : 0) + jitter;
+}
 
 /**
  * Four-on-the-floor: kick every beat, snare on 2 and 4, eighth hats.
@@ -528,13 +617,19 @@ export function pulsingBass(
         root,
         startTick + bar * barTicks + Math.round(i * beat * 0.5),
         Math.round(beat * 0.42),
-        i % 2 === 0 ? velocity : velocity - 16,
+        shape(c, i % 2 === 0 ? velocity : velocity - 16, { accent: i === 0, spread: 5 }),
       );
     }
   }
 }
 
-/** Sustained chord per bar — pads, strings, anything that breathes. */
+/**
+ * Sustained chord per bar — pads, strings, anything that breathes.
+ *
+ * `octaveShift` exists because two sustained voices on the same chord in the
+ * same octave are not a richer pad, they are one pad and a wasted voice. Give
+ * the second layer a register of its own and the arrangement opens up.
+ */
 export function sustainChords(
   c: Composer,
   channel: number,
@@ -542,16 +637,20 @@ export function sustainChords(
   progression: readonly (readonly number[])[],
   bars: number,
   velocity = 52,
+  octaveShift = 0,
+  voicing: 'full' | 'upper' = 'full',
 ): void {
   const barTicks = c.bars(1);
   for (let bar = 0; bar < bars; bar++) {
-    c.chord(
-      channel,
-      progression[bar % progression.length]!,
-      startTick + bar * barTicks,
-      barTicks,
-      velocity,
-    );
+    const raw = progression[bar % progression.length]!;
+    // 'upper' drops the root: a second sustained layer that repeats the whole
+    // chord is just a louder pad, while the upper structure adds colour and
+    // leaves the fundamental to the part that owns it.
+    const src = voicing === 'upper' && raw.length > 2 ? raw.slice(1) : raw;
+    const chord = src.map((n) => n + octaveShift * 12);
+    // Pads swell rather than restate: a small drift keeps a held chord from
+    // sounding like a switch being held down.
+    c.chord(channel, chord, startTick + bar * barTicks, barTicks, shape(c, velocity, { spread: 5 }));
   }
 }
 
@@ -563,18 +662,21 @@ export function offbeatStabs(
   progression: readonly (readonly number[])[],
   bars: number,
   velocity = 54,
+  octaveShift = 0,
 ): void {
   const beat = c.beats(1);
   const barTicks = c.bars(1);
   for (let bar = 0; bar < bars; bar++) {
-    const chord = progression[bar % progression.length]!;
+    const chord = progression[bar % progression.length]!.map(
+      (n) => n + octaveShift * 12,
+    );
     for (let i = 0; i < 4; i++) {
       c.chord(
         channel,
         chord,
         startTick + bar * barTicks + i * beat + c.beats(0.5),
         Math.round(beat * 0.4),
-        i % 2 === 0 ? velocity : velocity - 8,
+        shape(c, i % 2 === 0 ? velocity : velocity - 8, { accent: i === 0, spread: 7 }),
       );
     }
   }
@@ -595,13 +697,25 @@ export function arpRun(
     const chord = progression[bar % progression.length]!;
     // Up-and-back so a four-note chord fills sixteen slots without repeating
     // the top note twice in a row.
-    const shape = [...chord, ...chord.map((n) => n + 12)];
+    const upDown = [...chord, ...chord.map((n) => n + 12)];
     const seq: number[] = [];
     for (let i = 0; i < notesPerBar; i++) {
-      const idx = i % (shape.length * 2 - 2);
-      seq.push(shape[idx < shape.length ? idx : shape.length * 2 - 2 - idx]!);
+      const idx = i % (upDown.length * 2 - 2);
+      seq.push(upDown[idx < upDown.length ? idx : upDown.length * 2 - 2 - idx]!);
     }
-    c.arp(channel, seq, startTick + bar * barTicks, barTicks, velocity, 0.85);
+    // Arpeggios are where flat velocity is most obvious — 500 identical notes
+    // in a row stop being a part and become a texture nobody hears. Accent
+    // every fourth so the bar has a pulse inside it.
+    const step = barTicks / seq.length;
+    seq.forEach((midi, i) => {
+      c.note(
+        channel,
+        midi,
+        startTick + bar * barTicks + Math.round(i * step),
+        Math.max(8, Math.round(step * 0.85)),
+        shape(c, velocity, { accent: i % 4 === 0, spread: 8 }),
+      );
+    });
   }
 }
 
