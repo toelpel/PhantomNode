@@ -83,6 +83,12 @@ interface PlayerState {
    * already has that leak. Persisted so the one-time-payday rule survives saves.
    */
   exfiltratedFiles: string[];
+  /**
+   * Track ids the player has collected — mailed to them early on, or found as
+   * rare `.mod` files on breached hosts. Persisted. Not loot: a track has no
+   * sale value and never enters the Vault, so this is the only place it lives.
+   */
+  unlockedTrackIds: string[];
 
   hasSoftware: (category: Software['category']) => Software | undefined;
   /**
@@ -97,10 +103,10 @@ interface PlayerState {
     perfect: boolean,
   ) => void;
   upgradeHardware: (
-    slot: 'cpuSlots' | 'cpuLevel' | 'ramGb' | 'modemSpeed' | 'encryption' | 'scanner' | 'sensor' | 'gpu',
+    slot: 'cpuSlots' | 'cpuLevel' | 'ramGb' | 'modemSpeed' | 'encryption' | 'scanner' | 'sensor' | 'gpu' | 'soundcard',
   ) => { ok: boolean; cost: number };
   hardwareUpgradeCost: (
-    slot: 'cpuSlots' | 'cpuLevel' | 'ramGb' | 'modemSpeed' | 'encryption' | 'scanner' | 'sensor' | 'gpu',
+    slot: 'cpuSlots' | 'cpuLevel' | 'ramGb' | 'modemSpeed' | 'encryption' | 'scanner' | 'sensor' | 'gpu' | 'soundcard',
   ) => number;
   buySoftware: (id: string) => { ok: boolean; cost: number };
   /** Queue a free software gift for the player to claim (skips owned/dupes). */
@@ -128,6 +134,9 @@ interface PlayerState {
   hasExfiltrated: (serverId: string, fileName: string) => boolean;
   /** Mark a file as exfiltrated so future grabs of it flood the market. */
   recordExfiltration: (serverId: string, fileName: string) => void;
+  /** Add a track to the collection. Idempotent — re-finding one is harmless. */
+  unlockTrack: (id: string) => boolean;
+  hasTrack: (id: string) => boolean;
   sellAsset: (id: string) => { ok: boolean; revenue: number };
   /** Spend an asset on its non-cash use (reveal / credential / key). Can't resell. */
   useAsset: (id: string) => { ok: boolean };
@@ -180,12 +189,15 @@ const DEFAULT_HARDWARE: PlayerHardware = {
   // wired straight to your gateway, and only as anonymous blips.
   sensor: 0,
   gpu: 0,
+  // The stolen board has no audio hardware at all. Silence is the default
+  // state of this machine, and buying your way out of it is the point.
+  soundcard: 0,
 };
 
 // Ceiling per axis. Deeper than the old 5/8 tiers so a flush wallet can't buy
 // the whole tree in an evening — late upgrades are a long-tail credit sink.
 export const HARDWARE_CAPS: Record<
-  'cpuSlots' | 'cpuLevel' | 'ramGb' | 'modemSpeed' | 'encryption' | 'scanner' | 'sensor' | 'gpu',
+  'cpuSlots' | 'cpuLevel' | 'ramGb' | 'modemSpeed' | 'encryption' | 'scanner' | 'sensor' | 'gpu' | 'soundcard',
   number
 > = {
   cpuSlots: 12,
@@ -196,6 +208,7 @@ export const HARDWARE_CAPS: Record<
   scanner: 5,
   sensor: 4,
   gpu: 6,
+  soundcard: 4,
 };
 
 /** Curve exponent — each level roughly doubles the last (was 1.8). */
@@ -226,7 +239,7 @@ const STARTER_SOFTWARE = STARTER_SOFTWARE_IDS
   .filter((s): s is Software => Boolean(s));
 
 const HARDWARE_BASE_COST: Record<
-  'cpuSlots' | 'cpuLevel' | 'ramGb' | 'modemSpeed' | 'encryption' | 'scanner' | 'sensor' | 'gpu',
+  'cpuSlots' | 'cpuLevel' | 'ramGb' | 'modemSpeed' | 'encryption' | 'scanner' | 'sensor' | 'gpu' | 'soundcard',
   number
 > = {
   cpuSlots: 1800,
@@ -237,6 +250,9 @@ const HARDWARE_BASE_COST: Record<
   scanner: 1600,
   sensor: 2200,
   gpu: 4500,
+  // Deliberately the cheapest axis in the game. A sound card buys atmosphere,
+  // not capability, and must never compete with a cracker for the same credits.
+  soundcard: 1200,
 };
 
 export const usePlayerStore = create<PlayerState>((set, get) => ({
@@ -255,6 +271,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
   pendingLoadout: null,
   giftedSoftwareIds: [],
   exfiltratedFiles: [],
+  unlockedTrackIds: [],
   pretextFlags: [],
 
   gainMastery: (category, targetSecurity, perfect) => {
@@ -308,6 +325,8 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
       // sensor starts at 0 (no module), so shift by 1 to keep the first buy at `base`.
       sensor: hw.sensor + 1,
       gpu: hw.gpu + 1,
+      // Same shift: an empty audio slot is tier 0, so the first card is `base`.
+      soundcard: hw.soundcard + 1,
     };
     return Math.round(base * Math.pow(HARDWARE_COST_GROWTH, levels[slot] - 1));
   },
@@ -491,6 +510,14 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
     set((s) => ({ exfiltratedFiles: [...s.exfiltratedFiles, key].slice(-500) }));
   },
 
+  unlockTrack: (id) => {
+    if (get().unlockedTrackIds.includes(id)) return false;
+    set((s) => ({ unlockedTrackIds: [...s.unlockedTrackIds, id] }));
+    return true;
+  },
+
+  hasTrack: (id) => get().unlockedTrackIds.includes(id),
+
   sellAsset: (id) => {
     const asset = get().vault.find((a) => a.id === id);
     if (!asset || asset.sold || asset.delivered || asset.used) {
@@ -631,6 +658,9 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
       pendingLoadout: null,
       giftedSoftwareIds: [],
       exfiltratedFiles: [],
+      // A new identity is a new gateway. The card went down with the old one,
+      // and so did the collection — consistent with every other hardware axis.
+      unlockedTrackIds: [],
       pretextFlags: [],
     }),
 }));

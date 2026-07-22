@@ -13,6 +13,14 @@ import type { PlayerHardware } from '../../types/player';
 import { HARDWARE_CAPS } from '../../store/playerStore';
 import { LoadoutEngine, MAX_LOADOUT_SLOTS } from '../../engine/LoadoutEngine';
 import { RequirementsEngine } from '../../engine/RequirementsEngine';
+import { MusicEngine } from '../../engine/MusicEngine';
+import {
+  cardName,
+  factoryTrackIds,
+  needsWavetable,
+  profileForTier,
+} from '../../engine/SoundcardEngine';
+import { useUIStore } from '../../store/uiStore';
 
 type Slot = keyof PlayerHardware;
 
@@ -50,6 +58,15 @@ const ROWS: Array<{ slot: Slot; label: string; max: number; format: (v: number) 
     max: CAPS.scanner,
     format: (v) =>
       `L${v} · ${SCANNER_RANGE_BY_LEVEL[v] ?? 1}-hop reach · ${SCANNER_PROBE_TICKS_BY_LEVEL[v] ?? 30}t probe`,
+  },
+  {
+    slot: 'soundcard',
+    label: 'SOUND CARD',
+    max: CAPS.soundcard,
+    format: (v) => {
+      const p = profileForTier(v);
+      return p ? `${p.name} · ${p.blurb}` : 'no audio device — tracker.exe is silent';
+    },
   },
   {
     slot: 'sensor',
@@ -93,6 +110,38 @@ export function HardwareManager() {
       return;
     }
     SoundEngine.creditGain();
+    if (slot === 'soundcard') announceCard();
+  };
+
+  /**
+   * Tell the player what the new card actually bought them, and — for a
+   * wavetable card — start the bank download here.
+   *
+   * The purchase click is a real user gesture, and it is the honest moment for
+   * an eight-megabyte load: the card ships with its wavetable ROM. A player who
+   * never buys one never fetches it (ADR-0001).
+   */
+  const announceCard = () => {
+    const tier = usePlayerStore.getState().hardware.soundcard;
+    const profile = profileForTier(tier);
+    if (!profile) return;
+    const shipped = factoryTrackIds(tier).length;
+    if (needsWavetable(tier)) {
+      MusicEngine.prefetch(tier);
+      useUIStore.getState().pushToast({
+        kind: 'success',
+        title: `${profile.name} INSTALLED`,
+        body: `Wavetable ROM loading. ${shipped} release${shipped === 1 ? '' : 's'} on the card — open tracker.exe.`,
+        ttl: 6000,
+      });
+      return;
+    }
+    useUIStore.getState().pushToast({
+      kind: 'success',
+      title: `${profile.name} INSTALLED`,
+      body: `FM synthesis, ${shipped} release${shipped === 1 ? '' : 's'} on the card. Open tracker.exe.`,
+      ttl: 6000,
+    });
   };
 
   // What the gateway can actually supply — the same numbers RequirementsEngine
@@ -115,7 +164,7 @@ export function HardwareManager() {
         <HeaderPill tone="muted">TRINITY MK.II</HeaderPill>
       </AppHeader>
 
-      <div className="space-y-2 mb-4">
+      <div className="space-y-2 mb-4 flex-1 min-h-0 overflow-y-auto pr-1">
         {ROWS.map(({ slot, label, max, format }) => {
           const value = hardware[slot];
           const cost = hardwareUpgradeCost(slot);
@@ -154,7 +203,7 @@ export function HardwareManager() {
         })}
       </div>
 
-      <div className="border-t border-border pt-2 text-[10px] text-muted">
+      <div className="border-t border-border pt-2 text-[10px] text-muted flex-shrink-0">
         <div className="text-primary tracking-widest mb-1">PERFORMANCE</div>
         <div className="flex justify-between">
           <span>Compute budget</span>
@@ -184,6 +233,14 @@ export function HardwareManager() {
           <span>Probe duration</span>
           <span className="text-accent">
             {DiscoveryEngine.probeTicksForLevel(hardware.scanner)} ticks per ghost
+          </span>
+        </div>
+        <div className="flex justify-between">
+          <span>Audio</span>
+          <span className="text-accent">
+            {hardware.soundcard === 0
+              ? 'no device'
+              : `${cardName(hardware.soundcard)} · ${factoryTrackIds(hardware.soundcard).length} factory releases`}
           </span>
         </div>
         <div className="flex justify-between">

@@ -11,6 +11,7 @@ const STARTER: PlayerHardware = {
   scanner: 1,
   sensor: 0,
   gpu: 0,
+  soundcard: 0,
 };
 
 function sw(partial: Partial<Software>): Software {

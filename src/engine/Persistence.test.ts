@@ -229,6 +229,42 @@ describe('save/load round-trip fidelity', () => {
     expect(Persistence.load(id)).toBe(true);
     expect(useNetworkStore.getState().layout).toEqual({});
   });
+
+  it('carries the sound card and the record collection', () => {
+    usePlayerStore.setState({
+      hardware: { ...usePlayerStore.getState().hardware, soundcard: 3 },
+      unlockedTrackIds: ['phantom-carrier', 'she-is-a-histogram'],
+    });
+    const id = Persistence.createSlot('Collector');
+
+    usePlayerStore.setState({
+      hardware: { ...usePlayerStore.getState().hardware, soundcard: 0 },
+      unlockedTrackIds: [],
+    });
+    expect(Persistence.load(id)).toBe(true);
+    expect(usePlayerStore.getState().hardware.soundcard).toBe(3);
+    expect(usePlayerStore.getState().unlockedTrackIds).toEqual([
+      'phantom-carrier',
+      'she-is-a-histogram',
+    ]);
+  });
+
+  it('loads a pre-soundcard save onto the stock board with an empty collection', () => {
+    const id = Persistence.createSlot('Old save');
+    // Simulate a blob written before the sound card and collection existed.
+    const raw = JSON.parse(storage.getItem(`phantomnode_slot_v2_${id}`)!);
+    delete raw.player.hardware.soundcard;
+    delete raw.player.unlockedTrackIds;
+    storage.setItem(`phantomnode_slot_v2_${id}`, JSON.stringify(raw));
+
+    usePlayerStore.setState({
+      hardware: { ...usePlayerStore.getState().hardware, soundcard: 4 },
+      unlockedTrackIds: ['hex-bloom'],
+    });
+    expect(Persistence.load(id)).toBe(true);
+    expect(usePlayerStore.getState().hardware.soundcard).toBe(0);
+    expect(usePlayerStore.getState().unlockedTrackIds).toEqual([]);
+  });
 });
 
 // ── active-slot targeting ────────────────────────────────────────────────────

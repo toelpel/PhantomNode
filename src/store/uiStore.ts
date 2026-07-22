@@ -31,6 +31,9 @@ interface UIState {
   reducedMotion: boolean;
   masterVolume: number; // 0..1
   muted: boolean;
+  /** Soundtrack level — its own axis so music never masks the trace alarm. */
+  musicVolume: number; // 0..1
+  musicMuted: boolean;
   defaultSpeed: GameSpeed;
   hapticsEnabled: boolean;
 
@@ -51,6 +54,8 @@ interface UIState {
   setReducedMotion: (v: boolean) => void;
   setMasterVolume: (v: number) => void;
   setMuted: (v: boolean) => void;
+  setMusicVolume: (v: number) => void;
+  setMusicMuted: (v: boolean) => void;
   setDefaultSpeed: (v: GameSpeed) => void;
   setHapticsEnabled: (v: boolean) => void;
 
@@ -85,6 +90,8 @@ export const useUIStore = create<UIState>((set, get) => {
       reducedMotion: s.reducedMotion,
       masterVolume: s.masterVolume,
       muted: s.muted,
+      musicVolume: s.musicVolume,
+      musicMuted: s.musicMuted,
       defaultSpeed: s.defaultSpeed,
       hapticsEnabled: s.hapticsEnabled,
     });
@@ -99,6 +106,8 @@ export const useUIStore = create<UIState>((set, get) => {
     reducedMotion: INITIAL.reducedMotion,
     masterVolume: INITIAL.masterVolume,
     muted: INITIAL.muted,
+    musicVolume: INITIAL.musicVolume,
+    musicMuted: INITIAL.musicMuted,
     defaultSpeed: INITIAL.defaultSpeed,
     hapticsEnabled: INITIAL.hapticsEnabled,
     settingsOpen: false,
@@ -156,6 +165,19 @@ export const useUIStore = create<UIState>((set, get) => {
       persist();
     },
 
+    setMusicVolume: (v) => {
+      const vol = Math.max(0, Math.min(1, v));
+      set({ musicVolume: vol });
+      SoundEngine.setMusicVolume(vol);
+      persist();
+    },
+
+    setMusicMuted: (v) => {
+      set({ musicMuted: v });
+      SoundEngine.setMusicMuted(v);
+      persist();
+    },
+
     setMuted: (v) => {
       set({ muted: v });
       SoundEngine.setMuted(v);
@@ -185,6 +207,8 @@ export const useUIStore = create<UIState>((set, get) => {
       const s = get();
       SoundEngine.setMasterVolume(s.masterVolume);
       SoundEngine.setMuted(s.muted);
+      SoundEngine.setMusicVolume(s.musicVolume);
+      SoundEngine.setMusicMuted(s.musicMuted);
       setReducedMotionSnapshot(s.reducedMotion);
       setDefaultSpeedSnapshot(s.defaultSpeed);
       setHapticsSnapshot(s.hapticsEnabled);
@@ -203,6 +227,8 @@ export const useUIStore = create<UIState>((set, get) => {
         reducedMotion: s.reducedMotion,
         masterVolume: s.masterVolume,
         muted: s.muted,
+        musicVolume: s.musicVolume,
+        musicMuted: s.musicMuted,
         defaultSpeed: s.defaultSpeed,
         hapticsEnabled: s.hapticsEnabled,
       })),

@@ -13,6 +13,8 @@ describe('settings serialization', () => {
       reducedMotion: true,
       masterVolume: 0.42,
       muted: true,
+      musicVolume: 0.31,
+      musicMuted: true,
       defaultSpeed: 4,
       hapticsEnabled: false,
     };

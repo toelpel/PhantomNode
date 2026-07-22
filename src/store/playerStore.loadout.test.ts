@@ -33,6 +33,7 @@ describe('playerStore.usableSoftware loadout filtering (L1)', () => {
         scanner: 1,
         sensor: 0,
         gpu: 0,
+        soundcard: 0,
       },
     });
     useNetworkStore.setState({ session: null });

@@ -3,6 +3,7 @@ import type { WorldServer, ServerType } from '../types/network';
 import { PLACEHOLDER_RE } from '../types/fileContent';
 import { FILE_CONTENT_POOL } from '../data/fileContentPool.generated';
 import { mulberry32, hashString } from './rng';
+import { TRACKS } from '../data/tracks';
 
 type Rng = () => number;
 
@@ -413,6 +414,57 @@ const EASTER_EGGS: ServerFile[] = [
   },
 ];
 
+// ── music releases ──────────────────────────────────────────────────────────
+// Rare `.mod` files sitting among the documents. They are the only reward in
+// the game that isn't money: no sale value, no Vault entry, never a contract
+// objective. Note the deliberate absence of `subject` — that is what keeps a
+// release out of `targetFileFor`, so a track can never be mistaken for the
+// record a contract is asking for.
+
+/** Roughly this share of hosts carry a release. */
+const TRACK_DROP_RATE = 0.12;
+
+/** Scene culture lives on these hosts, so releases turn up there more often. */
+const TRACK_DROP_BIAS: Partial<Record<ServerType, number>> = {
+  darknet: 2.2,
+  academic: 1.6,
+};
+
+/** Releases the world hands out. Mailed and factory tracks are excluded. */
+const DROP_POOL = TRACKS.filter((t) => t.origin === 'drop');
+
+/** `title-group.mod`, the way a scene release is named. */
+function releaseFileName(title: string, group: string): string {
+  const slug = (v: string) =>
+    v.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
+  return `${slug(title)}-${slug(group)}.mod`;
+}
+
+/**
+ * Which release this host carries, if any.
+ *
+ * Deterministic per server, and the choice spreads across the pool by id
+ * rather than by the rng — otherwise a run could roll the same release onto
+ * every host that has one, and the collection would stall.
+ */
+function trackFileFor(server: WorldServer, rng: Rng): ServerFile | null {
+  if (DROP_POOL.length === 0) return null;
+  const chance = TRACK_DROP_RATE * (TRACK_DROP_BIAS[server.type] ?? 1);
+  if (rng() >= chance) return null;
+  const track = DROP_POOL[hashString(`mod:${server.id}`) % DROP_POOL.length]!;
+  return {
+    name: releaseFileName(track.title, track.group),
+    sizeKb: num(rng, 90, 420),
+    kind: 'file',
+    contents: track.nfo,
+    // Never sellable. A collectible that shows up on the broker desk stops
+    // being a collectible and becomes another income line.
+    saleValue: 0,
+    isTrack: true,
+    trackId: track.id,
+  };
+}
+
 // ── engine ──────────────────────────────────────────────────────────────────
 
 const cache = new Map<string, ServerFile[]>();
@@ -464,6 +516,11 @@ function buildFiles(server: WorldServer): ServerFile[] {
     // Splice it somewhere in the middle so it doesn't always sort first.
     files.splice(num(rng, 1, files.length + 1), 0, { ...egg });
   }
+
+  // A music release rolls independently of the egg — a host can hold both, and
+  // finding two odd things on one box is a good evening.
+  const release = trackFileFor(server, rng);
+  if (release) files.splice(num(rng, 1, files.length + 1), 0, release);
 
   return files;
 }

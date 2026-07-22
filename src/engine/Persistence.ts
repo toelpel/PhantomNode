@@ -71,6 +71,8 @@ interface SaveBlob {
     credentials?: ReturnType<typeof usePlayerStore.getState>['credentials'];
     giftedSoftwareIds?: string[];
     exfiltratedFiles?: string[];
+    /** Collected soundtrack. Absent on pre-soundcard saves. */
+    unlockedTrackIds?: string[];
     pretextFlags?: ReturnType<typeof usePlayerStore.getState>['pretextFlags'];
   };
   network: {
@@ -153,6 +155,7 @@ function snapshot(): SaveBlob {
       credentials: player.credentials,
       giftedSoftwareIds: player.giftedSoftwareIds,
       exfiltratedFiles: player.exfiltratedFiles,
+      unlockedTrackIds: player.unlockedTrackIds,
       pretextFlags: player.pretextFlags,
     },
     network: {
@@ -208,6 +211,8 @@ function restore(blob: AnyBlob): void {
       sensor: blob.player.hardware.sensor ?? 0,
       // Old saves predate the GPU axis — default to "no discrete GPU".
       gpu: blob.player.hardware.gpu ?? 0,
+      // Pre-soundcard saves load onto the stock board: no audio hardware.
+      soundcard: blob.player.hardware.soundcard ?? 0,
     },
     software: blob.player.software,
     rating: blob.player.rating,
@@ -233,6 +238,7 @@ function restore(blob: AnyBlob): void {
     credentials: blob.player.credentials ?? [],
     giftedSoftwareIds: blob.player.giftedSoftwareIds ?? [],
     exfiltratedFiles: blob.player.exfiltratedFiles ?? [],
+    unlockedTrackIds: blob.player.unlockedTrackIds ?? [],
     pretextFlags: blob.player.pretextFlags ?? [],
   });
   useNetworkStore.setState({

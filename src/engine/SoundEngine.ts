@@ -37,6 +37,17 @@ export class SoundEngine {
   private static masterVolume = 0.8;
   private static muted = false;
 
+  // ── Music sub-bus ──────────────────────────────────────────────────────────
+  // The soundtrack hangs off its own gain node UNDER the master, so the player
+  // can turn music down without quietening the trace alarm, and so ducking is a
+  // single gain change rather than per-note bookkeeping. Master volume and mute
+  // still govern both. Nothing in the SFX path routes through here.
+  private static music: GainNode | null = null;
+  private static musicVolume = 0.55;
+  private static musicMuted = false;
+  /** Ducking multiplier owned by SoundcardEngine.duckGainFor. */
+  private static musicDuck = 1;
+
   static init() {
     if (this.ctx) return;
     try {
@@ -48,10 +59,62 @@ export class SoundEngine {
       this.master = this.ctx.createGain();
       this.master.gain.value = this.muted ? 0 : this.masterVolume;
       this.master.connect(this.ctx.destination);
+      this.music = this.ctx.createGain();
+      this.music.gain.value = this.musicLevel();
+      this.music.connect(this.master);
     } catch {
       this.ctx = null;
       this.master = null;
+      this.music = null;
     }
+  }
+
+  /** The live AudioContext, initialising it if a gesture has already happened. */
+  static context(): AudioContext | null {
+    this.init();
+    return this.ctx;
+  }
+
+  /** The node music renderers connect to. Null before init(). */
+  static musicBus(): GainNode | null {
+    this.init();
+    return this.music;
+  }
+
+  private static musicLevel(): number {
+    return this.musicMuted ? 0 : this.musicVolume * this.musicDuck;
+  }
+
+  /**
+   * Apply the music level. Ducking ramps rather than jumps — a hard cut on
+   * connect sounds like a bug, a 300ms fall sounds like the room going quiet.
+   */
+  private static applyMusicLevel(rampSec = 0.3) {
+    if (!this.music || !this.ctx) return;
+    const g = this.music.gain;
+    const now = this.ctx.currentTime;
+    g.cancelScheduledValues(now);
+    g.setValueAtTime(g.value, now);
+    g.linearRampToValueAtTime(this.musicLevel(), now + rampSec);
+  }
+
+  /** 0..1 music level, independent of the SFX master. */
+  static setMusicVolume(v: number) {
+    this.musicVolume = Math.max(0, Math.min(1, v));
+    this.applyMusicLevel(0.05);
+  }
+
+  static setMusicMuted(v: boolean) {
+    this.musicMuted = v;
+    this.applyMusicLevel(0.08);
+  }
+
+  /** Ducking factor, 0..1. See SoundcardEngine.duckGainFor. */
+  static setMusicDuck(v: number) {
+    const next = Math.max(0, Math.min(1, v));
+    if (next === this.musicDuck) return;
+    this.musicDuck = next;
+    this.applyMusicLevel();
   }
 
   /**

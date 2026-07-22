@@ -2,6 +2,9 @@ import { describe, it, expect } from 'vitest';
 import { FileSystemEngine, substitutePlaceholders } from './FileSystemEngine';
 import { mulberry32 } from './rng';
 import type { WorldServer } from '../types/network';
+import { TRACKS } from '../data/tracks';
+
+const TRACK_IDS = new Set(TRACKS.map((t) => t.id));
 
 function makeServer(over: Partial<WorldServer> = {}): WorldServer {
   return {
@@ -135,5 +138,94 @@ describe('substitutePlaceholders', () => {
     const a = substitutePlaceholders(body, { subject: 's', rng: mulberry32(7) });
     const b = substitutePlaceholders(body, { subject: 's', rng: mulberry32(7) });
     expect(a).toBe(b);
+  });
+});
+
+// ── music releases ───────────────────────────────────────────────────────────
+// Rare `.mod` files among the documents: the only reward in the game that
+// isn't money. The load-bearing property is negative — a release must never be
+// mistaken for the record a contract wants.
+
+describe('music releases in the world', () => {
+  /** A corpus wide enough for a rarity band to mean something. */
+  const corpus = (n: number, type: WorldServer['type'] = 'corporate') =>
+    Array.from({ length: n }, (_, i) =>
+      makeServer({ id: `mod-corpus-${type}-${i}`, type }),
+    );
+
+  const releasesOn = (s: WorldServer) =>
+    FileSystemEngine.filesFor(s).filter((f) => f.isTrack);
+
+  it('appears on some hosts and not most', () => {
+    const hosts = corpus(300);
+    const withRelease = hosts.filter((s) => releasesOn(s).length > 0).length;
+    const rate = withRelease / hosts.length;
+    expect(rate).toBeGreaterThan(0.03);
+    expect(rate).toBeLessThan(0.30);
+  });
+
+  it('places at most one per host', () => {
+    for (const s of corpus(120)) {
+      expect(releasesOn(s).length).toBeLessThanOrEqual(1);
+    }
+  });
+
+  it('is deterministic for a given host', () => {
+    const a = FileSystemEngine.filesFor(makeServer({ id: 'mod-stable' }));
+    const b = FileSystemEngine.filesFor(makeServer({ id: 'mod-stable' }));
+    expect(a.filter((f) => f.isTrack).map((f) => f.trackId)).toEqual(
+      b.filter((f) => f.isTrack).map((f) => f.trackId),
+    );
+  });
+
+  it('spreads across the drop pool instead of stalling on one release', () => {
+    const found = new Set(
+      corpus(400, 'darknet').flatMap((s) =>
+        releasesOn(s).map((f) => f.trackId!),
+      ),
+    );
+    expect(found.size).toBeGreaterThan(1);
+  });
+
+  it('turns up more often where the scene lives', () => {
+    const rate = (type: WorldServer['type']) =>
+      corpus(400, type).filter((s) => releasesOn(s).length > 0).length / 400;
+    expect(rate('darknet')).toBeGreaterThan(rate('corporate'));
+  });
+
+  it('is never a contract objective', () => {
+    // The exclusion is structural — a release carries no `subject`, and
+    // `targetFileFor` only ever picks subject-bearing files — but it is
+    // load-bearing enough to assert directly. A decoy the player cannot
+    // deliver would quietly poison the subject-of-record puzzle.
+    for (const s of corpus(200)) {
+      for (const seed of ['a', 'b', 'c']) {
+        const target = FileSystemEngine.targetFileFor(s, seed);
+        if (target) expect(target.isTrack).toBeFalsy();
+      }
+    }
+  });
+
+  it('carries no sale value and no subject', () => {
+    const releases = corpus(300).flatMap(releasesOn);
+    expect(releases.length).toBeGreaterThan(0);
+    for (const f of releases) {
+      expect(f.saleValue).toBe(0);
+      expect(f.subject).toBeUndefined();
+      expect(f.trackId).toBeTruthy();
+      expect(f.name.endsWith('.mod')).toBe(true);
+      // The NFO is what identifies it before the player spends trace on it.
+      expect(f.contents.length).toBeGreaterThan(80);
+    }
+  });
+
+  it('names a release that resolves to a real track', () => {
+    for (const f of corpus(300).flatMap(releasesOn)) {
+      expect(TRACK_IDS.has(f.trackId!)).toBe(true);
+    }
+  });
+
+  it('never sits on the player’s own gateway', () => {
+    expect(FileSystemEngine.gatewayFiles().some((f) => f.isTrack)).toBe(false);
   });
 });

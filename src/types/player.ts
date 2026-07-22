@@ -25,6 +25,13 @@ export interface PlayerHardware {
    * AI-Disrupters) demand it — see `Software.gpuCost` and RequirementsEngine.
    */
   gpu: number;
+  /**
+   * Gateway sound card, 0..SOUNDCARD_MAX. 0 = no audio hardware (stock board).
+   * Tier 1 is an FM card; 2+ are wavetable cards that render the soundtrack
+   * through sampled instruments. Cosmetic by design — it gates nothing but the
+   * music. See `engine/SoundcardEngine` and ADR-0001.
+   */
+  soundcard: number;
 }
 
 export type SoftwareCategory =
