@@ -8,6 +8,7 @@ import { MasteryEngine } from '../../engine/MasteryEngine';
 import { LootForge } from '../../engine/LootForge';
 import { ACTION_TRACE_COST, TraceEngine } from '../../engine/TraceEngine';
 import { FileSystemEngine } from '../../engine/FileSystemEngine';
+import { trackById } from '../../engine/MusicLibrary';
 import { ShellEngine, type ShellLine } from '../../engine/ShellEngine';
 import { SoundEngine } from '../../engine/SoundEngine';
 import { useShellCompletion } from '../../hooks/useShellCompletion';
@@ -274,10 +275,60 @@ export function AccessTerminal() {
     setActedVerbs((prev) => new Set(prev).add(label));
   };
 
+  /**
+   * Pull a demoscene release off the box.
+   *
+   * Never touches `LootForge`, the Vault, or `exfiltratedFiles` — a track can
+   * therefore never be sold, delivered, flooded, or counted as a payload. It
+   * still costs the normal download spike: under the hybrid trace model
+   * browsing is cheap and *taking* costs, and a collectible is no exception.
+   * Re-grabbing one you already own is a harmless no-op that still costs the
+   * spike, because you did pull it over the wire.
+   */
+  const grabTrack = (file: ServerFile) => {
+    const trackId = file.trackId!;
+    bumpTrace(
+      ACTION_TRACE_COST.download *
+        TraceEngine.modemTransferFactor(
+          usePlayerStore.getState().hardware.modemSpeed,
+        ),
+    );
+    const player = usePlayerStore.getState();
+    const fresh = player.unlockTrack(trackId);
+    const track = trackById(trackId);
+    const title = track?.title ?? file.name;
+    if (!fresh) {
+      useUIStore.getState().pushToast({
+        kind: 'info',
+        title: 'ALREADY IN THE COLLECTION',
+        body: `${title} — you have this one. Bandwidth spent for nothing.`,
+        ttl: 3500,
+      });
+      return;
+    }
+    SoundEngine.creditGain();
+    const hasCard = player.hardware.soundcard > 0;
+    useUIStore.getState().pushToast({
+      kind: 'success',
+      title: `RELEASE ACQUIRED · ${title}`,
+      body: hasCard
+        ? `${track?.artist ?? 'unknown'} / ${track?.group ?? '???'} — it's in tracker.exe.`
+        : `${track?.artist ?? 'unknown'} / ${track?.group ?? '???'} — but this gateway has no sound card to play it on.`,
+      ttl: 6500,
+    });
+  };
+
   // Download a *specific* chosen file — solves the "always a random file"
   // problem: the asset is forged straight from the file the player picked.
   const grabFile = (file: ServerFile) => {
     SoundEngine.uiClick();
+    // A music release branches out BEFORE the verb check. It is not the
+    // contracted deed and never counts as a wrong one — it is a thing you
+    // took because you wanted it, which is the whole point of it existing.
+    if (file.isTrack && file.trackId) {
+      grabTrack(file);
+      return;
+    }
     // Copying a file == the COPY FILE verb. If the contract wants something
     // else, this counts as a wrong action.
     if (requiredAction && requiredAction !== 'COPY FILE') {

@@ -28,6 +28,8 @@ import { LogViewer } from '../apps/LogViewer';
 import { IRC } from '../apps/IRC';
 import { Achievements } from '../apps/Achievements';
 import { Investigation } from '../apps/Investigation';
+import { MusicPlayer } from '../apps/MusicPlayer';
+import { MusicController } from './MusicController';
 import { HackSession } from '../hacking/HackSession';
 import { Phishing } from '../hacking/Phishing';
 import type { AppType } from '../../types/game';
@@ -45,6 +47,7 @@ const APP_REGISTRY: Record<AppType, () => ReactElement> = {
   irc: () => <IRC />,
   achievements: () => <Achievements />,
   investigation: () => <Investigation />,
+  music: () => <MusicPlayer />,
 };
 
 export function Desktop() {
@@ -160,6 +163,8 @@ export function Desktop() {
       <TraceHUD />
       <ToastStack />
       <Taskbar />
+      {/* Headless — the soundtrack keeps playing when tracker.exe is closed. */}
+      <MusicController />
 
       {hackActive && <HackSession />}
       {/* Keyed by target so each open starts with a fresh lure. */}

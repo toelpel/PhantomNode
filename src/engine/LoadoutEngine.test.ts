@@ -11,6 +11,7 @@ const hw = (over: Partial<PlayerHardware> = {}): PlayerHardware => ({
   scanner: 1,
   sensor: 0,
   gpu: 0,
+  soundcard: 0,
   ...over,
 });
 

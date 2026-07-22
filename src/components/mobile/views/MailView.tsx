@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { trackById } from '../../../engine/MusicLibrary';
 import { useGameStore } from '../../../store/gameStore';
 import { usePlayerStore } from '../../../store/playerStore';
 import { SoundEngine } from '../../../engine/SoundEngine';
@@ -147,6 +148,12 @@ export function MailView() {
           {selected.attachmentFilename && (
             <div className="type-micro text-accent mt-1">
               ⌘ attached: {selected.attachmentFilename}
+            </div>
+          )}
+          {selected.attachmentTrackId && (
+            <div className="text-[10px] text-primary mt-1">
+              ♫ release attached: {trackById(selected.attachmentTrackId)?.title ?? selected.attachmentTrackId}
+              <span className="text-muted"> — saved to tracker.exe</span>
             </div>
           )}
         </div>

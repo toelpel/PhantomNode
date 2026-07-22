@@ -40,6 +40,8 @@ import {
   trainerOnAccept,
   trainerOnComplete,
 } from '../engine/IrcEngine';
+import { beatFor as musicMailBeatFor } from '../engine/MusicMail';
+import { trackById } from '../engine/MusicLibrary';
 
 interface GameState {
   clock: GameClock;
@@ -137,6 +139,14 @@ interface GameState {
    */
   requestDelivery: (missionId: string) => void;
 
+  /**
+   * Post the next early-game release mail, if one is due.
+   *
+   * Guarded by the collection itself: both tracks are mail-only, so "already
+   * owned" is a persisted, reload-proof record that the beat has fired.
+   */
+  deliverMusicMail: () => void;
+
   /** internal — bridges networkStore completion into mission system */
   completeMissionFromHack: (c: {
     targetServerId: string;
@@ -165,6 +175,7 @@ const APP_TITLE: Record<AppType, string> = {
   irc: 'irc.exe',
   achievements: 'trophies.exe',
   investigation: 'investigate.exe',
+  music: 'tracker.exe',
 };
 
 const APP_DEFAULT_SIZE: Record<AppType, { width: number; height: number }> = {
@@ -173,13 +184,14 @@ const APP_DEFAULT_SIZE: Record<AppType, { width: number; height: number }> = {
   missions: { width: 600, height: 460 },
   netmap: { width: 980, height: 660 },
   store: { width: 640, height: 460 },
-  hardware: { width: 560, height: 440 },
+  hardware: { width: 560, height: 560 },
   stocks: { width: 560, height: 380 },
   vault: { width: 680, height: 460 },
   logs: { width: 620, height: 440 },
   irc: { width: 600, height: 420 },
   achievements: { width: 560, height: 460 },
   investigation: { width: 640, height: 480 },
+  music: { width: 640, height: 420 },
 };
 
 /**
@@ -665,6 +677,7 @@ export const useGameStore = create<GameState>((set, get) => ({
         usePlayerStore.getState().completedMissions.length,
         get().clock.tick,
       );
+      get().deliverMusicMail();
       get().addMail({
         from: m.employer,
         subject: `[PAYMENT] ${m.title}`,
@@ -696,6 +709,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       usePlayerStore.getState().completedMissions.length,
       get().clock.tick,
     );
+    get().deliverMusicMail();
 
     const targetServer = getServerById(mission.targetServerId);
     if (targetServer && targetServer.type !== 'gateway') {
@@ -906,10 +920,47 @@ export const useGameStore = create<GameState>((set, get) => ({
       ].slice(0, 60),
     })),
 
-  markMailRead: (id) =>
+  deliverMusicMail: () => {
+    const player = usePlayerStore.getState();
+    const beat = musicMailBeatFor(player.completedMissions.length, (id) =>
+      player.hasTrack(id),
+    );
+    if (!beat) return;
+    get().addMail({
+      ...beat.mail,
+      read: false,
+      attachmentTrackId: beat.trackId,
+    });
+    useUIStore.getState().pushToast({
+      kind: 'info',
+      title: 'MAIL — ATTACHMENT',
+      body: `${beat.mail.from} sent you something. Open it.`,
+      ttl: 6000,
+    });
+  },
+
+  markMailRead: (id) => {
+    const mail = get().mail.find((m) => m.id === id);
     set((s) => ({
       mail: s.mail.map((m) => (m.id === id ? { ...m, read: true } : m)),
-    })),
+    }));
+    // Opening a mail with a release attached is what saves it. The body says
+    // "attachment saved on open", so it had better be true.
+    const trackId = mail?.attachmentTrackId;
+    if (!trackId) return;
+    const player = usePlayerStore.getState();
+    if (!player.unlockTrack(trackId)) return;
+    const track = trackById(trackId);
+    useUIStore.getState().pushToast({
+      kind: 'success',
+      title: `RELEASE SAVED · ${track?.title ?? trackId}`,
+      body:
+        player.hardware.soundcard > 0
+          ? `${track?.artist ?? ''} — it's in tracker.exe.`
+          : `${track?.artist ?? ''} — no sound card fitted, so it just sits there. gateway.exe.`,
+      ttl: 6500,
+    });
+  },
 
   archiveMail: (id) =>
     set((s) => ({

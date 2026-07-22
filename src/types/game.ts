@@ -32,7 +32,8 @@ export type AppType =
   | 'logs'
   | 'irc'
   | 'achievements'
-  | 'investigation';
+  | 'investigation'
+  | 'music';
 
 export interface WindowState {
   id: string;
@@ -142,6 +143,12 @@ export interface MailItem {
   attachmentAssetId?: string;
   /** Snapshot of filename — kept after asset is deleted/sold. */
   attachmentFilename?: string;
+  /**
+   * A music release attached by the sender. Saved to the collection when the
+   * player OPENS the mail, not when it lands — so reading your inbox is what
+   * gets you the track, and the attachment line in the body is honest.
+   */
+  attachmentTrackId?: string;
   /** Set on the employer request mail once the correct payload was delivered. */
   delivered?: boolean;
 }

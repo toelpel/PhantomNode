@@ -19,6 +19,12 @@ export interface Settings {
   reducedMotion: boolean;
   masterVolume: number; // 0..1
   muted: boolean;
+  /**
+   * Soundtrack level, independent of the SFX master. Turning the music down
+   * must never quieten the trace alarm, which is why it is its own axis.
+   */
+  musicVolume: number; // 0..1
+  musicMuted: boolean;
   defaultSpeed: GameSpeed;
   /** Vibration feedback on key beats (mobile / capable devices). */
   hapticsEnabled: boolean;
@@ -54,6 +60,10 @@ export function defaultSettings(): Settings {
     reducedMotion: rm,
     masterVolume: 0.8,
     muted: false,
+    // Music starts below the SFX bed — a soundtrack that shouts over the trace
+    // alarm on first boot is a soundtrack people switch off.
+    musicVolume: 0.55,
+    musicMuted: false,
     defaultSpeed: 1,
     hapticsEnabled: true,
   };
@@ -82,6 +92,12 @@ export function parseSettings(raw: string | null): Settings {
           ? clamp01(obj.masterVolume)
           : base.masterVolume,
       muted: typeof obj.muted === 'boolean' ? obj.muted : base.muted,
+      musicVolume:
+        typeof obj.musicVolume === 'number'
+          ? clamp01(obj.musicVolume)
+          : base.musicVolume,
+      musicMuted:
+        typeof obj.musicMuted === 'boolean' ? obj.musicMuted : base.musicMuted,
       defaultSpeed: coerceSpeed(obj.defaultSpeed),
       hapticsEnabled:
         typeof obj.hapticsEnabled === 'boolean'
@@ -100,6 +116,8 @@ export function serializeSettings(s: Settings): string {
     reducedMotion: s.reducedMotion,
     masterVolume: s.masterVolume,
     muted: s.muted,
+    musicVolume: s.musicVolume,
+    musicMuted: s.musicMuted,
     defaultSpeed: s.defaultSpeed,
     hapticsEnabled: s.hapticsEnabled,
   });

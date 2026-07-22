@@ -14,6 +14,7 @@ import { MoreView } from './views/MoreView';
 import { TraceFrame } from '../os/TraceFrame';
 import { TraceEscalationOverlay } from '../os/TraceEscalationOverlay';
 import { ToastStack } from '../os/ToastStack';
+import { MusicController } from '../os/MusicController';
 import { GameOver } from '../os/GameOver';
 import { GhostInterrupt } from '../os/GhostInterrupt';
 import { HackSession } from '../hacking/HackSession';
@@ -67,6 +68,8 @@ export function MobileShell() {
       {/* Shared device-agnostic overlays — identical to Desktop's mount set. */}
       {!hackActive && <TraceFrame fraction={traceProgress / 100} mode="idle" />}
       <ToastStack />
+      {/* Headless — soundtrack, ducking and auto-advance, same as desktop. */}
+      <MusicController />
       {hackActive && <HackSession />}
       {/* Social-engineering overlay — keyed by target so each open is fresh. */}
       <Phishing key={phishingTargetId ?? 'closed'} />

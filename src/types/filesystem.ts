@@ -30,4 +30,13 @@ export interface ServerFile {
    * must `cat` files to find the one that matches. Absent on easter eggs.
    */
   subject?: string;
+  /**
+   * A demoscene music release. Downloading one unlocks it in `tracker.exe`
+   * instead of forging loot: a track has no sale value, never enters the Vault
+   * and can never satisfy a contract. It is the one thing in the world worth
+   * taking that isn't worth money.
+   */
+  isTrack?: boolean;
+  /** Catalogue id this release unlocks. Only set alongside `isTrack`. */
+  trackId?: string;
 }

@@ -16,6 +16,7 @@ const APP_ICON: Record<AppType, string> = {
   investigation: '⌕',
   irc: '#',
   achievements: '♛',
+  music: '♫',
 };
 
 /**
