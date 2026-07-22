@@ -31,6 +31,27 @@ import {
   type Composer,
 } from '../engine/MusicComposer';
 
+/** Lift a chord a fixed number of registers. */
+const up = (chord: readonly number[], octaves = 1) => chord.map((n) => n + 12 * octaves);
+
+/**
+ * Lift a comping voice clear of the sustained layer it sits on.
+ *
+ * A fixed octave was not enough. A seventh chord holds a tone a semitone under
+ * its own octave — pad on C2-E2-G2-B2, Rhodes on C3, and that B2/C3 minor
+ * second grinds. Lifting until the comp's lowest note clears the pad's highest
+ * turns the same interval into a minor ninth, which is the sound a maj7 is
+ * supposed to make.
+ */
+function comp(chord: readonly number[]): number[] {
+  const top = Math.max(...chord);
+  let out = [...chord];
+  for (let i = 0; i < 4 && Math.min(...out) < top + 2; i++) {
+    out = out.map((n) => n + 12);
+  }
+  return out;
+}
+
 /** NFO boilerplate — the scene furniture every release carries. */
 function nfo(lines: string): string {
   return `  ▄▄▄· ▄ .▄ ▄▄▄· ▐ ▄ ▄▄▄▄▄      • ▌ ▄ ·.
@@ -74,8 +95,8 @@ function buildBootSector(c: Composer): void {
   pulseKit(c, t, 16);
   for (let b = 0; b < 16; b++) {
     const chord = A[b % A.length]!;
-    c.chord(CH.KEYS, chord, t + b * bar + c.beats(0.5), beat, 46);
-    c.chord(CH.KEYS, chord, t + b * bar + c.beats(2.5), beat, 42);
+    c.chord(CH.KEYS, comp(chord), t + b * bar + c.beats(0.5), beat, 46);
+    c.chord(CH.KEYS, comp(chord), t + b * bar + c.beats(2.5), beat, 42);
   }
   t += 16 * bar;
 
@@ -103,8 +124,8 @@ function buildBootSector(c: Composer): void {
   fourOnFloor(c, t, 16, { kick: 88, snare: 66, hat: 34 });
   for (let b = 0; b < 16; b++) {
     const chord = A[b % A.length]!;
-    c.chord(CH.KEYS, chord, t + b * bar + c.beats(0.5), beat, 50);
-    c.chord(CH.KEYS, chord, t + b * bar + c.beats(2.5), beat, 46);
+    c.chord(CH.KEYS, comp(chord), t + b * bar + c.beats(0.5), beat, 50);
+    c.chord(CH.KEYS, comp(chord), t + b * bar + c.beats(2.5), beat, 46);
     if (b % 4 === 0) c.note(CH.BELL, chord[2]! + 12, t + b * bar, beat * 2, 40);
   }
   c.phrase(
@@ -134,7 +155,7 @@ function buildColdUplink(c: Composer): void {
   c.setChannel(CH.PAD, GM.SWEEP_PAD, { vol: 70, pan: 64, reverb: 104 });
   c.setChannel(CH.LEAD, GM.SAW_LEAD, { vol: 80, pan: 58, reverb: 78 });
   c.setChannel(CH.KEYS, GM.RHODES, { vol: 62, pan: 78, reverb: 70 });
-  c.setChannel(CH.ARP, GM.CHIFF_LEAD, { vol: 56, pan: 46, reverb: 88 });
+  c.setChannel(CH.ARP, GM.CHIFF_LEAD, { vol: 56, pan: 62, reverb: 88 });
   c.setChannel(CH.STRINGS, GM.SYNTH_STRINGS_1, { vol: 54, pan: 64, reverb: 96 });
   c.setChannel(CH.DRUMS, 0, { vol: 92, reverb: 38 });
 
@@ -158,14 +179,14 @@ function buildColdUplink(c: Composer): void {
   sustainChords(c, CH.PAD, t, A, 16, 54);
   pulsingBass(c, CH.BASS, t, A, 16, -24, 92);
   fourOnFloor(c, t, 16, { kick: 100, snare: 78 });
-  offbeatStabs(c, CH.KEYS, t, A, 16, 48);
+  offbeatStabs(c, CH.KEYS, t, A, 16, 48, 2);
   c.phrase(CH.LEAD, t + 8 * bar, hook, 72);
   t += 16 * bar;
 
   c.section('B', t);
   // Half-time breakdown: everything drops but the pad and a lone bass root.
   sustainChords(c, CH.PAD, t, B, 8, 68);
-  sustainChords(c, CH.STRINGS, t, B, 8, 50);
+  sustainChords(c, CH.STRINGS, t, B, 8, 50, 1, 'upper');
   bassRoots(c, CH.BASS, t, B, 8, -24, 84);
   halfTime(c, t, 8, { kick: 92, snare: 74, hat: 26 });
   arpRun(c, CH.ARP, t + 4 * bar, B.slice(0, 4), 4, 44);
@@ -173,10 +194,10 @@ function buildColdUplink(c: Composer): void {
 
   c.section('A2', t);
   sustainChords(c, CH.PAD, t, A, 16, 60);
-  sustainChords(c, CH.STRINGS, t, A, 16, 52);
+  sustainChords(c, CH.STRINGS, t, A, 16, 52, 1, 'upper');
   pulsingBass(c, CH.BASS, t, A, 16, -24, 98);
   fourOnFloor(c, t, 16, { kick: 104, snare: 82, hat: 46 });
-  offbeatStabs(c, CH.KEYS, t, A, 16, 54);
+  offbeatStabs(c, CH.KEYS, t, A, 16, 54, 2);
   arpRun(c, CH.ARP, t, A, 16, 48);
   c.phrase(CH.LEAD, t, hook, 82);
   c.phrase(CH.LEAD, t + 8 * bar, hook, 86);
@@ -195,7 +216,7 @@ function buildColdUplink(c: Composer): void {
 function buildNullRoute(c: Composer): void {
   c.setChannel(CH.BASS, GM.SYNTH_BASS_2, { vol: 104, pan: 64, reverb: 12 });
   c.setChannel(CH.PAD, GM.METALLIC_PAD, { vol: 66, pan: 64, reverb: 112 });
-  c.setChannel(CH.LEAD, GM.SCI_FI, { vol: 62, pan: 50, reverb: 100 });
+  c.setChannel(CH.LEAD, GM.SCI_FI, { vol: 62, pan: 58, reverb: 100 });
   c.setChannel(CH.BELL, GM.TUBULAR_BELLS, { vol: 52, pan: 84, reverb: 118 });
   c.setChannel(CH.STRINGS, GM.BOWED_PAD, { vol: 56, pan: 64, reverb: 106 });
   c.setChannel(CH.DRUMS, 0, { vol: 90, reverb: 56 });
@@ -224,7 +245,7 @@ function buildNullRoute(c: Composer): void {
   c.section('B', t);
   // Drums out entirely. The absence is the hook.
   sustainChords(c, CH.PAD, t, B, 8, 62);
-  sustainChords(c, CH.STRINGS, t, B, 8, 54);
+  sustainChords(c, CH.STRINGS, t, B, 8, 54, 1, 'upper');
   bassRoots(c, CH.BASS, t, B, 8, -24, 82);
   c.phrase(
     CH.LEAD,
@@ -240,7 +261,7 @@ function buildNullRoute(c: Composer): void {
 
   c.section('A2', t);
   sustainChords(c, CH.PAD, t, A, 12, 58);
-  sustainChords(c, CH.STRINGS, t, A, 12, 48);
+  sustainChords(c, CH.STRINGS, t, A, 12, 48, 1, 'upper');
   bassRoots(c, CH.BASS, t, A, 12, -24, 104);
   halfTime(c, t, 12, { kick: 108, snare: 94, hat: 38 });
   // Second pass adds a slow, unresolved lead over the same two chords.
@@ -272,8 +293,8 @@ function buildPacketStorm(c: Composer): void {
   c.setChannel(CH.BASS, GM.SYNTH_BASS_2, { vol: 104, pan: 64, reverb: 14 });
   c.setChannel(CH.PAD, GM.HALO_PAD, { vol: 62, pan: 64, reverb: 108 });
   c.setChannel(CH.KEYS, GM.RHODES, { vol: 66, pan: 76, reverb: 80 });
-  c.setChannel(CH.LEAD, GM.SAW_LEAD, { vol: 72, pan: 52, reverb: 82 });
-  c.setChannel(CH.ARP, GM.MARIMBA, { vol: 54, pan: 42, reverb: 74 });
+  c.setChannel(CH.LEAD, GM.SAW_LEAD, { vol: 72, pan: 60, reverb: 82 });
+  c.setChannel(CH.ARP, GM.MARIMBA, { vol: 54, pan: 52, reverb: 74 });
   c.setChannel(CH.STRINGS, GM.SYNTH_STRINGS_2, { vol: 50, pan: 64, reverb: 98 });
   c.setChannel(CH.DRUMS, 0, { vol: 94, reverb: 40 });
 
@@ -293,7 +314,7 @@ function buildPacketStorm(c: Composer): void {
   breakbeat(c, t, 24, c.rng, { kick: 100, snare: 90 });
   bassRoots(c, CH.BASS, t, A, 24, -24, 100);
   sustainChords(c, CH.PAD, t, A, 24, 48);
-  offbeatStabs(c, CH.KEYS, t, A, 24, 50);
+  offbeatStabs(c, CH.KEYS, t, A, 24, 50, 2);
   t += 24 * bar;
 
   c.section('B', t);
@@ -301,9 +322,9 @@ function buildPacketStorm(c: Composer): void {
   // by taking it away first.
   bassRoots(c, CH.BASS, t, B, 8, -24, 90);
   sustainChords(c, CH.PAD, t, B, 8, 62);
-  sustainChords(c, CH.STRINGS, t, B, 8, 48);
+  sustainChords(c, CH.STRINGS, t, B, 8, 48, 1, 'upper');
   for (let b = 0; b < 8; b++) {
-    c.chord(CH.KEYS, B[b % B.length]!, t + b * bar, c.beats(2), 54);
+    c.chord(CH.KEYS, comp(B[b % B.length]!), t + b * bar, c.beats(2), 54);
   }
   arpRun(c, CH.ARP, t + 4 * bar, B, 4, 46);
   t += 8 * bar;
@@ -312,9 +333,9 @@ function buildPacketStorm(c: Composer): void {
   breakbeat(c, t, 24, c.rng, { kick: 104, snare: 96, hat: 44 });
   pulsingBass(c, CH.BASS, t, A, 24, -24, 96);
   sustainChords(c, CH.PAD, t, A, 24, 54);
-  sustainChords(c, CH.STRINGS, t, A, 24, 46);
-  offbeatStabs(c, CH.KEYS, t, A, 24, 56);
-  arpRun(c, CH.ARP, t, A, 24, 50);
+  sustainChords(c, CH.STRINGS, t, A, 24, 46, 1, 'upper');
+  offbeatStabs(c, CH.KEYS, t, A, 24, 56, 2);
+  arpRun(c, CH.ARP, t + 12 * bar, A, 12, 50, 8);
   const stormHook: ReadonlyArray<readonly [number | null, number]> = [
     [c.d(0, 5), 0.5], [c.d(2, 5), 0.5], [c.d(4, 5), 1], [c.d(2, 5), 1], [c.d(6, 4), 1],
     [c.d(0, 5), 0.5], [c.d(4, 5), 0.5], [c.d(6, 5), 1], [c.d(4, 5), 2],
@@ -342,7 +363,7 @@ function buildGlassRelay(c: Composer): void {
   c.setChannel(CH.BELL, GM.CELESTA, { vol: 58, pan: 88, reverb: 116 });
   c.setChannel(CH.BASS, GM.FRETLESS_BASS, { vol: 82, pan: 64, reverb: 48 });
   c.setChannel(CH.STRINGS, GM.STRINGS, { vol: 56, pan: 56, reverb: 110 });
-  c.setChannel(CH.LEAD, GM.FLUTE, { vol: 58, pan: 46, reverb: 106 });
+  c.setChannel(CH.LEAD, GM.FLUTE, { vol: 58, pan: 62, reverb: 106 });
   c.setChannel(CH.DRUMS, 0, { vol: 60, reverb: 80 });
 
   const bar = c.bars(1);
@@ -360,26 +381,26 @@ function buildGlassRelay(c: Composer): void {
   bassRoots(c, CH.BASS, t, A, 12, -24, 66);
   for (let b = 0; b < 12; b++) {
     const chord = A[b % A.length]!;
-    c.chord(CH.KEYS, chord, t + b * bar + c.beats(1), c.beats(2), 44);
+    c.chord(CH.KEYS, comp(chord), t + b * bar + c.beats(1), c.beats(2), 44);
     if (b % 3 === 0) {
-      c.arp(CH.BELL, [chord[0]! + 24, chord[2]! + 12], t + b * bar, c.beats(2), 32);
+      c.arp(CH.BELL, [chord[0]! + 24, chord[1]! + 24], t + b * bar, c.beats(2), 32);
     }
   }
   t += 12 * bar;
 
   c.section('B', t);
   sustainChords(c, CH.PAD, t, B, 8, 58);
-  sustainChords(c, CH.STRINGS, t, B, 8, 46);
+  sustainChords(c, CH.STRINGS, t, B, 8, 46, 0, 'upper');
   bassRoots(c, CH.BASS, t, B, 8, -24, 70);
   c.phrase(
     CH.LEAD,
     t,
     [
-      [c.d(4, 5), 2], [c.d(2, 5), 2],
-      [c.d(1, 5), 3], [c.d(0, 5), 1],
-      [c.d(2, 5), 2], [c.d(4, 5), 2],
-      [c.d(6, 5), 4],
-      [null, 4], [c.d(0, 5), 4],
+      [c.d(4, 6), 2], [c.d(2, 6), 2],
+      [c.d(1, 6), 3], [c.d(0, 6), 1],
+      [c.d(2, 6), 2], [c.d(4, 6), 2],
+      [c.d(6, 6), 4],
+      [null, 4], [c.d(0, 6), 4],
       [null, 8],
     ],
     54,
@@ -388,14 +409,14 @@ function buildGlassRelay(c: Composer): void {
 
   c.section('A2', t);
   sustainChords(c, CH.PAD, t, A, 12, 54);
-  sustainChords(c, CH.STRINGS, t, A, 12, 44);
+  sustainChords(c, CH.STRINGS, t, A, 12, 44, 0, 'upper');
   bassRoots(c, CH.BASS, t, A, 12, -24, 70);
   // The one time this track admits to a pulse.
   pulseKit(c, t + 4 * bar, 8, { kick: 52 });
   for (let b = 0; b < 12; b++) {
     const chord = A[b % A.length]!;
-    c.chord(CH.KEYS, chord, t + b * bar + c.beats(1), c.beats(2), 48);
-    c.chord(CH.KEYS, chord, t + b * bar + c.beats(3), c.beats(1), 40);
+    c.chord(CH.KEYS, comp(chord), t + b * bar + c.beats(1), c.beats(2), 48);
+    c.chord(CH.KEYS, comp(chord), t + b * bar + c.beats(3), c.beats(1), 40);
   }
   c.phrase(
     CH.LEAD,
@@ -425,9 +446,9 @@ function buildBounceSeven(c: Composer): void {
   c.setChannel(CH.BASS, GM.SYNTH_BASS_2, { vol: 106, pan: 64, reverb: 10 });
   c.setChannel(CH.KEYS, GM.RHODES, { vol: 64, pan: 80, reverb: 120 });
   c.setChannel(CH.PAD, GM.SWEEP_PAD, { vol: 62, pan: 64, reverb: 118 });
-  c.setChannel(CH.BELL, GM.GLOCKENSPIEL, { vol: 48, pan: 40, reverb: 124 });
+  c.setChannel(CH.BELL, GM.GLOCKENSPIEL, { vol: 48, pan: 50, reverb: 124 });
   c.setChannel(CH.STRINGS, GM.SYNTH_STRINGS_1, { vol: 48, pan: 64, reverb: 112 });
-  c.setChannel(CH.ARP, GM.CLAV, { vol: 52, pan: 34, reverb: 92 });
+  c.setChannel(CH.ARP, GM.CLAV, { vol: 52, pan: 44, reverb: 92 });
   c.setChannel(CH.DRUMS, 0, { vol: 92, reverb: 62 });
 
   const bar = c.bars(1);
@@ -448,14 +469,14 @@ function buildBounceSeven(c: Composer): void {
   c.section('A', t);
   fourOnFloor(c, t, 16, { kick: 102, noSnare: true, hat: 36 });
   pulsingBass(c, CH.BASS, t, A, 16, -24, 98);
-  offbeatStabs(c, CH.KEYS, t, A, 16, 52);
+  offbeatStabs(c, CH.KEYS, t, A, 16, 52, 2);
   sustainChords(c, CH.PAD, t, A, 16, 44);
   for (let b = 0; b < 16; b += 4) c.drum(DRUM.CLAP, t + b * bar + c.beats(2), 70);
   t += 16 * bar;
 
   c.section('B', t);
   sustainChords(c, CH.PAD, t, B, 8, 60);
-  sustainChords(c, CH.STRINGS, t, B, 8, 48);
+  sustainChords(c, CH.STRINGS, t, B, 8, 48, 1, 'upper');
   bassRoots(c, CH.BASS, t, B, 8, -24, 88);
   for (let b = 0; b < 8; b++) {
     for (let i = 0; i < 4; i++) {
@@ -469,9 +490,9 @@ function buildBounceSeven(c: Composer): void {
   c.section('A2', t);
   fourOnFloor(c, t, 16, { kick: 106, noSnare: true, hat: 42 });
   pulsingBass(c, CH.BASS, t, A, 16, -24, 104);
-  offbeatStabs(c, CH.KEYS, t, A, 16, 58);
+  offbeatStabs(c, CH.KEYS, t, A, 16, 58, 2);
   sustainChords(c, CH.PAD, t, A, 16, 50);
-  sustainChords(c, CH.STRINGS, t, A, 16, 42);
+  sustainChords(c, CH.STRINGS, t, A, 16, 42, 1, 'upper');
   arpRun(c, CH.ARP, t + 8 * bar, A, 8, 46);
   for (let b = 0; b < 16; b += 2) c.drum(DRUM.CLAP, t + b * bar + c.beats(2), 74);
   for (let b = 0; b < 16; b += 8) c.drum(DRUM.CRASH, t + b * bar, 64);
@@ -489,7 +510,7 @@ function buildBounceSeven(c: Composer): void {
 
 /** Carrier Lost — noir. A saxophone over a room that has already emptied. */
 function buildCarrierLost(c: Composer): void {
-  c.setChannel(CH.LEAD, GM.ALTO_SAX, { vol: 78, pan: 54, reverb: 106 });
+  c.setChannel(CH.LEAD, GM.ALTO_SAX, { vol: 78, pan: 62, reverb: 106 });
   c.setChannel(CH.KEYS, GM.RHODES, { vol: 70, pan: 76, reverb: 92 });
   c.setChannel(CH.BASS, GM.FRETLESS_BASS, { vol: 88, pan: 64, reverb: 44 });
   c.setChannel(CH.PAD, GM.WARM_PAD, { vol: 56, pan: 64, reverb: 116 });
@@ -504,14 +525,20 @@ function buildCarrierLost(c: Composer): void {
 
   /** Brushed kit: side-stick on 2 and 4, ride keeping the swing. */
   const brushes = (start: number, bars: number, vel = 44) => {
+    const j = (n: number) => n + Math.round((c.rng() - 0.5) * 8);
     for (let b = 0; b < bars; b++) {
       const x = start + b * bar;
-      c.drum(DRUM.KICK_SOFT, x, vel + 6);
-      c.drum(DRUM.SIDE_STICK, x + beat, vel);
-      c.drum(DRUM.SIDE_STICK, x + beat * 3, vel);
+      c.drum(DRUM.KICK_SOFT, x, j(vel + 6));
+      c.drum(DRUM.SIDE_STICK, x + beat, j(vel));
+      c.drum(DRUM.SIDE_STICK, x + beat * 3, j(vel));
       for (const off of [0, 1, 1.66, 2, 3, 3.66]) {
-        c.drum(DRUM.RIDE, x + Math.round(off * beat), vel - 4);
+        c.drum(DRUM.RIDE, x + Math.round(off * beat), j(vel - 4));
       }
+      // Nobody plays a jazz bar twice. A dropped ride, a bell accent, a
+      // pushed kick — small, and the difference between a kit and a click.
+      if (c.rng() < 0.3) c.drum(DRUM.RIDE_BELL, x + Math.round(beat * 2.66), vel + 4);
+      if (c.rng() < 0.25) c.drum(DRUM.KICK_SOFT, x + Math.round(beat * 2.5), vel - 12);
+      if (c.rng() < 0.2) c.drum(DRUM.SIDE_STICK, x + Math.round(beat * 3.66), vel - 20);
     }
   };
 
@@ -519,7 +546,7 @@ function buildCarrierLost(c: Composer): void {
 
   c.section('intro', t);
   c.chord(CH.PAD, A[0]!, t, c.bars(4), 40);
-  for (let b = 0; b < 4; b++) c.chord(CH.KEYS, A[b]!, t + b * bar, bar, 40);
+  for (let b = 0; b < 4; b++) c.chord(CH.KEYS, comp(A[b]!), t + b * bar, bar, 40);
   t += 4 * bar;
 
   c.section('A', t);
@@ -527,8 +554,8 @@ function buildCarrierLost(c: Composer): void {
   bassRoots(c, CH.BASS, t, A, 12, -24, 72);
   for (let b = 0; b < 12; b++) {
     const chord = A[b % A.length]!;
-    c.chord(CH.KEYS, chord, t + b * bar + c.beats(0.5), beat * 2, 48);
-    c.chord(CH.KEYS, chord, t + b * bar + c.beats(2.5), beat, 42);
+    c.chord(CH.KEYS, comp(chord), t + b * bar + c.beats(0.5), beat * 2, 48);
+    c.chord(CH.KEYS, comp(chord), t + b * bar + c.beats(2.5), beat, 42);
   }
   c.phrase(
     CH.LEAD,
@@ -544,10 +571,10 @@ function buildCarrierLost(c: Composer): void {
   t += 12 * bar;
 
   c.section('B', t);
-  brushes(t, 8, 38);
-  bassRoots(c, CH.BASS, t, B, 8, -24, 70);
+  brushes(t, 8, 30);
+  bassRoots(c, CH.BASS, t, B, 8, -24, 58);
   sustainChords(c, CH.PAD, t, B, 8, 54);
-  sustainChords(c, CH.STRINGS, t, B, 8, 44);
+  sustainChords(c, CH.STRINGS, t, B, 8, 44, 1, 'upper');
   for (let b = 0; b < 8; b++) {
     c.arp(CH.BELL, B[b % B.length]!.slice(0, 3).map((n) => n + 12), t + b * bar, bar, 38);
   }
@@ -557,11 +584,11 @@ function buildCarrierLost(c: Composer): void {
   brushes(t, 12, 50);
   bassRoots(c, CH.BASS, t, A, 12, -24, 78);
   sustainChords(c, CH.PAD, t, A, 12, 48);
-  sustainChords(c, CH.STRINGS, t, A, 12, 42);
+  sustainChords(c, CH.STRINGS, t, A, 12, 42, 1, 'upper');
   for (let b = 0; b < 12; b++) {
     const chord = A[b % A.length]!;
-    c.chord(CH.KEYS, chord, t + b * bar + c.beats(0.5), beat * 2, 52);
-    c.chord(CH.KEYS, chord, t + b * bar + c.beats(2.5), beat, 46);
+    c.chord(CH.KEYS, comp(chord), t + b * bar + c.beats(0.5), beat * 2, 52);
+    c.chord(CH.KEYS, comp(chord), t + b * bar + c.beats(2.5), beat, 46);
   }
   // The solo takes the same shape up an octave and refuses to land on the root.
   c.phrase(
@@ -589,7 +616,7 @@ function buildCarrierLost(c: Composer): void {
 
   c.section('outro', t);
   for (let b = 0; b < 4; b++) {
-    c.chord(CH.KEYS, A[b]!, t + b * bar, bar, 42 - b * 8);
+    c.chord(CH.KEYS, comp(A[b]!), t + b * bar, bar, 42 - b * 8);
     c.note(CH.BASS, A[b]![0]! - 24, t + b * bar, bar, 64 - b * 14);
   }
   c.chord(CH.PAD, A[0]!, t, c.bars(4), 42);
@@ -605,12 +632,12 @@ function buildAuroraSixtyFour(c: Composer): void {
   c.setChannel(CH.STRINGS, GM.STRINGS, { vol: 76, pan: 58, reverb: 110, chorus: 40 });
   c.setChannel(CH.PAD, GM.CHOIR_PAD, { vol: 66, pan: 70, reverb: 122, chorus: 30 });
   c.setChannel(CH.BASS, GM.SYNTH_BASS_1, { vol: 100, pan: 64, reverb: 24 });
-  c.setChannel(CH.LEAD, GM.SAW_LEAD, { vol: 80, pan: 48, reverb: 88, chorus: 50 });
+  c.setChannel(CH.LEAD, GM.SAW_LEAD, { vol: 80, pan: 56, reverb: 88, chorus: 50 });
   c.setChannel(CH.EXTRA, GM.SYNTH_BRASS_1, { vol: 72, pan: 78, reverb: 84 });
-  c.setChannel(CH.ARP, GM.CHIFF_LEAD, { vol: 56, pan: 36, reverb: 96 });
+  c.setChannel(CH.ARP, GM.CHIFF_LEAD, { vol: 56, pan: 46, reverb: 96 });
   c.setChannel(CH.BELL, GM.TUBULAR_BELLS, { vol: 58, pan: 90, reverb: 120 });
   c.setChannel(CH.KEYS, GM.RHODES, { vol: 58, pan: 82, reverb: 90 });
-  c.setChannel(CH.EXTRA2, GM.CHOIR_AAH, { vol: 54, pan: 50, reverb: 124 });
+  c.setChannel(CH.EXTRA2, GM.CHOIR_AAH, { vol: 54, pan: 58, reverb: 124 });
   c.setChannel(CH.DRUMS, 0, { vol: 96, reverb: 58 });
 
   const bar = c.bars(1);
@@ -625,48 +652,48 @@ function buildAuroraSixtyFour(c: Composer): void {
 
   c.section('intro', t);
   sustainChords(c, CH.PAD, t, A, 4, 40);
-  sustainChords(c, CH.EXTRA2, t, A, 4, 34);
-  c.note(CH.BELL, c.d(0, 5), t, c.bars(2), 54);
+  sustainChords(c, CH.EXTRA2, t, A, 4, 34, 1);
+  c.note(CH.BELL, c.d(4, 5), t, c.bars(2), 54);
   c.note(CH.BASS, c.d(0, 2), t + c.bars(2), c.bars(2), 78);
   t += 4 * bar;
 
   c.section('A', t);
-  sustainChords(c, CH.STRINGS, t, A, 16, 62);
+  sustainChords(c, CH.STRINGS, t, A, 16, 62, 1, 'upper');
   sustainChords(c, CH.PAD, t, A, 16, 48);
   pulsingBass(c, CH.BASS, t, A, 16, -24, 94);
   fourOnFloor(c, t, 16, { kick: 98, snare: 78, hat: 40 });
-  arpRun(c, CH.ARP, t, A, 16, 48);
+  arpRun(c, CH.ARP, t, A, 16, 48, 8);
   for (let b = 0; b < 16; b++) {
-    c.chord(CH.KEYS, A[b % A.length]!, t + b * bar + c.beats(0.5), c.beats(1), 42);
+    c.chord(CH.KEYS, comp(A[b % A.length]!).slice(-2), t + b * bar + c.beats(0.5), c.beats(1), 42);
   }
   c.phrase(CH.LEAD, t + 8 * bar, fanfare, 76);
   t += 16 * bar;
 
   c.section('B', t);
-  sustainChords(c, CH.STRINGS, t, B, 8, 70);
+  sustainChords(c, CH.STRINGS, t, B, 8, 70, 1, 'upper');
   sustainChords(c, CH.PAD, t, B, 8, 56);
-  sustainChords(c, CH.EXTRA2, t, B, 8, 46);
+  sustainChords(c, CH.EXTRA2, t, B, 8, 46, 1);
   bassRoots(c, CH.BASS, t, B, 8, -24, 88);
   halfTime(c, t, 8, { kick: 94, snare: 82, hat: 30 });
   for (let b = 0; b < 8; b++) {
     // Brass answers the strings a bar behind — the call-and-response is the
     // only reason this section exists.
-    if (b % 2 === 1) c.chord(CH.EXTRA, B[b % B.length]!, t + b * bar, c.beats(2), 62);
+    if (b % 2 === 1) c.chord(CH.EXTRA, up(B[b % B.length]!), t + b * bar, c.beats(2), 62);
   }
-  c.note(CH.BELL, c.d(0, 5), t, c.bars(4), 50);
+  c.note(CH.BELL, c.d(4, 5), t, c.bars(4), 50);
   t += 8 * bar;
 
   c.section('A2', t);
-  sustainChords(c, CH.STRINGS, t, A, 16, 72);
+  sustainChords(c, CH.STRINGS, t, A, 16, 72, 1, 'upper');
   sustainChords(c, CH.PAD, t, A, 16, 56);
-  sustainChords(c, CH.EXTRA2, t, A, 16, 48);
+  sustainChords(c, CH.EXTRA2, t, A, 16, 48, 1);
   pulsingBass(c, CH.BASS, t, A, 16, -24, 100);
   fourOnFloor(c, t, 16, { kick: 104, snare: 84, hat: 48 });
-  arpRun(c, CH.ARP, t, A, 16, 54);
+  arpRun(c, CH.ARP, t, A, 16, 54, 8);
   for (let b = 0; b < 16; b++) {
     const chord = A[b % A.length]!;
-    c.chord(CH.KEYS, chord, t + b * bar + c.beats(0.5), c.beats(1), 46);
-    if (b % 4 === 0) c.chord(CH.EXTRA, chord, t + b * bar, c.beats(3), 66);
+    c.chord(CH.KEYS, comp(chord).slice(-2), t + b * bar + c.beats(0.5), c.beats(1), 46);
+    if (b % 4 === 0) c.chord(CH.EXTRA, up(chord), t + b * bar, c.beats(3), 66);
     if (b % 8 === 0) c.drum(DRUM.CRASH, t + b * bar, 80);
   }
   c.phrase(CH.LEAD, t, fanfare, 84);
@@ -681,12 +708,12 @@ function buildAuroraSixtyFour(c: Composer): void {
   t += 16 * bar;
 
   c.section('outro', t);
-  sustainChords(c, CH.STRINGS, t, A, 4, 58);
+  sustainChords(c, CH.STRINGS, t, A, 4, 58, 1, 'upper');
   sustainChords(c, CH.PAD, t, A, 4, 46);
   for (let b = 0; b < 4; b++) {
     c.note(CH.BASS, A[b]![0]! - 24, t + b * bar, bar, 84 - b * 18);
   }
-  c.note(CH.BELL, c.d(0, 5), t, c.bars(4), 56);
+  c.note(CH.BELL, c.d(4, 6), t, c.bars(4), 56);
   c.chord(CH.EXTRA2, c.tri(0, 4), t, c.bars(4), 44);
 }
 
@@ -703,7 +730,7 @@ function buildPhantomCarrier(c: Composer): void {
   c.setChannel(CH.BASS, GM.SYNTH_BASS_2, { vol: 92, pan: 64, reverb: 30 });
   c.setChannel(CH.BELL, GM.MUSIC_BOX, { vol: 60, pan: 84, reverb: 122 });
   c.setChannel(CH.STRINGS, GM.BOWED_PAD, { vol: 58, pan: 56, reverb: 118 });
-  c.setChannel(CH.LEAD, GM.SYNTH_VOICE, { vol: 62, pan: 48, reverb: 114 });
+  c.setChannel(CH.LEAD, GM.SYNTH_VOICE, { vol: 62, pan: 56, reverb: 114 });
   c.setChannel(CH.KEYS, GM.RHODES, { vol: 56, pan: 76, reverb: 100 });
   c.setChannel(CH.DRUMS, 0, { vol: 68, reverb: 76 });
 
@@ -727,14 +754,14 @@ function buildPhantomCarrier(c: Composer): void {
   bassRoots(c, CH.BASS, t, A, 12, -24, 82);
   for (let b = 0; b < 12; b++) {
     if (b % 2 === 0) c.arp(CH.BELL, boxFigure, t + b * bar, bar, 40, 0.8);
-    c.chord(CH.KEYS, A[b % A.length]!, t + b * bar + c.beats(2), c.beats(2), 38);
+    c.chord(CH.KEYS, comp(A[b % A.length]!), t + b * bar + c.beats(2), c.beats(2), 38);
   }
   pulseKit(c, t + 4 * bar, 8, { kick: 62 });
   t += 12 * bar;
 
   c.section('B', t);
   sustainChords(c, CH.PAD, t, B, 8, 58);
-  sustainChords(c, CH.STRINGS, t, B, 8, 50);
+  sustainChords(c, CH.STRINGS, t, B, 8, 50, 1, 'upper');
   bassRoots(c, CH.BASS, t, B, 8, -24, 78);
   c.phrase(
     CH.LEAD,
@@ -753,7 +780,7 @@ function buildPhantomCarrier(c: Composer): void {
 
   c.section('A2', t);
   sustainChords(c, CH.PAD, t, A, 12, 54);
-  sustainChords(c, CH.STRINGS, t, A, 12, 46);
+  sustainChords(c, CH.STRINGS, t, A, 12, 46, 1, 'upper');
   bassRoots(c, CH.BASS, t, A, 12, -24, 86);
   halfTime(c, t, 12, { kick: 84, snare: 66, hat: 24 });
   // The box figure comes back inverted — the same room, someone else in it.
@@ -761,7 +788,7 @@ function buildPhantomCarrier(c: Composer): void {
     if (b % 2 === 0) {
       c.arp(CH.BELL, [...boxFigure].reverse(), t + b * bar, bar, 42, 0.8);
     }
-    c.chord(CH.KEYS, A[b % A.length]!, t + b * bar + c.beats(2), c.beats(2), 42);
+    c.chord(CH.KEYS, comp(A[b % A.length]!), t + b * bar + c.beats(2), c.beats(2), 42);
   }
   c.phrase(
     CH.LEAD,
@@ -785,8 +812,8 @@ function buildPhantomCarrier(c: Composer): void {
 
 /** Hex Bloom — bright, fast, cheerful. The trainer's taste, not yours. */
 function buildHexBloom(c: Composer): void {
-  c.setChannel(CH.LEAD, GM.SQUARE_LEAD, { vol: 80, pan: 52, reverb: 70 });
-  c.setChannel(CH.ARP, GM.MARIMBA, { vol: 62, pan: 40, reverb: 76 });
+  c.setChannel(CH.LEAD, GM.SQUARE_LEAD, { vol: 80, pan: 60, reverb: 70 });
+  c.setChannel(CH.ARP, GM.MARIMBA, { vol: 62, pan: 50, reverb: 76 });
   c.setChannel(CH.BASS, GM.SYNTH_BASS_1, { vol: 96, pan: 64, reverb: 18 });
   c.setChannel(CH.KEYS, GM.CLAV, { vol: 60, pan: 78, reverb: 66 });
   c.setChannel(CH.PAD, GM.POLYSYNTH_PAD, { vol: 58, pan: 64, reverb: 96 });
@@ -810,10 +837,10 @@ function buildHexBloom(c: Composer): void {
   t += 4 * bar;
 
   c.section('A', t);
-  arpRun(c, CH.ARP, t, A, 16, 54);
+  arpRun(c, CH.ARP, t, A, 16, 54, 8);
   pulsingBass(c, CH.BASS, t, A, 16, -24, 90);
   fourOnFloor(c, t, 16, { kick: 96, snare: 76, hat: 40 });
-  offbeatStabs(c, CH.KEYS, t, A, 16, 46);
+  offbeatStabs(c, CH.KEYS, t, A, 16, 46, 2);
   c.phrase(CH.LEAD, t + 4 * bar, hook, 78);
   c.phrase(CH.LEAD, t + 12 * bar, hook, 78);
   t += 16 * bar;
@@ -831,19 +858,19 @@ function buildHexBloom(c: Composer): void {
   arpRun(c, CH.ARP, t, A, 16, 58);
   pulsingBass(c, CH.BASS, t, A, 16, -24, 96);
   fourOnFloor(c, t, 16, { kick: 100, snare: 80, hat: 46 });
-  offbeatStabs(c, CH.KEYS, t, A, 16, 52);
+  offbeatStabs(c, CH.KEYS, t, A, 16, 52, 2);
   sustainChords(c, CH.PAD, t, A, 16, 44);
   // Second pass harmonises the hook a third above — same tune, more of it.
   // `c.third` walks the scale rather than adding a fixed interval, so the
   // harmony bends with the key instead of fighting the chord underneath.
   c.phrase(CH.LEAD, t, hook, 82);
+  c.phrase(CH.LEAD, t + 8 * bar, hook, 84);
   c.phrase(
     CH.LEAD,
-    t,
+    t + 8 * bar,
     hook.map(([m, b]) => [m === null ? null : c.third(m), b] as const),
     52,
   );
-  c.phrase(CH.LEAD, t + 8 * bar, hook, 84);
   t += 16 * bar;
 
   c.section('outro', t);
@@ -856,8 +883,8 @@ function buildHexBloom(c: Composer): void {
 /** Deadman Switch — the fastest thing in the collection. Pure adrenaline. */
 function buildDeadmanSwitch(c: Composer): void {
   c.setChannel(CH.BASS, GM.SYNTH_BASS_2, { vol: 108, pan: 64, reverb: 8 });
-  c.setChannel(CH.LEAD, GM.SAW_LEAD, { vol: 84, pan: 50, reverb: 72 });
-  c.setChannel(CH.ARP, GM.SQUARE_LEAD, { vol: 58, pan: 38, reverb: 80 });
+  c.setChannel(CH.LEAD, GM.SAW_LEAD, { vol: 84, pan: 58, reverb: 72 });
+  c.setChannel(CH.ARP, GM.SQUARE_LEAD, { vol: 58, pan: 48, reverb: 80 });
   c.setChannel(CH.PAD, GM.SWEEP_PAD, { vol: 60, pan: 64, reverb: 108 });
   c.setChannel(CH.STRINGS, GM.SYNTH_STRINGS_2, { vol: 54, pan: 64, reverb: 100 });
   c.setChannel(CH.EXTRA, GM.SYNTH_BRASS_1, { vol: 66, pan: 74, reverb: 78 });
@@ -889,9 +916,9 @@ function buildDeadmanSwitch(c: Composer): void {
   halfTime(c, t, 8, { kick: 104, snare: 96, hat: 34 });
   bassRoots(c, CH.BASS, t, B, 8, -24, 96);
   sustainChords(c, CH.PAD, t, B, 8, 62);
-  sustainChords(c, CH.STRINGS, t, B, 8, 52);
+  sustainChords(c, CH.STRINGS, t, B, 8, 52, 1, 'upper');
   for (let b = 4; b < 8; b++) {
-    c.chord(CH.EXTRA, B[b % B.length]!, t + b * bar, c.beats(2), 64);
+    c.chord(CH.EXTRA, up(B[b % B.length]!), t + b * bar, c.beats(2), 52 + (b - 4) * 9);
   }
   t += 8 * bar;
 
@@ -899,7 +926,7 @@ function buildDeadmanSwitch(c: Composer): void {
   fourOnFloor(c, t, 24, { kick: 112, snare: 96, hat: 50 });
   pulsingBass(c, CH.BASS, t, A, 24, -24, 110);
   sustainChords(c, CH.PAD, t, A, 24, 50);
-  sustainChords(c, CH.STRINGS, t, A, 24, 46);
+  sustainChords(c, CH.STRINGS, t, A, 24, 46, 1, 'upper');
   arpRun(c, CH.ARP, t, A, 24, 54);
   // The lead is held back until the very last stretch of the track.
   const switchHook: ReadonlyArray<readonly [number | null, number]> = [
@@ -932,9 +959,9 @@ function buildDeadmanSwitch(c: Composer): void {
 /** She Is A Histogram — for GHOST_7. Beautiful, and it is watching you. */
 function buildSheIsAHistogram(c: Composer): void {
   c.setChannel(CH.PAD, GM.METALLIC_PAD, { vol: 68, pan: 64, reverb: 124 });
-  c.setChannel(CH.ARP, GM.CHIFF_LEAD, { vol: 60, pan: 34, reverb: 106 });
+  c.setChannel(CH.ARP, GM.CHIFF_LEAD, { vol: 60, pan: 44, reverb: 106 });
   c.setChannel(CH.BASS, GM.SYNTH_BASS_2, { vol: 94, pan: 64, reverb: 26 });
-  c.setChannel(CH.LEAD, GM.SYNTH_VOICE, { vol: 64, pan: 54, reverb: 118 });
+  c.setChannel(CH.LEAD, GM.SYNTH_VOICE, { vol: 64, pan: 62, reverb: 118 });
   c.setChannel(CH.BELL, GM.GLOCKENSPIEL, { vol: 50, pan: 92, reverb: 126 });
   c.setChannel(CH.STRINGS, GM.SYNTH_STRINGS_1, { vol: 52, pan: 64, reverb: 112 });
   c.setChannel(CH.DRUMS, 0, { vol: 80, reverb: 70 });
@@ -960,7 +987,7 @@ function buildSheIsAHistogram(c: Composer): void {
 
   c.section('B', t);
   sustainChords(c, CH.PAD, t, B, 8, 60);
-  sustainChords(c, CH.STRINGS, t, B, 8, 50);
+  sustainChords(c, CH.STRINGS, t, B, 8, 50, 1, 'upper');
   bassRoots(c, CH.BASS, t, B, 8, -24, 82);
   c.phrase(
     CH.LEAD,
@@ -983,7 +1010,7 @@ function buildSheIsAHistogram(c: Composer): void {
     c.arp(CH.ARP, b % 4 === 3 ? cellAltered : cell, t + b * bar, bar, 56);
   }
   sustainChords(c, CH.PAD, t, A, 16, 54);
-  sustainChords(c, CH.STRINGS, t, A, 16, 44);
+  sustainChords(c, CH.STRINGS, t, A, 16, 44, 1, 'upper');
   bassRoots(c, CH.BASS, t, A, 16, -24, 92);
   halfTime(c, t, 16, { kick: 92, snare: 76, hat: 28 });
   for (let b = 0; b < 16; b += 4) c.note(CH.BELL, c.d(0, 6), t + b * bar, bar, 40);
@@ -1003,8 +1030,8 @@ function buildSaltwaterProtocol(c: Composer): void {
   c.setChannel(CH.KEYS, GM.RHODES, { vol: 74, pan: 74, reverb: 92 });
   c.setChannel(CH.BASS, GM.FINGER_BASS, { vol: 88, pan: 64, reverb: 40 });
   c.setChannel(CH.PAD, GM.WARM_PAD, { vol: 62, pan: 64, reverb: 112 });
-  c.setChannel(CH.LEAD, GM.FLUTE, { vol: 62, pan: 48, reverb: 102 });
-  c.setChannel(CH.ARP, GM.NYLON_GUITAR, { vol: 60, pan: 36, reverb: 84 });
+  c.setChannel(CH.LEAD, GM.FLUTE, { vol: 62, pan: 56, reverb: 102 });
+  c.setChannel(CH.ARP, GM.NYLON_GUITAR, { vol: 60, pan: 46, reverb: 84 });
   c.setChannel(CH.BELL, GM.VIBES, { vol: 52, pan: 88, reverb: 108 });
   c.setChannel(CH.DRUMS, 0, { vol: 72, reverb: 60 });
 
@@ -1015,23 +1042,30 @@ function buildSaltwaterProtocol(c: Composer): void {
   const B = [c.sev(1, 3), c.sev(4, 3), c.sev(5, 2), c.sev(0, 3)];
 
   const bossa = (start: number, bars: number, vel = 42) => {
+    const j = (n: number) => n + Math.round((c.rng() - 0.5) * 8);
     for (let b = 0; b < bars; b++) {
       const x = start + b * bar;
-      c.drum(DRUM.KICK_SOFT, x, vel + 12);
-      c.drum(DRUM.KICK_SOFT, x + Math.round(beat * 2.5), vel);
-      c.drum(DRUM.SIDE_STICK, x + beat, vel + 4);
-      c.drum(DRUM.SIDE_STICK, x + beat * 3, vel + 4);
+      c.drum(DRUM.KICK_SOFT, x, j(vel + 12));
+      c.drum(DRUM.KICK_SOFT, x + Math.round(beat * 2.5), j(vel));
+      // The bossa clave alternates across the bar pair; playing one half of it
+      // over and over is the thing that makes a bossa sound like a preset.
+      c.drum(DRUM.SIDE_STICK, x + beat, j(vel + 4));
+      c.drum(DRUM.SIDE_STICK, x + beat * (b % 2 === 0 ? 3 : 2.5), j(vel + 4));
       for (const off of [0.5, 1.5, 2.5, 3.5]) {
-        c.drum(DRUM.SHAKER, x + Math.round(off * beat), vel - 12);
+        c.drum(DRUM.SHAKER, x + Math.round(off * beat), j(vel - 12));
       }
+      if (c.rng() < 0.25) c.drum(DRUM.TAMBOURINE, x + Math.round(beat * 1.75), vel - 16);
     }
   };
 
   let t = 0;
 
   c.section('intro', t);
-  for (let b = 0; b < 4; b++) c.arp(CH.ARP, A[b]!, t + b * bar, bar, 42);
-  c.chord(CH.PAD, A[0]!, t + c.bars(2), c.bars(2), 38);
+  // The pad opens with the outro's chord already sounding — the track loops,
+  // and coming back to a bare arpeggio after a nine-voice ending lurches.
+  c.chord(CH.PAD, A[0]!, t, c.bars(4), 34);
+  for (let b = 0; b < 4; b++) c.arp(CH.ARP, up(A[b]!), t + b * bar, bar, 42);
+  c.note(CH.BASS, A[0]![0]! - 24, t, c.bars(2), 52);
   t += 4 * bar;
 
   c.section('A', t);
@@ -1039,9 +1073,9 @@ function buildSaltwaterProtocol(c: Composer): void {
   bassRoots(c, CH.BASS, t, A, 12, -24, 74);
   for (let b = 0; b < 12; b++) {
     const chord = A[b % A.length]!;
-    c.chord(CH.KEYS, chord, t + b * bar + c.beats(0.5), beat, 50);
-    c.chord(CH.KEYS, chord, t + b * bar + c.beats(2.5), beat, 44);
-    c.arp(CH.ARP, chord, t + b * bar, bar, 40);
+    c.chord(CH.KEYS, comp(chord), t + b * bar + c.beats(0.5), beat, 50);
+    c.chord(CH.KEYS, comp(chord), t + b * bar + c.beats(2.5), beat, 44);
+    c.arp(CH.ARP, up(chord), t + b * bar, bar, 40);
   }
   t += 12 * bar;
 
@@ -1069,8 +1103,8 @@ function buildSaltwaterProtocol(c: Composer): void {
   sustainChords(c, CH.PAD, t, A, 12, 46);
   for (let b = 0; b < 12; b++) {
     const chord = A[b % A.length]!;
-    c.chord(CH.KEYS, chord, t + b * bar + c.beats(0.5), beat, 54);
-    c.chord(CH.KEYS, chord, t + b * bar + c.beats(2.5), beat, 48);
+    c.chord(CH.KEYS, comp(chord), t + b * bar + c.beats(0.5), beat, 54);
+    c.chord(CH.KEYS, comp(chord), t + b * bar + c.beats(2.5), beat, 48);
     // Guitar sits out the second pass — the vibes take its place.
     if (b % 2 === 0) c.arp(CH.BELL, chord.map((n) => n + 12), t + b * bar, bar, 40);
   }
@@ -1091,7 +1125,7 @@ function buildSaltwaterProtocol(c: Composer): void {
   c.section('outro', t);
   bossa(t, 2, 34);
   for (let b = 0; b < 4; b++) {
-    c.chord(CH.KEYS, A[b]!, t + b * bar, bar, 46 - b * 9);
+    c.chord(CH.KEYS, comp(A[b]!), t + b * bar, bar, 46 - b * 9);
     c.note(CH.BASS, A[b]![0]! - 24, t + b * bar, bar, 66 - b * 14);
   }
   c.chord(CH.PAD, A[0]!, t, c.bars(4), 42);
@@ -1100,9 +1134,9 @@ function buildSaltwaterProtocol(c: Composer): void {
 /** Overclock The Planet — the movie homage. Big, silly, entirely sincere. */
 function buildOverclockThePlanet(c: Composer): void {
   c.setChannel(CH.BASS, GM.SYNTH_BASS_1, { vol: 102, pan: 64, reverb: 20 });
-  c.setChannel(CH.LEAD, GM.SAW_LEAD, { vol: 82, pan: 50, reverb: 84, chorus: 40 });
+  c.setChannel(CH.LEAD, GM.SAW_LEAD, { vol: 82, pan: 58, reverb: 84, chorus: 40 });
   c.setChannel(CH.EXTRA, GM.SYNTH_BRASS_1, { vol: 74, pan: 76, reverb: 80 });
-  c.setChannel(CH.ARP, GM.SQUARE_LEAD, { vol: 58, pan: 36, reverb: 88 });
+  c.setChannel(CH.ARP, GM.SQUARE_LEAD, { vol: 58, pan: 46, reverb: 88 });
   c.setChannel(CH.PAD, GM.POLYSYNTH_PAD, { vol: 62, pan: 64, reverb: 104 });
   c.setChannel(CH.STRINGS, GM.SYNTH_STRINGS_1, { vol: 56, pan: 64, reverb: 100 });
   c.setChannel(CH.DRUMS, 0, { vol: 96, reverb: 42 });
@@ -1137,9 +1171,9 @@ function buildOverclockThePlanet(c: Composer): void {
   halfTime(c, t, 8, { kick: 96, snare: 86, hat: 30 });
   bassRoots(c, CH.BASS, t, B, 8, -24, 90);
   sustainChords(c, CH.PAD, t, B, 8, 62);
-  sustainChords(c, CH.STRINGS, t, B, 8, 52);
+  sustainChords(c, CH.STRINGS, t, B, 8, 52, 1, 'upper');
   for (let b = 2; b < 8; b += 2) {
-    c.chord(CH.EXTRA, B[b % B.length]!, t + b * bar, c.beats(3), 68);
+    c.chord(CH.EXTRA, up(B[b % B.length]!), t + b * bar, c.beats(3), 68);
   }
   t += 8 * bar;
 
@@ -1147,7 +1181,7 @@ function buildOverclockThePlanet(c: Composer): void {
   breakbeat(c, t, 24, c.rng, { kick: 106, snare: 94, hat: 48 });
   pulsingBass(c, CH.BASS, t, A, 24, -24, 102);
   sustainChords(c, CH.PAD, t, A, 24, 54);
-  sustainChords(c, CH.STRINGS, t, A, 24, 48);
+  sustainChords(c, CH.STRINGS, t, A, 24, 48, 1, 'upper');
   arpRun(c, CH.ARP, t, A, 24, 54);
   c.phrase(CH.LEAD, t, anthem, 84);
   // Brass doubles the anthem an octave down on the last pass. Subtlety is not
