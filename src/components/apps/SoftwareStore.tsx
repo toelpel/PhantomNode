@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { AppHeader } from '../ui/AppHeader';
 import { useGameStore } from '../../store/gameStore';
 import { usePlayerStore } from '../../store/playerStore';
 import { SOFTWARE_CATALOG, getSoftwareById } from '../../data/software';
@@ -90,10 +91,11 @@ export function SoftwareStore() {
   return (
     <div className="font-mono text-xs h-full flex flex-col relative">
       <div className="border-b border-border pb-2 mb-2">
-        <div className="flex items-center justify-between">
-          <span className="text-primary tracking-[0.2em]">DARKNET MARKET</span>
-          <span className="text-accent">¢ {credits.toLocaleString()}</span>
-        </div>
+        <AppHeader title="Darknet Market">
+          <span className="text-accent tabular-nums text-[12px]">
+            ¢{credits.toLocaleString()}
+          </span>
+        </AppHeader>
         {/* Live gateway capacity — the numbers every requirement is checked against. */}
         <div className="flex items-center gap-3 mt-1 text-[10px] text-muted tracking-wider">
           <span className="text-primary/70">GATEWAY</span>

@@ -1,22 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useGameStore } from '../../store/gameStore';
 import { useNetworkStore } from '../../store/networkStore';
+import { usePlayerStore } from '../../store/playerStore';
 import { getServerById } from '../../data/servers';
+import { HUD_HEIGHT, HUD_WIDTH, hudDefaultPos, readZoom } from './layout';
 
-const POS_KEY = 'phantomnode_tracehud_pos_v1';
-const HUD_WIDTH = 200;
-const HUD_HEIGHT = 64; // approx, only used for viewport clamping
-const NEWS_TICKER_HEIGHT = 22;
+const POS_KEY = 'phantomnode_tracehud_pos_v2';
 
-function getZoom(): number {
-  const z = parseFloat(getComputedStyle(document.documentElement).zoom || '1');
-  return Number.isFinite(z) && z > 0 ? z : 1;
-}
-
-function defaultPos(): { x: number; y: number } {
-  const vw = window.innerWidth / getZoom();
-  return { x: Math.max(0, vw - HUD_WIDTH - 16), y: NEWS_TICKER_HEIGHT + 8 };
-}
+const getZoom = readZoom;
+const defaultPos = () => hudDefaultPos();
 
 function loadPos(): { x: number; y: number } | null {
   try {
@@ -44,7 +35,10 @@ export function TraceHUD() {
   const route = useNetworkStore((s) =>
     s.session ? s.session.bounceRoute : s.selectedRoute,
   );
-  const tick = useGameStore((s) => s.clock.tick);
+  // The real persisted law-enforcement heat. This used to be a fake derived
+  // from the tick counter (`tick / 200`), which meant the HUD and the taskbar
+  // showed two different HEAT numbers side by side from tick 200 onward.
+  const heat = usePlayerStore((s) => s.heat);
 
   const [pos, setPos] = useState<{ x: number; y: number }>(
     () => loadPos() ?? defaultPos(),
@@ -147,8 +141,6 @@ export function TraceHUD() {
   const passive = trace.active ? trace.progress : 0;
   const danger = active >= 70 || passive >= 40;
 
-  const heat = Math.min(99, Math.floor(tick / 200));
-
   return (
     <div
       onPointerDown={onPointerDown}
@@ -161,6 +153,12 @@ export function TraceHUD() {
         position: 'fixed',
         left: pos.x,
         top: pos.y,
+        // Pinned to the SAME constants the cockpit reserves space against, so
+        // the reservation cannot drift out of sync with what is drawn. Add a
+        // row to the instrument and it overflows this box visibly and locally,
+        // instead of silently growing over the contracts window (which is how
+        // the pre-5.12 overlap went unnoticed). No `overflow: hidden` — the
+        // spill is the signal.
         width: HUD_WIDTH,
         height: HUD_HEIGHT,
         zIndex: 9998,
@@ -169,45 +167,69 @@ export function TraceHUD() {
       }}
       className="select-none phosphor"
     >
-      {/* Demoted HUD: the screen-edge TraceFrame now carries the "feeling";
-          this readout is just the number. Compact numeric block, no bars. */}
+      {/* The screen-edge TraceFrame carries the *feeling*; this instrument
+          carries the *number*. Hairline meters under each readout give the
+          eye a shape to track without competing with the frame. */}
       <div
-        className="border bg-surface/90 backdrop-blur-sm px-2.5 py-2"
+        className="border bg-surface/92 backdrop-blur-sm elev-pop h-full flex flex-col"
         style={{
           borderColor: danger ? '#ff2d55' : '#232b38',
-          boxShadow: danger ? '0 0 12px rgba(255,45,85,0.4)' : undefined,
         }}
       >
-        <div className="flex items-center justify-between mb-1.5">
+        {/* Instrument header — a labelled rail, not a floating caption. */}
+        <div
+          className="flex items-center justify-between px-2 h-[18px]"
+          style={{
+            background: danger ? 'rgba(255,45,85,0.13)' : 'rgba(35,43,56,0.5)',
+            borderBottom: `1px solid ${danger ? '#ff2d55' : '#232b38'}`,
+          }}
+        >
           <span
             className={
               danger
-                ? 'type-micro text-danger glow-text-red glitch tracking-[0.3em] font-bold'
-                : 'type-micro text-primary tracking-[0.3em] font-bold'
+                ? 'type-micro text-danger glow-text-red glitch tracking-[0.34em] font-bold'
+                : 'type-micro text-primary tracking-[0.34em] font-bold'
             }
           >
             TRACE
           </span>
-          <span className="type-micro text-muted tracking-wider">
+          <span className="type-micro text-muted tracking-wider tabular-nums">
             {targetIp}
           </span>
         </div>
 
-        <div className="flex items-center gap-4">
-          <Readout label="ACTIVE" value={active} danger={active >= 70} />
-          <Readout label="PASSIV" value={passive} danger={passive >= 40} />
+        <div className="px-2 pt-1.5 pb-1 flex flex-col gap-1">
+          <Meter label="ACTV" value={active} danger={active >= 70} />
+          <Meter label="PASV" value={passive} danger={passive >= 40} />
         </div>
 
-        <div className="flex items-center justify-between mt-1.5 type-micro text-muted tracking-wider">
-          <span>HOPS {route.length}/8</span>
-          <span>HEAT {heat.toString().padStart(2, '0')}</span>
+        <div className="mt-auto flex items-center justify-between px-2 pb-1.5 type-micro tracking-wider tabular-nums">
+          <span className="text-muted">
+            HOPS <span className="text-text">{route.length}</span>
+            <span className="text-border-hot">/8</span>
+          </span>
+          <span
+            className={
+              heat >= 67
+                ? 'text-danger'
+                : heat >= 34
+                  ? 'text-trace-warm'
+                  : 'text-muted'
+            }
+          >
+            HEAT {Math.round(heat).toString().padStart(2, '0')}
+          </span>
         </div>
       </div>
     </div>
   );
 }
 
-function Readout({
+/**
+ * A labelled readout with a 2px fill rail underneath. The rail is what makes
+ * a 3% change legible at a glance — the digits alone read as static noise.
+ */
+function Meter({
   label,
   value,
   danger = false,
@@ -216,17 +238,30 @@ function Readout({
   value: number;
   danger?: boolean;
 }) {
-  const pct = Math.round(value);
+  const pct = Math.max(0, Math.min(100, value));
+  const tint = danger ? '#ff2d55' : pct >= 40 ? '#ffb020' : '#00c8ff';
   return (
-    <div className="flex items-baseline gap-1.5">
-      <span className="type-micro text-muted">{label}</span>
-      <span
-        className={
-          danger ? 'type-data text-danger' : 'type-data text-accent'
-        }
-      >
-        {pct.toString().padStart(2, '0')}%
-      </span>
+    <div>
+      <div className="flex items-baseline justify-between">
+        <span className="type-micro text-muted tracking-[0.18em]">{label}</span>
+        <span
+          className="type-data tabular-nums"
+          style={{ color: pct === 0 ? '#4a5568' : tint }}
+        >
+          {Math.round(pct).toString().padStart(2, '0')}%
+        </span>
+      </div>
+      <div className="h-[2px] mt-[2px] bg-border/70">
+        <div
+          className="h-full"
+          style={{
+            width: `${pct}%`,
+            background: tint,
+            boxShadow: pct > 0 ? `0 0 5px ${tint}` : undefined,
+            transition: 'width 300ms linear',
+          }}
+        />
+      </div>
     </div>
   );
 }

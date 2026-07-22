@@ -4,6 +4,7 @@ import { useNetworkStore } from '../../store/networkStore';
 import { useUIStore } from '../../store/uiStore';
 import { Persistence } from '../../engine/Persistence';
 import { PauseMenu } from './PauseMenu';
+import { DesktopSubstrate } from './DesktopSubstrate';
 import { Taskbar } from './Taskbar';
 import { TraceHUD } from './TraceHUD';
 import { TraceFrame } from './TraceFrame';
@@ -120,9 +121,19 @@ export function Desktop() {
 
   return (
     <div className="relative w-full h-full bg-background overflow-hidden pt-[22px]">
+      {/* Wallpaper substrate — sits under every window. The passive trace
+          bleeds a danger wash into it, so the room reacts before the HUD. */}
+      <DesktopSubstrate crt={crtEnabled} heat={traceProgress / 100} />
+
       <NewsTicker />
-      <div className="absolute top-7 left-4 text-muted text-[10px] font-mono tracking-widest pointer-events-none">
-        PHANTOM_NODE.OS // v2.0.26 // gateway: gw-0001
+      <div className="absolute top-7 left-4 pointer-events-none select-none">
+        <div className="flex items-baseline gap-2 type-micro font-mono tracking-[0.22em]">
+          <span className="text-primary-dim">PHANTOM_NODE.OS</span>
+          <span className="text-border">//</span>
+          <span className="text-muted">v2.0.26</span>
+          <span className="text-border">//</span>
+          <span className="text-muted">gw-0001</span>
+        </div>
       </div>
 
       {windows.map((w) => {
@@ -165,9 +176,16 @@ export function Desktop() {
         />
       )}
       <GameOver />
-      {/* Scanline honours the CRT toggle and stays out of the way during a
-          hack so the minigames read clean. */}
-      {crtEnabled && !hackActive && <div className="scanline" />}
+      {/* CRT stack honours the toggle and stays out of the way during a hack so
+          the minigames read clean. Glass (vignette + sheen) sits under the
+          raster; the refresh bleed drifts beneath both. */}
+      {crtEnabled && !hackActive && (
+        <>
+          <div className="crt-bleed" />
+          <div className="crt-glass" />
+          <div className="scanline" />
+        </>
+      )}
     </div>
   );
 }

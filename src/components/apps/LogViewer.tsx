@@ -1,4 +1,5 @@
 import { useNetworkStore } from '../../store/networkStore';
+import { AppHeader, HeaderPill } from '../ui/AppHeader';
 import { useGameStore } from '../../store/gameStore';
 import { useUIStore } from '../../store/uiStore';
 import { SoundEngine } from '../../engine/SoundEngine';
@@ -51,14 +52,11 @@ export function LogViewer() {
 
   return (
     <div className="font-mono text-xs h-full flex flex-col">
-      <div className="border-b border-border pb-1.5 mb-2 flex items-center justify-between">
-        <span className="text-primary tracking-[0.2em]">
-          ACCESS-LOG SCRUBBER
-        </span>
-        <span className="text-muted text-[10px]">
+      <AppHeader title="Access-Log Scrubber">
+        <HeaderPill tone={dirtyCount > 0 ? 'danger' : 'muted'}>
           {dirtyCount} host{dirtyCount === 1 ? '' : 's'} with your prints
-        </span>
-      </div>
+        </HeaderPill>
+      </AppHeader>
 
       <div className="flex-1 overflow-y-auto space-y-2">
         {hosts.length === 0 ? (

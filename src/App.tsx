@@ -3,6 +3,7 @@ import { Desktop } from './components/os/Desktop';
 import { MobileShell } from './components/mobile/MobileShell';
 import { BootSequence } from './components/os/BootSequence';
 import { StartMenu } from './components/os/StartMenu';
+import { cockpitLayout } from './components/os/layout';
 import { SettingsPanel } from './components/os/SettingsPanel';
 import { useGameStore } from './store/gameStore';
 import { useUIStore } from './store/uiStore';
@@ -15,27 +16,13 @@ import { useIsMobile } from './hooks/useIsMobile';
 function openDefaultCockpit() {
   const open = useGameStore.getState().openWindow;
   if (useGameStore.getState().windows.length > 0) return;
-  open('netmap', 'netmap.exe', {
-    id: 'netmap-boot',
-    x: 40,
-    y: 50,
-    width: 980,
-    height: 580,
-  });
-  open('missions', 'contracts.exe', {
-    id: 'missions-boot',
-    x: 1040,
-    y: 50,
-    width: 540,
-    height: 460,
-  });
-  open('mail', 'mail.exe', {
-    id: 'mail-boot',
-    x: 1040,
-    y: 520,
-    width: 540,
-    height: 200,
-  });
+  // Geometry comes from the shared layout module rather than 1600×900-era
+  // literals, so the cockpit fills whatever screen it boots on and the right
+  // rail is guaranteed to clear the TraceHUD strip.
+  const { netmap, missions, mail } = cockpitLayout();
+  open('netmap', 'netmap.exe', { id: 'netmap-boot', ...netmap });
+  open('missions', 'contracts.exe', { id: 'missions-boot', ...missions });
+  open('mail', 'mail.exe', { id: 'mail-boot', ...mail });
 }
 
 function App() {

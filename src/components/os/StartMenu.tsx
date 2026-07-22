@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Wordmark } from '../ui/Wordmark';
+import { DesktopSubstrate } from './DesktopSubstrate';
 import { useGameStore } from '../../store/gameStore';
 import { useUIStore } from '../../store/uiStore';
 import { Persistence, type SlotMeta } from '../../engine/Persistence';
@@ -20,6 +21,7 @@ export function StartMenu() {
   const setAppScreen = useGameStore((s) => s.setAppScreen);
   const hardReset = useGameStore((s) => s.hardReset);
   const openSettings = useUIStore((s) => s.openSettings);
+  const crtEnabled = useUIStore((s) => s.crtEnabled);
   const [showLoad, setShowLoad] = useState(false);
 
   // Slot metadata is cheap (manifest read, never a blob parse). Recompute
@@ -60,8 +62,20 @@ export function StartMenu() {
   };
 
   return (
-    <div className="fixed inset-0 z-[19000] bg-background flex items-center justify-center font-mono">
-      <div className="w-[560px] max-w-[92vw] p-8">
+    <div className="fixed inset-0 z-[19000] bg-background flex items-center justify-center font-mono overflow-hidden">
+      {/* The menu used to be a wordmark floating on flat black. It now sits on
+          the same substrate the desktop uses, so powering on reads as the same
+          machine you are about to work inside. */}
+      <DesktopSubstrate crt={crtEnabled} />
+      {crtEnabled && (
+        <>
+          <div className="crt-bleed" />
+          <div className="crt-glass" />
+          <div className="scanline" />
+        </>
+      )}
+
+      <div className="relative w-[560px] max-w-[92vw] p-8">
         <div className="flex flex-col items-center mb-2">
           <Wordmark height={72} />
         </div>
@@ -69,7 +83,7 @@ export function StartMenu() {
           GATEWAY OS · v2.0.26 · POWER ON
         </div>
 
-        <div className="flex flex-col gap-px border border-border bg-border">
+        <div className="flex flex-col gap-px border border-border-hot bg-border elev-raised">
           <MenuButton
             label="CONTINUE"
             hint={hasSave ? 'resume active session' : 'no session on disk'}
@@ -112,7 +126,7 @@ export function StartMenu() {
           />
         </div>
 
-        <div className="mt-8 border border-border bg-surface p-4 text-muted type-micro leading-relaxed">
+        <div className="mt-8 border border-border bg-surface p-4 text-muted type-micro leading-relaxed elev-flat">
           <div className="text-primary-dim tracking-[0.3em] mb-2">// ABOUT</div>
           You woke on a stolen off-shore gateway. The previous owner left a
           signature — and something still listening on the wire. Take contracts,

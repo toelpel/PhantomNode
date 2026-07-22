@@ -83,7 +83,13 @@ body,
   line-height: 1.2;
 }
 
-/* CRT scanline overlay — subtle on top of everything */
+/* ── CRT stack ───────────────────────────────────────────────────────────────
+   Three cooperating layers instead of one flat scanline. Together they read as
+   "a phosphor monitor in a dark room" rather than "a div with stripes on it".
+     .scanline  — the horizontal raster
+     .crt-glass — corner vignette + a curved specular sheen
+     .crt-bleed — a slow vertical refresh band drifting down the tube
+   All are pointer-events:none and sit under the taskbar's z-index. */
 .scanline {
   pointer-events: none;
   position: fixed;
@@ -91,13 +97,92 @@ body,
   z-index: 9999;
   background: repeating-linear-gradient(
     to bottom,
-    rgba(255, 255, 255, 0.03) 0,
-    rgba(255, 255, 255, 0.03) 1px,
+    rgba(255, 255, 255, 0.035) 0,
+    rgba(255, 255, 255, 0.035) 1px,
     transparent 1px,
     transparent 3px
   );
   mix-blend-mode: overlay;
-  opacity: 0.25;
+  opacity: 0.4;
+}
+
+.crt-glass {
+  pointer-events: none;
+  position: fixed;
+  inset: 0;
+  z-index: 9998;
+  background:
+    /* specular sheen across the top-left of the "glass" */
+    linear-gradient(
+      118deg,
+      rgba(200, 255, 230, 0.028) 0%,
+      transparent 34%,
+      transparent 100%
+    ),
+    /* corner vignette — pulls the eye into the middle of the tube */
+      radial-gradient(
+        ellipse 128% 108% at 50% 50%,
+        transparent 52%,
+        rgba(0, 0, 0, 0.5) 84%,
+        rgba(0, 0, 0, 0.82) 100%
+      );
+}
+
+@keyframes crt-refresh {
+  0% {
+    transform: translateY(-30vh);
+  }
+  100% {
+    transform: translateY(130vh);
+  }
+}
+.crt-bleed {
+  pointer-events: none;
+  position: fixed;
+  left: 0;
+  right: 0;
+  height: 22vh;
+  z-index: 9997;
+  background: linear-gradient(
+    to bottom,
+    transparent,
+    rgba(51, 255, 153, 0.018),
+    rgba(200, 255, 230, 0.026),
+    rgba(51, 255, 153, 0.018),
+    transparent
+  );
+  animation: crt-refresh 7.5s linear infinite;
+  will-change: transform;
+}
+
+/* Chromatic fringe — only on elements that opt in, never global (it costs
+   legibility). Used on display type in the boot/menu/game-over lanes. */
+.crt-fringe {
+  text-shadow:
+    0.45px 0 rgba(255, 0, 70, 0.22),
+    -0.45px 0 rgba(0, 200, 255, 0.22);
+}
+
+/* ── Elevation ───────────────────────────────────────────────────────────────
+   The house rule is "no box-shadows" meaning no soft decorative glow. A HARD,
+   zero-blur offset silhouette is a different thing: it is the brutalist /
+   terminal way to express z-order, it keeps every edge sharp, and it is the
+   single change that stops stacked windows reading as one flat soup. */
+.elev-raised {
+  box-shadow:
+    8px 8px 0 rgba(0, 0, 0, 0.9),
+    0 0 0 1px rgba(35, 43, 56, 0.9),
+    inset 0 0 0 1px rgba(51, 255, 153, 0.16);
+}
+.elev-flat {
+  box-shadow:
+    3px 3px 0 rgba(0, 0, 0, 0.62),
+    0 0 0 1px rgba(15, 19, 25, 0.9);
+}
+.elev-pop {
+  box-shadow:
+    5px 5px 0 rgba(0, 0, 0, 0.82),
+    0 0 0 1px rgba(35, 43, 56, 0.9);
 }
 
 /* Neon glow utilities */
@@ -312,6 +397,202 @@ body,
   }
 }
 
+/* ── Desktop substrate ───────────────────────────────────────────────────────
+   The wallpaper is three stacked, pointer-transparent layers. Nothing here is
+   an image asset — it is all gradients, so it scales to any resolution and
+   costs nothing to ship.
+
+   .desk-grid   — a blueprint lattice, fine 32px cells inside 160px majors
+   .desk-ambient— a cold horizon wash + a warm core glow under the gateway
+   .desk-grain  — animated luminance noise so the black is never dead-flat */
+.desk-grid {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image:
+    linear-gradient(rgba(51, 255, 153, 0.028) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(51, 255, 153, 0.028) 1px, transparent 1px),
+    linear-gradient(rgba(51, 255, 153, 0.055) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(51, 255, 153, 0.055) 1px, transparent 1px);
+  background-size:
+    32px 32px,
+    32px 32px,
+    160px 160px,
+    160px 160px;
+  /* Fade the lattice out toward the edges so it frames rather than tiles. */
+  mask-image: radial-gradient(
+    ellipse 78% 72% at 50% 52%,
+    #000 20%,
+    rgba(0, 0, 0, 0.35) 68%,
+    transparent 100%
+  );
+}
+
+.desk-ambient {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    /* the gateway's own heat, low and centred */
+    radial-gradient(
+      ellipse 62% 46% at 50% 68%,
+      rgba(15, 143, 90, 0.13),
+      transparent 72%
+    ),
+    /* a cold uplink glow bleeding down from the top edge */
+      radial-gradient(
+        ellipse 90% 40% at 50% -6%,
+        rgba(0, 200, 255, 0.05),
+        transparent 70%
+      ),
+    /* deep-space falloff into the corners */
+      radial-gradient(
+        ellipse 120% 96% at 50% 50%,
+        transparent 44%,
+        rgba(0, 0, 0, 0.62) 100%
+      );
+}
+
+@keyframes grain-drift {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  25% {
+    transform: translate3d(-1.5%, 1%, 0);
+  }
+  50% {
+    transform: translate3d(1%, -1.5%, 0);
+  }
+  75% {
+    transform: translate3d(1.5%, 1.5%, 0);
+  }
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+}
+.desk-grain {
+  position: absolute;
+  inset: -4%;
+  pointer-events: none;
+  opacity: 0.42;
+  mix-blend-mode: overlay;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23n)' opacity='0.5'/%3E%3C/svg%3E");
+  animation: grain-drift 9s steps(4, end) infinite;
+}
+
+/* A faint horizon rule where the "floor" meets the void — gives the empty
+   lower third of the desktop something to sit on. */
+.desk-horizon {
+  position: absolute;
+  left: 0;
+  right: 0;
+  pointer-events: none;
+  height: 1px;
+  background: linear-gradient(
+    to right,
+    transparent,
+    rgba(51, 255, 153, 0.11) 22%,
+    rgba(51, 255, 153, 0.16) 50%,
+    rgba(51, 255, 153, 0.11) 78%,
+    transparent
+  );
+}
+
+/* ── Window motion ───────────────────────────────────────────────────────────
+   Windows must not just appear. A 130ms vertical unfold plus one hard slice
+   reads as a CRT panel powering on — no easing bounce, no rounded softness. */
+@keyframes window-open {
+  0% {
+    opacity: 0;
+    transform: scaleY(0.4) scaleX(0.985);
+    filter: brightness(2.2);
+  }
+  55% {
+    opacity: 1;
+    transform: scaleY(1.015) scaleX(1);
+    filter: brightness(1.25);
+  }
+  100% {
+    opacity: 1;
+    transform: scaleY(1) scaleX(1);
+    filter: brightness(1);
+  }
+}
+.window-open {
+  animation: window-open 0.13s ease-out 1;
+  transform-origin: center top;
+}
+
+/* ── Value change flash ──────────────────────────────────────────────────────
+   Credits / rep / heat should register when they move. One 500ms pulse. */
+@keyframes value-flash-up {
+  0% {
+    color: #33ff99;
+    text-shadow: 0 0 8px rgba(51, 255, 153, 0.9);
+  }
+  100% {
+    text-shadow: none;
+  }
+}
+@keyframes value-flash-down {
+  0% {
+    color: #ff2d55;
+    text-shadow: 0 0 8px rgba(255, 45, 85, 0.9);
+  }
+  100% {
+    text-shadow: none;
+  }
+}
+.value-up {
+  animation: value-flash-up 0.5s ease-out 1;
+}
+.value-down {
+  animation: value-flash-down 0.5s ease-out 1;
+}
+
+/* ── Marquee edge mask ───────────────────────────────────────────────────────
+   Stops the news ticker guillotining words at the viewport edges. */
+.edge-mask-x {
+  mask-image: linear-gradient(
+    to right,
+    transparent 0,
+    #000 56px,
+    #000 calc(100% - 56px),
+    transparent 100%
+  );
+}
+
+/* ── Snap-zone preview ───────────────────────────────────────────────────────
+   Shown while a window is dragged into a screen edge. */
+.snap-ghost {
+  position: fixed;
+  z-index: 9995;
+  pointer-events: none;
+  border: 1px solid rgba(51, 255, 153, 0.55);
+  background: rgba(51, 255, 153, 0.06);
+  box-shadow: inset 0 0 0 1px rgba(51, 255, 153, 0.14);
+}
+
+/* ── Focus visibility ────────────────────────────────────────────────────────
+   Keyboard focus was entirely invisible. Never show a ring for mouse users. */
+:focus {
+  outline: none;
+}
+:focus-visible {
+  outline: 1px solid var(--color-primary);
+  outline-offset: 1px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .desk-grain,
+  .crt-bleed,
+  .window-open,
+  .value-up,
+  .value-down {
+    animation: none;
+  }
+}
+
 /* ── Mobile Shell (PRD #21) ──────────────────────────────────────────────────
    Everything under `html.mobile` is scoped to the touch layout — the desktop
    shell never sees these rules. */
@@ -382,7 +663,17 @@ html.mobile .phosphor {
   animation: none;
 }
 html.mobile .scanline {
-  opacity: 0.1;
+  opacity: 0.14;
+}
+/* The desktop substrate + CRT stack are desktop-only theatre. On a phone they
+   cost battery and fight legibility, so drop the animated ones outright and
+   keep only the static vignette. */
+html.mobile .desk-grain,
+html.mobile .crt-bleed {
+  display: none;
+}
+html.mobile .crt-glass {
+  opacity: 0.5;
 }
 
 /* Honour reduced-motion for the mobile shell's own decorative motion. */
@@ -398,16 +689,27 @@ html.mobile .scanline {
   color: var(--color-background);
 }
 
+/* Scrollbars are part of the chassis, not a browser afterthought: a hairline
+   rail with a phosphor-dim thumb that lights up on approach. */
 ::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
+  width: 9px;
+  height: 9px;
 }
 ::-webkit-scrollbar-track {
-  background: var(--color-surface);
+  background: var(--color-background);
+  border-left: 1px solid var(--color-border);
 }
 ::-webkit-scrollbar-thumb {
-  background: var(--color-border);
+  background: var(--color-primary-ghost);
+  border: 2px solid var(--color-background);
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: var(--color-muted);
+  background: var(--color-primary-dim);
+}
+::-webkit-scrollbar-corner {
+  background: var(--color-background);
+}
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-primary-ghost) var(--color-background);
 }

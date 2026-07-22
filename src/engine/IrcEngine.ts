@@ -104,10 +104,29 @@ export function trainerOnComplete(completedCount: number, tick: number): void {
 const AMBIENT_CHANNELS = ['uplink', 'market', 'underground'] as const;
 
 /**
+ * Did the clock pass a multiple of `period` between `prevTick` and `tick`?
+ *
+ * The game clock advances by `speed`, not by 1, so the obvious `tick % N === 0`
+ * silently DROPS every schedule whose period isn't divisible by the current
+ * speed: at 4× the tick goes 4, 8, 12 — and a 6-tick schedule fires on 12 and
+ * 24 only, i.e. at half rate. Crossing detection is speed-independent, so a
+ * schedule means the same thing at 1× and at 4×.
+ *
+ * Exported for the unit tests; `gameStore.tick` has its own local twin.
+ */
+export function crossed(prevTick: number, tick: number, period: number): boolean {
+  return Math.floor(tick / period) > Math.floor(prevTick / period);
+}
+
+/**
  * Called from gameStore.tick. Decides whether the relay should say anything
  * this tick — ambient banter, a broker demand shift, or GHOST_7 surfacing.
+ *
+ * `prevTick` is the clock value before this step. It defaults to `tick - 1` so
+ * a caller that doesn't have it still behaves exactly as the old modulo did at
+ * 1× speed.
  */
-export function tickIrc(tick: number): void {
+export function tickIrc(tick: number, prevTick: number = tick - 1): void {
   const irc = useIrcStore.getState();
   const nemesis = useNemesisStore.getState();
 
@@ -124,7 +143,7 @@ export function tickIrc(tick: number): void {
   }
 
   // Broker demand rotates on the BrokerMarket window boundary.
-  if (tick > 0 && tick % 240 === 0) {
+  if (tick > 0 && crossed(prevTick, tick, 240)) {
     const offers = BrokerMarket.currentOffers(tick);
     const hottest = [...offers].sort((a, b) => b.multiplier - a.multiplier)[0];
     if (hottest) {
@@ -139,7 +158,7 @@ export function tickIrc(tick: number): void {
   }
 
   // GHOST_7 taunts once she is active and hostile.
-  if (irc.ghostUnlocked && nemesis.hostility > 40 && tick % 120 === 0) {
+  if (irc.ghostUnlocked && nemesis.hostility > 40 && crossed(prevTick, tick, 120)) {
     if (Math.random() < 0.6) {
       const taunt = pick(GHOST_TAUNTS) ?? 'you are a pattern.';
       irc.emit({ channel: GHOST_CHANNEL_ID, from: 'GHOST_7', text: taunt, tick });
@@ -148,7 +167,7 @@ export function tickIrc(tick: number): void {
   }
 
   // Ambient banter — sparse, so the channels feel alive without spamming.
-  if (tick % 6 === 0 && Math.random() < 0.45) {
+  if (crossed(prevTick, tick, 6) && Math.random() < 0.45) {
     const channel = pick(AMBIENT_CHANNELS) ?? 'uplink';
     const line = pickAmbient(channel);
     const from = pick(CHATTER_HANDLES) ?? 'NOVAKAIN';

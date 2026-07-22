@@ -1,4 +1,5 @@
 import { useGameStore } from '../../store/gameStore';
+import { AppHeader, HeaderPill } from '../ui/AppHeader';
 import { useNetworkStore } from '../../store/networkStore';
 import { usePlayerStore } from '../../store/playerStore';
 import { MissionEngine } from '../../engine/MissionEngine';
@@ -48,12 +49,11 @@ export function MissionBoard() {
 
   return (
     <div className="font-mono text-xs h-full flex flex-col">
-      <div className="flex items-center justify-between border-b border-border pb-2 mb-3">
-        <span className="text-primary tracking-[0.2em]">CONTRACTS</span>
-        <span className="text-muted text-[10px]">
+      <AppHeader title="Contracts">
+        <HeaderPill tone="muted">
           {available.length} OPEN · TIER {tier}
-        </span>
-      </div>
+        </HeaderPill>
+      </AppHeader>
 
       <div className="flex-1 overflow-y-auto pr-1">
         {available.length === 0 ? (

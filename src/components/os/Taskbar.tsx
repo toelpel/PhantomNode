@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from 'react';
 import type { AppType } from '../../types/game';
 import { useGameStore } from '../../store/gameStore';
 import { usePlayerStore } from '../../store/playerStore';
@@ -15,22 +16,97 @@ function formatClock(tick: number): string {
 }
 const pad = (n: number) => n.toString().padStart(2, '0');
 
-const APP_ICONS: Array<{ app: AppType; icon: IconName; label: string }> = [
-  { app: 'mail', icon: 'mail', label: 'Mail' },
-  { app: 'missions', icon: 'mission', label: 'Contracts' },
-  { app: 'netmap', icon: 'netmap', label: 'NetMap' },
-  { app: 'vault', icon: 'wallet', label: 'Vault' },
-  { app: 'store', icon: 'store', label: 'Darknet Store' },
-  { app: 'hardware', icon: 'hardware', label: 'Gateway' },
-  { app: 'stocks', icon: 'trace', label: 'Market' },
-  { app: 'logs', icon: 'log', label: 'LogViewer' },
-  { app: 'investigation', icon: 'connection', label: 'Investigation' },
-  { app: 'irc', icon: 'irc', label: 'IRC Relay' },
-  { app: 'achievements', icon: 'trophy', label: 'Trophies' },
-  { app: 'terminal', icon: 'terminal', label: 'Console' },
+/**
+ * The launcher rail, grouped by what the app is FOR. Twelve undifferentiated
+ * monochrome glyphs in a row were impossible to scan; three labelled clusters
+ * of four turn the rail into a map you learn once and then navigate by
+ * position. Group tint is a hue *bias*, not a full recolour — the shell stays
+ * green, but OPS reads cooler than ECON at a glance.
+ */
+interface LauncherGroup {
+  key: string;
+  label: string;
+  /** Idle tint for this cluster's glyphs. */
+  tint: string;
+  apps: Array<{ app: AppType; icon: IconName; label: string }>;
+}
+
+const GROUPS: LauncherGroup[] = [
+  {
+    key: 'ops',
+    label: 'OPS',
+    tint: 'text-primary-dim',
+    apps: [
+      { app: 'netmap', icon: 'netmap', label: 'NetMap — the world graph' },
+      { app: 'missions', icon: 'mission', label: 'Contracts' },
+      { app: 'logs', icon: 'log', label: 'LogViewer — scrub your footprints' },
+      { app: 'investigation', icon: 'connection', label: 'Investigation board' },
+    ],
+  },
+  {
+    key: 'econ',
+    label: 'ECON',
+    tint: 'text-[#0e7f96]',
+    apps: [
+      { app: 'vault', icon: 'wallet', label: 'Vault — stolen assets' },
+      { app: 'store', icon: 'store', label: 'Darknet Store — software' },
+      { app: 'hardware', icon: 'hardware', label: 'Gateway — hardware' },
+      { app: 'stocks', icon: 'trace', label: 'Market Terminal' },
+    ],
+  },
+  {
+    key: 'intel',
+    label: 'INTEL',
+    tint: 'text-[#6b7f74]',
+    apps: [
+      { app: 'mail', icon: 'mail', label: 'Mail' },
+      { app: 'irc', icon: 'irc', label: 'IRC Relay' },
+      { app: 'achievements', icon: 'trophy', label: 'Trophies' },
+      { app: 'terminal', icon: 'terminal', label: 'Console' },
+    ],
+  },
 ];
 
+/**
+ * Distinct 3-letter codes for the compact window strip. `app.slice(0,3)` was
+ * not injective — `store` and `stocks` both rendered as "STO", so two of the
+ * chips in a busy strip were indistinguishable.
+ */
+const APP_CODE: Record<AppType, string> = {
+  netmap: 'NET',
+  missions: 'CON',
+  logs: 'LOG',
+  investigation: 'INV',
+  vault: 'VLT',
+  store: 'SHP',
+  hardware: 'GWY',
+  stocks: 'MKT',
+  mail: 'MSG',
+  irc: 'IRC',
+  achievements: 'TRO',
+  terminal: 'TTY',
+};
+
 const SPEEDS = [1, 2, 4] as const;
+
+/**
+ * Returns a one-shot animation class whenever `value` changes, so credits /
+ * rep / heat visibly *react* instead of silently swapping digits. Direction
+ * matters: money going up should not look like heat going up.
+ */
+function useValueFlash(value: number): string {
+  const prev = useRef(value);
+  const [cls, setCls] = useState('');
+  useEffect(() => {
+    if (value === prev.current) return;
+    const up = value > prev.current;
+    prev.current = value;
+    setCls(up ? 'value-up' : 'value-down');
+    const t = setTimeout(() => setCls(''), 520);
+    return () => clearTimeout(t);
+  }, [value]);
+  return cls;
+}
 
 export function Taskbar() {
   const windows = useGameStore((s) => s.windows);
@@ -44,12 +120,19 @@ export function Taskbar() {
   const togglePause = useGameStore((s) => s.togglePause);
   const setSpeed = useGameStore((s) => s.setSpeed);
   const credits = useGameStore((s) => s.credits);
+  const unreadMail = useGameStore(
+    (s) => s.mail.filter((m) => !m.read && !m.archived && !m.outgoing).length,
+  );
   const rating = usePlayerStore((s) => s.rating);
   const heat = usePlayerStore((s) => s.heat);
   const toggleHotkeys = useUIStore((s) => s.toggleHotkeys);
   const pushToast = useUIStore((s) => s.pushToast);
   const crtEnabled = useUIStore((s) => s.crtEnabled);
   const toggleCrt = useUIStore((s) => s.toggleCrt);
+
+  const creditFlash = useValueFlash(credits);
+  const repFlash = useValueFlash(rating);
+  const heatFlash = useValueFlash(Math.round(heat));
 
   const doSave = () => {
     SoundEngine.uiClick();
@@ -76,52 +159,100 @@ export function Taskbar() {
     }
   };
 
+  // Past five open windows, titles truncate to unreadable stubs
+  // ("> darkm…", "> gat…"). Beyond that threshold the strip switches to
+  // compact chips carrying just the app tag, with the full title in the
+  // tooltip — legible at any count.
+  const compactStrip = windows.length > 5;
+
+  const badgeFor = (app: AppType): number =>
+    app === 'mail' ? unreadMail : 0;
+
   return (
     <div
-      className="fixed bottom-0 left-0 right-0 flex items-center px-3 font-mono z-[10000] gap-3"
+      className="fixed bottom-0 left-0 right-0 flex items-center px-3 font-mono z-[10000] gap-2"
       style={{
-        height: 36,
-        background: '#080a0d',
-        borderTop: '1px solid #1e2430',
+        height: 38,
+        background:
+          'linear-gradient(180deg, #0c0f14 0%, #080a0d 45%, #06080a 100%)',
+        borderTop: '1px solid #232b38',
+        boxShadow: '0 -1px 0 rgba(51,255,153,0.10)',
       }}
     >
-      <div className="text-primary font-bold text-sm tracking-[0.2em]">
-        PHANTOM<span className="text-muted">//</span>NODE
+      <div className="font-display text-primary font-bold text-[13px] tracking-[0.18em] leading-none pr-1">
+        PHANTOM<span className="text-primary-ghost">//</span>NODE
       </div>
 
-      <div className="flex items-center gap-1 pl-3 border-l border-border">
-        {APP_ICONS.map(({ app, icon, label }) => {
-          const win = windows.find((w) => w.app === app);
-          const isActive = !!win && !win.minimized && activeApp === win.id;
-          const isMinimized = !!win && win.minimized;
-          return (
-            <button
-              key={app}
-              type="button"
-              title={label}
-              onClick={() => {
-                SoundEngine.uiClick();
-                toggleAppFromLauncher(app);
-              }}
-              className={[
-                'w-7 h-6 flex items-center justify-center border transition-colors',
-                isActive
-                  ? 'border-primary text-primary bg-background'
-                  : isMinimized
-                    ? 'border-primary/60 text-primary/70 hover:text-primary hover:border-primary'
-                    : win
-                      ? 'border-primary text-primary'
-                      : 'border-border text-muted hover:text-primary hover:border-primary',
-              ].join(' ')}
+      {/* ── Launcher rail, grouped ─────────────────────────────────────── */}
+      <div className="flex items-stretch">
+        {GROUPS.map((group) => (
+          <div
+            key={group.key}
+            className="flex items-center gap-[3px] px-2.5 border-l border-border first:border-l-0"
+            style={{ borderLeftStyle: 'solid' }}
+          >
+            <span
+              className="type-micro text-border-hot tracking-[0.2em] pr-1 select-none hidden xl:inline"
+              aria-hidden
             >
-              <Icon name={icon} size={15} />
-            </button>
-          );
-        })}
+              {group.label}
+            </span>
+            {group.apps.map(({ app, icon, label }) => {
+              const win = windows.find((w) => w.app === app);
+              const isActive = !!win && !win.minimized && activeApp === win.id;
+              const isOpen = !!win && !win.minimized;
+              const isMinimized = !!win && win.minimized;
+              const badge = badgeFor(app);
+              return (
+                <button
+                  key={app}
+                  type="button"
+                  title={label}
+                  aria-label={label}
+                  aria-pressed={isOpen}
+                  onClick={() => {
+                    SoundEngine.uiClick();
+                    toggleAppFromLauncher(app);
+                  }}
+                  className={[
+                    'relative w-[26px] h-[24px] flex items-center justify-center border transition-colors',
+                    // The focused app is a SOLID block — the one state you must
+                    // be able to read from the corner of your eye.
+                    isActive
+                      ? 'border-primary bg-primary text-background'
+                      : isOpen
+                        ? 'border-primary text-primary bg-primary-ghost/25'
+                        : isMinimized
+                          ? `border-primary/45 ${group.tint} hover:text-primary hover:border-primary`
+                          : `border-border ${group.tint} hover:text-primary hover:border-primary hover:bg-surface`,
+                  ].join(' ')}
+                >
+                  <Icon name={icon} size={17} />
+                  {badge > 0 && (
+                    <span
+                      className="absolute -top-[3px] -right-[3px] min-w-[11px] h-[11px] px-[2px] flex items-center justify-center text-[8px] font-bold leading-none bg-accent text-background tabular-nums"
+                      title={`${badge} unread`}
+                    >
+                      {badge > 9 ? '9+' : badge}
+                    </span>
+                  )}
+                  {/* Open-window tick under the tile — survives the active fill. */}
+                  {isOpen && !isActive && (
+                    <span
+                      aria-hidden
+                      className="absolute bottom-[-1px] left-1/2 -translate-x-1/2 w-2 h-[2px] bg-primary"
+                    />
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        ))}
       </div>
 
+      {/* ── Open-window strip ──────────────────────────────────────────── */}
       <div
-        className="flex-1 flex items-center gap-1 overflow-hidden px-2"
+        className="flex-1 flex items-center gap-1 overflow-hidden px-2 min-w-0 border-l border-border"
         title="Scroll to cycle windows"
         onWheel={(e) => {
           if (e.deltaY === 0) return;
@@ -137,78 +268,99 @@ export function Taskbar() {
               type="button"
               onClick={() => toggleMinimize(w.id)}
               className={[
-                'px-2 h-6 border text-[10px] truncate max-w-[160px] tracking-wider',
+                'h-[22px] border text-[10px] tracking-wider flex items-center gap-1 flex-shrink-0 transition-colors',
+                compactStrip ? 'px-1.5' : 'px-2 max-w-[170px]',
                 isActive
-                  ? 'border-primary text-primary bg-background'
+                  ? 'border-primary text-primary bg-primary-ghost/30'
                   : w.minimized
                     ? 'border-border text-muted hover:text-primary hover:border-primary'
-                    : 'border-border text-accent hover:text-primary hover:border-primary',
+                    : 'border-border text-text hover:text-primary hover:border-primary',
               ].join(' ')}
-              title={w.title}
+              title={w.minimized ? `${w.title} (minimized)` : w.title}
             >
-              {w.minimized ? '· ' : '> '}
-              {w.title}
+              <span
+                className={
+                  w.minimized ? 'text-muted' : isActive ? 'text-primary' : 'text-primary-dim'
+                }
+                aria-hidden
+              >
+                {w.minimized ? '·' : '▸'}
+              </span>
+              {compactStrip ? (
+                <span className="tracking-[0.1em]">{APP_CODE[w.app]}</span>
+              ) : (
+                <span className="truncate">{w.title}</span>
+              )}
             </button>
           );
         })}
       </div>
 
-      <div className="flex items-center gap-1 border-l border-border pl-3">
+      {/* ── Transport + system toggles ─────────────────────────────────── */}
+      <div className="flex items-center gap-1 border-l border-border pl-2.5">
         <button
           type="button"
           title="Pause / Resume (Space)"
+          aria-label="Pause or resume"
           onClick={() => {
             SoundEngine.uiClick();
             togglePause();
           }}
           className={[
-            'w-7 h-6 flex items-center justify-center text-[10px] border tracking-widest',
+            'w-7 h-[24px] flex items-center justify-center text-[10px] border tracking-widest transition-colors',
             paused
-              ? 'border-[#ffaa00] text-[#ffaa00]'
+              ? 'border-warn text-warn bg-warn/10'
               : 'border-border text-muted hover:text-primary hover:border-primary',
           ].join(' ')}
         >
-          {paused ? '▶' : '||'}
+          {paused ? '▶' : '❚❚'}
         </button>
-        {SPEEDS.map((s) => (
-          <button
-            key={s}
-            type="button"
-            onClick={() => {
-              SoundEngine.uiClick();
-              setSpeed(s);
-            }}
-            className={[
-              'w-7 h-6 flex items-center justify-center text-[10px] border tracking-widest',
-              speed === s && !paused
-                ? 'border-primary text-primary glow-green'
-                : 'border-border text-muted hover:text-primary hover:border-primary',
-            ].join(' ')}
-            title={`Speed ${s}×`}
-          >
-            {s}×
-          </button>
-        ))}
+        <div className="flex items-center">
+          {SPEEDS.map((s) => {
+            const on = speed === s && !paused;
+            return (
+              <button
+                key={s}
+                type="button"
+                onClick={() => {
+                  SoundEngine.uiClick();
+                  setSpeed(s);
+                }}
+                className={[
+                  'w-[26px] h-[24px] flex items-center justify-center text-[10px] border -ml-px first:ml-0 tracking-wider transition-colors',
+                  on
+                    ? 'border-primary text-background bg-primary z-10'
+                    : 'border-border text-muted hover:text-primary hover:border-primary',
+                ].join(' ')}
+                title={`Speed ${s}×`}
+                aria-pressed={on}
+              >
+                {s}×
+              </button>
+            );
+          })}
+        </div>
         <button
           type="button"
           title="Save state"
+          aria-label="Save state"
           onClick={doSave}
-          className="w-7 h-6 flex items-center justify-center text-[10px] border border-border text-muted hover:text-accent hover:border-accent tracking-widest"
+          className="w-7 h-[24px] flex items-center justify-center text-[11px] border border-border text-muted hover:text-accent hover:border-accent transition-colors"
         >
           ⤓
         </button>
         <button
           type="button"
-          title={crtEnabled ? 'CRT scanline: ON' : 'CRT scanline: OFF'}
+          title={crtEnabled ? 'CRT effects: ON' : 'CRT effects: OFF'}
           aria-pressed={crtEnabled}
           onClick={() => {
             SoundEngine.uiClick();
             toggleCrt();
           }}
           className={[
-            'w-7 h-6 flex items-center justify-center text-[10px] border tracking-widest',
+            'w-9 h-[24px] flex items-center justify-center text-[9px] border tracking-[0.12em] transition-colors',
             crtEnabled
-              ? 'border-primary text-primary'
+              ? 'border-primary text-primary bg-primary-ghost/25'
               : 'border-border text-muted hover:text-accent hover:border-accent',
           ].join(' ')}
         >
@@ -216,36 +368,49 @@ export function Taskbar() {
         </button>
         <button
           type="button"
-          title="Help / hotkeys"
+          title="Help / hotkeys (?)"
+          aria-label="Help and hotkeys"
           onClick={() => {
             SoundEngine.uiClick();
             toggleHotkeys();
           }}
-          className="w-7 h-6 flex items-center justify-center text-[10px] border border-border text-muted hover:text-accent hover:border-accent tracking-widest"
+          className="w-7 h-[24px] flex items-center justify-center text-[11px] border border-border text-muted hover:text-accent hover:border-accent transition-colors"
         >
           ?
         </button>
       </div>
 
-      <div className="flex items-center gap-4 text-[11px]">
-        <span
+      {/* ── Status cluster ─────────────────────────────────────────────────
+          Three tiers of hierarchy: the clock is the loudest (it is the
+          pressure), credits second (it is the score), heat/rep are ambient
+          until they matter. */}
+      <div className="flex items-center gap-3 border-l border-border pl-3">
+        <Stat
+          label="HEAT"
+          value={Math.round(heat).toString().padStart(2, '0')}
+          className={heatFlash}
+          tone={heat >= 67 ? 'danger' : heat >= 34 ? 'warn' : 'idle'}
           title="Law-enforcement heat — carries across hacks, speeds the trace, decays slowly. Runs hot and they burn your best tool."
-          className={
-            heat >= 67
-              ? 'text-danger glow-text-red'
-              : heat >= 34
-                ? 'text-[#ffaa00]'
-                : 'text-muted'
-          }
+        />
+        <Stat
+          label="REP"
+          value={rating.toString().padStart(2, '0')}
+          className={repFlash}
+          tone="idle"
+          title="Reputation — gates which contracts you are offered."
+        />
+        <span
+          className={`font-display text-[15px] font-semibold leading-none tabular-nums text-accent ${creditFlash}`}
+          title="Credits on hand"
         >
-          HEAT {Math.round(heat).toString().padStart(2, '0')}
+          ¢{credits.toLocaleString()}
         </span>
-        <span className="text-accent">REP {rating.toString().padStart(2, '0')}</span>
-        <span className="text-accent">¢ {credits.toLocaleString()}</span>
         <span
           className={[
-            'font-display text-[15px] font-semibold leading-none tabular-nums',
-            paused ? 'text-primary opacity-50' : 'text-primary glow-text-green',
+            'font-display text-[16px] font-semibold leading-none tabular-nums pl-1',
+            paused
+              ? 'text-warn opacity-70'
+              : 'text-primary glow-text-green phosphor',
           ].join(' ')}
           title="Gateway clock — 1 tick = 1 in-game minute"
         >
@@ -253,5 +418,35 @@ export function Taskbar() {
         </span>
       </div>
     </div>
+  );
+}
+
+function Stat({
+  label,
+  value,
+  tone,
+  title,
+  className = '',
+}: {
+  label: string;
+  value: string;
+  tone: 'idle' | 'warn' | 'danger';
+  title: string;
+  className?: string;
+}) {
+  const toneCls =
+    tone === 'danger'
+      ? 'text-danger glow-text-red'
+      : tone === 'warn'
+        ? 'text-trace-warm'
+        : 'text-text';
+  return (
+    <span
+      className="flex items-baseline gap-1 leading-none tabular-nums"
+      title={title}
+    >
+      <span className="type-micro text-muted tracking-[0.16em]">{label}</span>
+      <span className={`text-[11px] ${toneCls} ${className}`}>{value}</span>
+    </span>
   );
 }

@@ -1,7 +1,15 @@
-import { type ReactNode, useCallback, useRef } from 'react';
+import { type ReactNode, useCallback, useRef, useState } from 'react';
 import type { WindowState } from '../../types/game';
 import { useGameStore } from '../../store/gameStore';
 import { SoundEngine } from '../../engine/SoundEngine';
+import {
+  desktopRect,
+  readZoom,
+  rectForZone,
+  zoneFor,
+  type Rect,
+  type SnapZone,
+} from './layout';
 
 interface WindowProps {
   windowState: WindowState;
@@ -11,21 +19,21 @@ interface WindowProps {
 }
 
 /**
- * Reads the current CSS `zoom` from <html>. The pointer event clientX/Y are
- * reported in *unzoomed* pixels, but the window's `left/top` and `width/height`
- * are in CSS pixels that get magnified by the zoom factor. Without dividing by
- * zoom, every pixel of cursor movement becomes `zoom` pixels of motion — so on
- * a 4K monitor (zoom = 2.4) the window flies offscreen and the runaway
- * re-renders can lock the tab. Reading on demand keeps it cheap and correct
- * even when the user resizes mid-drag.
+ * The pointer event clientX/Y are reported in *unzoomed* pixels, but the
+ * window's `left/top` and `width/height` are in CSS pixels that get magnified
+ * by the `zoom` from `useScreenZoom`. Without dividing by zoom, every pixel of
+ * cursor movement becomes `zoom` pixels of motion — so on a 4K monitor
+ * (zoom = 2.4) the window flies offscreen and the runaway re-renders can lock
+ * the tab. Reading on demand keeps it cheap and correct even when the user
+ * resizes mid-drag.
  */
-function getZoom(): number {
-  const z = parseFloat(getComputedStyle(document.documentElement).zoom || '1');
-  return Number.isFinite(z) && z > 0 ? z : 1;
-}
+const getZoom = readZoom;
 
 const MIN_W = 280;
 const MIN_H = 160;
+
+/** Which dimensions a given grip edits. */
+type Grip = 'se' | 'e' | 's';
 
 export function Window({
   windowState,
@@ -37,6 +45,9 @@ export function Window({
   const resizeWindow = useGameStore((s) => s.resizeWindow);
   const minimizeWindow = useGameStore((s) => s.minimizeWindow);
   const activeApp = useGameStore((s) => s.activeApp);
+
+  // Live snap-zone preview. Purely visual — the commit happens on pointerup.
+  const [snapPreview, setSnapPreview] = useState<Rect | null>(null);
 
   // Latest window geometry, used inside pointer handlers without re-binding
   // them when the state updates. Without these refs we'd close over stale
@@ -51,6 +62,7 @@ export function Window({
     startY: number;
     zoom: number;
     pointerId: number;
+    zone: SnapZone;
   } | null>(null);
 
   const resizeState = useRef<{
@@ -60,6 +72,7 @@ export function Window({
     startH: number;
     zoom: number;
     pointerId: number;
+    grip: Grip;
   } | null>(null);
 
   const onDragPointerDown = useCallback(
@@ -77,6 +90,7 @@ export function Window({
         startY: geom.current.y,
         zoom: getZoom(),
         pointerId: e.pointerId,
+        zone: null,
       };
       e.currentTarget.setPointerCapture(e.pointerId);
     },
@@ -100,6 +114,16 @@ export function Window({
       if (nx !== geom.current.x || ny !== geom.current.y) {
         moveWindow(geom.current.id, nx, ny);
       }
+
+      // Arm / disarm the snap zone under the *pointer* (not the window box) so
+      // the gesture matches every other tiling OS the player already knows.
+      const d = desktopRect(s.zoom);
+      const zone = zoneFor(e.clientX / s.zoom, e.clientY / s.zoom, d);
+      if (zone !== s.zone) {
+        s.zone = zone;
+        setSnapPreview(zone ? rectForZone(zone, d) : null);
+        if (zone) SoundEngine.uiClick();
+      }
     },
     [moveWindow],
   );
@@ -113,13 +137,20 @@ export function Window({
       } catch {
         /* already released */
       }
+      // Commit the armed snap, if any.
+      if (s.zone) {
+        const r = rectForZone(s.zone, desktopRect(s.zoom));
+        moveWindow(geom.current.id, r.x, r.y);
+        resizeWindow(geom.current.id, r.width, r.height);
+      }
+      setSnapPreview(null);
       dragState.current = null;
     },
-    [],
+    [moveWindow, resizeWindow],
   );
 
-  const onResizePointerDown = useCallback(
-    (e: React.PointerEvent<HTMLDivElement>) => {
+  const makeResizeDown = useCallback(
+    (grip: Grip) => (e: React.PointerEvent<HTMLDivElement>) => {
       if (e.button !== 0) return;
       e.preventDefault();
       e.stopPropagation();
@@ -131,6 +162,7 @@ export function Window({
         startH: geom.current.height,
         zoom: getZoom(),
         pointerId: e.pointerId,
+        grip,
       };
       e.currentTarget.setPointerCapture(e.pointerId);
     },
@@ -143,8 +175,10 @@ export function Window({
       if (!s || s.pointerId !== e.pointerId) return;
       const dx = (e.clientX - s.startClientX) / s.zoom;
       const dy = (e.clientY - s.startClientY) / s.zoom;
-      const w = Math.max(MIN_W, s.startW + dx);
-      const h = Math.max(MIN_H, s.startH + dy);
+      const w =
+        s.grip === 's' ? s.startW : Math.max(MIN_W, s.startW + dx);
+      const h =
+        s.grip === 'e' ? s.startH : Math.max(MIN_H, s.startH + dy);
       if (w !== geom.current.width || h !== geom.current.height) {
         resizeWindow(geom.current.id, w, h);
       }
@@ -166,95 +200,190 @@ export function Window({
     [],
   );
 
+  /** Double-clicking the title bar toggles maximise / restore. */
+  const lastGeom = useRef<Rect | null>(null);
+  const onTitleDoubleClick = useCallback(() => {
+    const z = getZoom();
+    const d = desktopRect(z);
+    const g = geom.current;
+    const isMax =
+      Math.abs(g.width - d.width) < 4 && Math.abs(g.height - d.height) < 4;
+    SoundEngine.uiClick();
+    if (isMax && lastGeom.current) {
+      const r = lastGeom.current;
+      moveWindow(g.id, r.x, r.y);
+      resizeWindow(g.id, r.width, r.height);
+      lastGeom.current = null;
+    } else {
+      lastGeom.current = {
+        x: g.x,
+        y: g.y,
+        width: g.width,
+        height: g.height,
+      };
+      moveWindow(g.id, d.x, d.y);
+      resizeWindow(g.id, d.width, d.height);
+    }
+  }, [moveWindow, resizeWindow]);
+
   if (windowState.minimized) return null;
 
   const isActive = activeApp === windowState.id;
-  const titleColor = isActive ? 'text-primary' : 'text-muted';
 
   return (
-    <div
-      onMouseDown={onFocus}
-      style={{
-        position: 'absolute',
-        left: windowState.x,
-        top: windowState.y,
-        width: windowState.width,
-        height: windowState.height,
-        zIndex: windowState.zIndex,
-        boxShadow: isActive
-          ? 'inset 0 0 0 1px rgba(0,255,136,0.20)'
-          : undefined,
-      }}
-      className="bg-surface border border-border font-mono text-text flex flex-col select-none"
-    >
-      <div
-        onPointerDown={onDragPointerDown}
-        onPointerMove={onDragPointerMove}
-        onPointerUp={onDragPointerUp}
-        onPointerCancel={onDragPointerUp}
-        className="flex items-center justify-between h-7 px-2 cursor-move flex-shrink-0 touch-none"
-        style={{
-          background: '#0d1117',
-          borderBottom: '1px solid #1e2430',
-        }}
-      >
-        <div className="flex items-center gap-1.5">
-          <button
-            type="button"
-            onPointerDown={(e) => e.stopPropagation()}
-            onClick={(e) => {
-              e.stopPropagation();
-              SoundEngine.uiClick();
-              onClose();
-            }}
-            className="w-[8px] h-[8px] hover:opacity-100 opacity-90"
-            style={{ background: '#ff3355' }}
-            aria-label="Close"
-          />
-          <button
-            type="button"
-            onPointerDown={(e) => e.stopPropagation()}
-            onClick={(e) => {
-              e.stopPropagation();
-              SoundEngine.uiClick();
-              minimizeWindow(windowState.id);
-            }}
-            className="w-[8px] h-[8px] hover:opacity-100 opacity-90"
-            style={{ background: '#ffaa00' }}
-            aria-label="Minimize"
-          />
-          <span
-            className="w-[8px] h-[8px] opacity-60"
-            style={{ background: '#00ff88' }}
-            aria-hidden="true"
-          />
-        </div>
-        <span
-          className={`${titleColor} font-display text-[11px] font-semibold tracking-[0.18em] uppercase pointer-events-none`}
-        >
-          {windowState.title}
-        </span>
-        <span className="text-[9px] text-muted tracking-widest min-w-[40px] text-right pointer-events-none">
-          {windowState.app}
-        </span>
-      </div>
-      <div className="flex-1 overflow-auto p-3 text-xs bg-surface">
-        {children}
-      </div>
+    <>
+      {/* Snap-zone preview — rendered by whichever window is being dragged. */}
+      {snapPreview && (
+        <div
+          className="snap-ghost"
+          style={{
+            left: snapPreview.x,
+            top: snapPreview.y,
+            width: snapPreview.width,
+            height: snapPreview.height,
+          }}
+        />
+      )}
 
-      {/* Resize handle — bottom-right corner */}
       <div
-        onPointerDown={onResizePointerDown}
-        onPointerMove={onResizePointerMove}
-        onPointerUp={onResizePointerUp}
-        onPointerCancel={onResizePointerUp}
-        title="Drag to resize"
-        className="absolute bottom-0 right-0 w-4 h-4 cursor-nwse-resize z-10 touch-none"
+        onMouseDown={onFocus}
         style={{
-          background:
-            'linear-gradient(135deg, transparent 0%, transparent 50%, #1e2430 50%, #1e2430 60%, transparent 60%, transparent 70%, #1e2430 70%, #1e2430 80%, transparent 80%)',
+          position: 'absolute',
+          left: windowState.x,
+          top: windowState.y,
+          width: windowState.width,
+          height: windowState.height,
+          zIndex: windowState.zIndex,
+          // Unfocused windows recede: they desaturate and dim. Deliberately
+          // NOT `opacity` — a translucent window lets the windows *underneath*
+          // show through it, which reads as a rendering fault rather than as
+          // depth. `filter` dims while keeping the panel fully opaque.
+          filter: isActive ? undefined : 'saturate(0.45) brightness(0.68)',
+          transition: 'filter 120ms linear',
         }}
-      />
-    </div>
+        className={[
+          'window-open bg-surface border font-mono text-text flex flex-col select-none',
+          isActive ? 'border-border-hot elev-raised' : 'border-border elev-flat',
+        ].join(' ')}
+      >
+        <div
+          onPointerDown={onDragPointerDown}
+          onPointerMove={onDragPointerMove}
+          onPointerUp={onDragPointerUp}
+          onPointerCancel={onDragPointerUp}
+          onDoubleClick={onTitleDoubleClick}
+          title="Drag to move · double-click to maximise · drag to a screen edge to snap"
+          className="relative flex items-center justify-between h-7 pl-2 pr-1 cursor-move flex-shrink-0 touch-none"
+          style={{
+            background: isActive
+              ? 'linear-gradient(180deg, #131a22 0%, #0d1117 100%)'
+              : '#0b0e13',
+            borderBottom: `1px solid ${isActive ? '#2f3d4f' : '#1a212b'}`,
+          }}
+        >
+          {/* Focus rail — the loud, unmissable "this one is live" signal. */}
+          <span
+            aria-hidden
+            className="absolute left-0 right-0 top-0 h-[2px] pointer-events-none"
+            style={{
+              background: isActive
+                ? 'linear-gradient(90deg, #33ff99 0%, #33ff99 34%, rgba(51,255,153,0.15) 100%)'
+                : 'transparent',
+            }}
+          />
+
+          {/* Title, left-aligned behind a live marker. It used to be centred
+              with a redundant 3-letter app tag on the left; the two collided
+              on narrow windows and said the same thing twice. */}
+          <span className="flex items-center gap-1.5 min-w-0 pointer-events-none">
+            <span
+              aria-hidden
+              className={isActive ? 'text-primary' : 'text-border-hot'}
+              style={{ fontSize: 9, lineHeight: 1 }}
+            >
+              ◆
+            </span>
+            <span
+              className={[
+                'font-display text-[11px] font-semibold tracking-[0.2em] uppercase truncate',
+                isActive ? 'text-primary glow-text-green' : 'text-muted',
+              ].join(' ')}
+            >
+              {windowState.title}
+            </span>
+          </span>
+
+          {/* Terminal-native controls. The macOS traffic lights were the only
+              piece of borrowed OS grammar left in the shell. */}
+          <div className="flex items-center gap-0.5">
+            <button
+              type="button"
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={(e) => {
+                e.stopPropagation();
+                SoundEngine.uiClick();
+                minimizeWindow(windowState.id);
+              }}
+              className="w-5 h-5 flex items-center justify-center type-micro text-muted hover:text-warn hover:bg-surface-raised leading-none"
+              aria-label="Minimize"
+              title="Minimize"
+            >
+              –
+            </button>
+            <button
+              type="button"
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={(e) => {
+                e.stopPropagation();
+                SoundEngine.uiClick();
+                onClose();
+              }}
+              className="w-5 h-5 flex items-center justify-center type-micro text-muted hover:text-danger hover:bg-danger/15 leading-none"
+              aria-label="Close"
+              title="Close"
+            >
+              ×
+            </button>
+          </div>
+        </div>
+
+        <div className="flex-1 overflow-auto p-3 text-xs bg-surface">
+          {children}
+        </div>
+
+        {/* Resize grips — corner plus both edges. The edges are invisible
+            4px strips; only the corner is drawn. */}
+        <div
+          onPointerDown={makeResizeDown('e')}
+          onPointerMove={onResizePointerMove}
+          onPointerUp={onResizePointerUp}
+          onPointerCancel={onResizePointerUp}
+          className="absolute top-7 bottom-4 right-0 w-1 cursor-ew-resize z-10 touch-none"
+        />
+        <div
+          onPointerDown={makeResizeDown('s')}
+          onPointerMove={onResizePointerMove}
+          onPointerUp={onResizePointerUp}
+          onPointerCancel={onResizePointerUp}
+          className="absolute bottom-0 left-0 right-4 h-1 cursor-ns-resize z-10 touch-none"
+        />
+        <div
+          onPointerDown={makeResizeDown('se')}
+          onPointerMove={onResizePointerMove}
+          onPointerUp={onResizePointerUp}
+          onPointerCancel={onResizePointerUp}
+          title="Drag to resize"
+          className="absolute bottom-0 right-0 w-4 h-4 cursor-nwse-resize z-10 touch-none"
+          style={{
+            background:
+              'linear-gradient(135deg, transparent 0%, transparent 52%, ' +
+              `${isActive ? '#0f8f5a' : '#232b38'} 52%, ${isActive ? '#0f8f5a' : '#232b38'} 62%, ` +
+              'transparent 62%, transparent 74%, ' +
+              `${isActive ? '#0f8f5a' : '#232b38'} 74%, ${isActive ? '#0f8f5a' : '#232b38'} 84%, ` +
+              'transparent 84%)',
+          }}
+        />
+      </div>
+    </>
   );
 }
