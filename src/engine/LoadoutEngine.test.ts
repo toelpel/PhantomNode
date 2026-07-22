@@ -9,6 +9,7 @@ const hw = (over: Partial<PlayerHardware> = {}): PlayerHardware => ({
   modemSpeed: 4,
   encryption: 1,
   scanner: 1,
+  sensor: 0,
   gpu: 0,
   ...over,
 });

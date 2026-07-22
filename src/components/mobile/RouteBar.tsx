@@ -7,6 +7,7 @@ import {
   routeFamiliarityMultiplier,
 } from '../../store/nemesisStore';
 import { TraceEngine } from '../../engine/TraceEngine';
+import { BackdoorEngine } from '../../engine/BackdoorEngine';
 import { SoundEngine } from '../../engine/SoundEngine';
 import { getServerById } from '../../data/servers';
 import { LoadoutPicker } from '../hacking/LoadoutPicker';
@@ -29,6 +30,7 @@ export function RouteBar() {
   const activeMission = useGameStore((s) => s.activeMission);
   const openPhishing = useUIStore((s) => s.openPhishing);
   const histogram = useNemesisStore((s) => s.hopHistogram);
+  const currentTick = useGameStore((s) => s.clock.tick);
 
   const connected = !!session?.connected;
   const targetId = route[route.length - 1];
@@ -38,10 +40,18 @@ export function RouteBar() {
   const { overBudget } = useLoadoutBudget();
   const canConnect = route.length >= 2 && !connected && !overBudget;
 
-  const ownedHops = route
+  // Hops you still hold a live foothold on slow the trace further — the same
+  // count `startHack` applies. (This used to read `server.owned`, which is only
+  // ever your gateway, and the gateway isn't in this slice: always 0.)
+  const controlledHops = route
     .slice(1, -1)
-    .filter((id) => servers.find((s) => s.id === id)?.owned).length;
-  const mitigation = TraceEngine.routeMitigation(route.length, ownedHops);
+    .filter((id) =>
+      BackdoorEngine.isLive(
+        servers.find((s) => s.id === id)?.backdoor,
+        currentTick,
+      ),
+    ).length;
+  const mitigation = TraceEngine.routeMitigation(route.length, controlledHops);
   const familiarity = routeFamiliarityMultiplier(route, histogram);
   const netFactor = mitigation * familiarity;
   const monitoredCount = route.filter(
@@ -101,8 +111,8 @@ export function RouteBar() {
           <div className="flex items-center justify-between mb-2 type-micro">
             <span className="text-muted tracking-wider">
               DEPTH {Math.max(0, route.length - 1)} · TRACE ×{netFactor.toFixed(2)}
-              {ownedHops > 0 && (
-                <span className="text-primary"> · {ownedHops} owned</span>
+              {controlledHops > 0 && (
+                <span className="text-primary"> · ⌂ {controlledHops} held</span>
               )}
             </span>
             {monitoredCount > 0 && (

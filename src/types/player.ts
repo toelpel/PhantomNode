@@ -12,6 +12,14 @@ export interface PlayerHardware {
    */
   scanner: number;
   /**
+   * Passive Traffic Monitor, 0..SENSOR_MAX. Decides how far from your gateway
+   * you register other operators, and how much of them resolves — a blip, a
+   * handle, whether they're neutral traffic or a rival hunting your contract.
+   * Gates the INFORMATION only; cover traffic works on you either way.
+   * See `engine/SensorEngine`.
+   */
+  sensor: number;
+  /**
    * Discrete GPU tier, 0..GPU_MAX. 0 = no discrete GPU (starter gateway).
    * Only a handful of high-end tools (GPU-accelerated crackers, adaptive
    * AI-Disrupters) demand it — see `Software.gpuCost` and RequirementsEngine.

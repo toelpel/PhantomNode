@@ -1,4 +1,5 @@
 import { useGameStore } from '../../store/gameStore';
+import { AppHeader, HeaderPill } from '../ui/AppHeader';
 import { usePlayerStore } from '../../store/playerStore';
 import { SoundEngine } from '../../engine/SoundEngine';
 import {
@@ -6,9 +7,12 @@ import {
   SCANNER_RANGE_BY_LEVEL,
   SCANNER_PROBE_TICKS_BY_LEVEL,
 } from '../../engine/DiscoveryEngine';
+import { TraceEngine } from '../../engine/TraceEngine';
+import * as SensorEngine from '../../engine/SensorEngine';
 import type { PlayerHardware } from '../../types/player';
 import { HARDWARE_CAPS } from '../../store/playerStore';
-import { MAX_LOADOUT_SLOTS } from '../../engine/LoadoutEngine';
+import { LoadoutEngine, MAX_LOADOUT_SLOTS } from '../../engine/LoadoutEngine';
+import { RequirementsEngine } from '../../engine/RequirementsEngine';
 
 type Slot = keyof PlayerHardware;
 
@@ -26,8 +30,20 @@ const ROWS: Array<{ slot: Slot; label: string; max: number; format: (v: number) 
   { slot: 'cpuLevel', label: 'CPU LEVEL', max: CAPS.cpuLevel, format: (v) => `Level ${v}` },
   { slot: 'gpu', label: 'GPU', max: CAPS.gpu, format: (v) => (v === 0 ? 'none' : `Level ${v}`) },
   { slot: 'ramGb', label: 'RAM', max: CAPS.ramGb, format: (v) => `${v} GB` },
-  { slot: 'modemSpeed', label: 'MODEM', max: CAPS.modemSpeed, format: (v) => `Level ${v}` },
-  { slot: 'encryption', label: 'ENCRYPTION', max: CAPS.encryption, format: (v) => `Level ${v}` },
+  {
+    slot: 'modemSpeed',
+    label: 'MODEM',
+    max: CAPS.modemSpeed,
+    format: (v) =>
+      `L${v} · BW ${v} · −${Math.round((1 - TraceEngine.modemTransferFactor(v)) * 100)}% trace per file copied`,
+  },
+  {
+    slot: 'encryption',
+    label: 'ENCRYPTION',
+    max: CAPS.encryption,
+    format: (v) =>
+      `L${v} · −${Math.round((1 - TraceEngine.encryptionMitigation(v)) * 100)}% trace against you`,
+  },
   {
     slot: 'scanner',
     label: 'SCANNER',
@@ -35,7 +51,25 @@ const ROWS: Array<{ slot: Slot; label: string; max: number; format: (v: number) 
     format: (v) =>
       `L${v} · ${SCANNER_RANGE_BY_LEVEL[v] ?? 1}-hop reach · ${SCANNER_PROBE_TICKS_BY_LEVEL[v] ?? 30}t probe`,
   },
+  {
+    slot: 'sensor',
+    label: 'TRAFFIC MONITOR',
+    max: CAPS.sensor,
+    format: (v) => {
+      const range = SensorEngine.rangeForLevel(v);
+      const reach = range === Infinity ? 'whole map' : `${range}-hop`;
+      return `L${v} · ${reach} · ${SENSOR_DETAIL_LABEL[SensorEngine.detailForLevel(v)]}`;
+    },
+  },
 ];
+
+/** What each resolution tier actually tells you about a contact. */
+const SENSOR_DETAIL_LABEL: Record<SensorEngine.SensorDetail, string> = {
+  blip: 'blips only',
+  handle: 'handles',
+  stance: 'neutral vs. rival',
+  intent: 'target + ETA',
+};
 
 function bar(level: number, max: number, scale: number = 5) {
   const fillCount = Math.min(scale, Math.round((level / max) * scale));
@@ -61,23 +95,25 @@ export function HardwareManager() {
     SoundEngine.creditGain();
   };
 
-  const ramFactor = Math.log2(hardware.ramGb) + 1;
-  const hackSpeed = Math.round(
-    (hardware.cpuLevel * hardware.modemSpeed * 25 + ramFactor * 8) - 60,
+  // What the gateway can actually supply — the same numbers RequirementsEngine
+  // checks a tool against. (This panel used to print a "hack speed +N%" figure
+  // computed from cpu × modem that NOTHING in the game read; nothing runs
+  // faster for owning a better CPU, so quoting a speed-up was a lie.)
+  const cap = RequirementsEngine.capacity(hardware);
+  // Quote the number the engine actually applies, not the old fictional
+  // "level × 20%" (which claimed +160% at L8 and did nothing at all).
+  const traceResist = Math.round(
+    (1 - TraceEngine.encryptionMitigation(hardware.encryption)) * 100,
   );
-  const traceResist = Math.round(hardware.encryption * 20);
-  const toolCap = Math.floor(hardware.ramGb / 4);
+  // The real loadout cap comes from CPU slots (LoadoutEngine), not from RAM —
+  // this line used to claim `ramGb / 4`, which matched nothing.
+  const toolCap = LoadoutEngine.capFor(hardware);
 
   return (
     <div className="font-mono text-xs h-full flex flex-col">
-      <div className="border-b border-border pb-2 mb-3">
-        <div className="flex items-center justify-between">
-          <span className="text-primary tracking-[0.2em]">
-            GATEWAY HARDWARE
-          </span>
-          <span className="text-muted text-[10px]">TRINITY MK.II</span>
-        </div>
-      </div>
+      <AppHeader title="Gateway Hardware">
+        <HeaderPill tone="muted">TRINITY MK.II</HeaderPill>
+      </AppHeader>
 
       <div className="space-y-2 mb-4">
         {ROWS.map(({ slot, label, max, format }) => {
@@ -121,15 +157,17 @@ export function HardwareManager() {
       <div className="border-t border-border pt-2 text-[10px] text-muted">
         <div className="text-primary tracking-widest mb-1">PERFORMANCE</div>
         <div className="flex justify-between">
-          <span>Hack speed</span>
+          <span>Compute budget</span>
           <span className="text-accent">
-            {hackSpeed > 0 ? '+' : ''}
-            {hackSpeed}% vs default
+            {cap.cpu} CPU · {cap.ram} GB RAM · BW {cap.bandwidth}
+            {cap.gpu > 0 ? ` · GPU ${cap.gpu}` : ''}
           </span>
         </div>
         <div className="flex justify-between">
           <span>Trace resist</span>
-          <span className="text-accent">+{traceResist}%</span>
+          <span className="text-accent">
+            −{traceResist}% trace speed (live + escalation)
+          </span>
         </div>
         <div className="flex justify-between">
           <span>Tool capacity</span>
@@ -146,6 +184,18 @@ export function HardwareManager() {
           <span>Probe duration</span>
           <span className="text-accent">
             {DiscoveryEngine.probeTicksForLevel(hardware.scanner)} ticks per ghost
+          </span>
+        </div>
+        <div className="flex justify-between">
+          <span>Traffic monitor</span>
+          <span className="text-accent">
+            {SensorEngine.rangeForLevel(hardware.sensor) === Infinity
+              ? 'whole map'
+              : `${SensorEngine.rangeForLevel(hardware.sensor)} hop${
+                  SensorEngine.rangeForLevel(hardware.sensor) === 1 ? '' : 's'
+                } from gateway`}
+            {' · '}
+            {SENSOR_DETAIL_LABEL[SensorEngine.detailForLevel(hardware.sensor)]}
           </span>
         </div>
       </div>

@@ -31,6 +31,7 @@ describe('playerStore.usableSoftware loadout filtering (L1)', () => {
         modemSpeed: 4,
         encryption: 1,
         scanner: 1,
+        sensor: 0,
         gpu: 0,
       },
     });

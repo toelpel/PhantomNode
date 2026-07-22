@@ -113,6 +113,13 @@ export interface HackSession {
    *  bypass phases (Connecting jumps straight to `access`). */
   skipBypass: boolean;
   /**
+   * Hops that ran under another operator's cover traffic when this session
+   * started. Captured at connect time — the agents have wandered off by the
+   * time you disconnect — so completion can keep those hops out of the FSB's
+   * fingerprint histogram. See engine/AgentEngine.
+   */
+  coveredHops: string[];
+  /**
    * True once the active contract's actual objective has been performed this
    * session (the right file copied, the record deleted, the wire sent, …).
    * Free-roam means reaching `access` no longer implies the deed is done, so

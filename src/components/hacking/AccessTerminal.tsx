@@ -6,7 +6,7 @@ import { getServerById } from '../../data/servers';
 import { MissionEngine } from '../../engine/MissionEngine';
 import { MasteryEngine } from '../../engine/MasteryEngine';
 import { LootForge } from '../../engine/LootForge';
-import { ACTION_TRACE_COST } from '../../engine/TraceEngine';
+import { ACTION_TRACE_COST, TraceEngine } from '../../engine/TraceEngine';
 import { FileSystemEngine } from '../../engine/FileSystemEngine';
 import { ShellEngine, type ShellLine } from '../../engine/ShellEngine';
 import { SoundEngine } from '../../engine/SoundEngine';
@@ -183,8 +183,15 @@ export function AccessTerminal() {
     // A noisy op pings the trace: copying data is a `download`, writing to the
     // box (delete / plant / drain / trace) is a `deed`. Reading is free — that's
     // the hybrid model, browsing is cheap and *doing* things costs.
+    // A fatter modem pulls a copy faster, so the download spike shrinks with
+    // throughput; a write is a write, and stays full price.
     bumpTrace(
-      asset.kind === 'file' ? ACTION_TRACE_COST.download : ACTION_TRACE_COST.deed,
+      asset.kind === 'file'
+        ? ACTION_TRACE_COST.download *
+            TraceEngine.modemTransferFactor(
+              usePlayerStore.getState().hardware.modemSpeed,
+            )
+        : ACTION_TRACE_COST.deed,
     );
     const isObjective =
       !!activeMission && isRightTarget && asset.forMissionId === activeMission.id;

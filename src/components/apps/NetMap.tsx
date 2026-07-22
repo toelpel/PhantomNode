@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { AppHeader, HeaderPill } from '../ui/AppHeader';
 import { useNetworkStore } from '../../store/networkStore';
 import { useGameStore } from '../../store/gameStore';
 import { usePlayerStore } from '../../store/playerStore';
@@ -6,14 +7,24 @@ import { SoundEngine } from '../../engine/SoundEngine';
 import { TraceEngine } from '../../engine/TraceEngine';
 import { DiscoveryEngine } from '../../engine/DiscoveryEngine';
 import { BackdoorEngine } from '../../engine/BackdoorEngine';
+import * as AgentEngine from '../../engine/AgentEngine';
+import * as SensorEngine from '../../engine/SensorEngine';
 import { ArchetypeEngine } from '../../engine/ArchetypeEngine';
 import { PhishingEngine } from '../../engine/PhishingEngine';
 import { LoadoutPicker } from '../hacking/LoadoutPicker';
 import { useLoadoutBudget } from '../hacking/useLoadoutBudget';
 import { SECTOR_META } from '../../types/sector';
-import { useNemesisStore, isHopMonitored } from '../../store/nemesisStore';
+import {
+  useNemesisStore,
+  isHopMonitored,
+  hopWear,
+  linkWear,
+  hopTracePenalty,
+  routeFamiliarityMultiplier,
+  MONITOR_THRESHOLD,
+} from '../../store/nemesisStore';
 import { useUIStore } from '../../store/uiStore';
-import type { ServerType, WorldServer } from '../../types/network';
+import type { NpcAgent, ServerType, WorldServer } from '../../types/network';
 import { WORLD_SERVERS } from '../../data/servers';
 import { Sigil } from '../ui/Sigil';
 import { generateSigil } from '../../engine/Sigil';
@@ -23,12 +34,13 @@ const TYPE_STYLE: Record<
   { fill: string; stroke: string; label: string }
 > = {
   gateway: { fill: '#0a1a0f', stroke: '#00ff88', label: 'GATEWAY' },
-  isp: { fill: '#0a0c0f', stroke: '#2a3a4a', label: 'ISP' },
+  // ISP relays used to be #2a3a4a — so dark the card read as switched off.
+  isp: { fill: '#0b1017', stroke: '#7d94ad', label: 'ISP' },
   academic: { fill: '#0a0f1a', stroke: '#00c8ff', label: 'ACAD' },
   corporate: { fill: '#0f0a0a', stroke: '#e0a020', label: 'CORP' },
   bank: { fill: '#0f0d08', stroke: '#ff8800', label: 'BANK' },
   government: { fill: '#140a0a', stroke: '#ff3355', label: 'GOV' },
-  darknet: { fill: '#0a0a14', stroke: '#6644cc', label: 'DARK' },
+  darknet: { fill: '#0b0a16', stroke: '#8b6bff', label: 'DARK' },
   cloud: { fill: '#0a1218', stroke: '#7ec8ff', label: 'CLOUD' },
   iot: { fill: '#0f0e08', stroke: '#ffd24a', label: 'IOT' },
   exchange: { fill: '#0e0a18', stroke: '#b58cff', label: 'EXCH' },
@@ -45,6 +57,104 @@ const CORE_BOX = { x: 0, y: 0, w: 960, h: 620 };
 const MIN_W = 360;
 const MAX_W = 2200;
 
+const MONO = "'JetBrains Mono', 'Fira Code', monospace";
+
+/** Travel (screen px) before a press on a node counts as a drag, not a click. */
+const NODE_DRAG_THRESHOLD_PX = 4;
+
+// ── Node card geometry (world units) ────────────────────────────────────────
+// The card is a mini OS window: icon + title row on top, body with IP and a
+// segmented security bar below. Width stays under the 120-unit minimum spacing
+// of the hand-placed map (and height under the 40-unit minimum row gap) so
+// neighbouring cards never collide — the sigil used to hang outside the box on
+// the left and ran straight through the link lines.
+const CARD_W = 112;
+const CARD_H = 40;
+const CARD_X = -CARD_W / 2;
+const CARD_Y = -CARD_H / 2;
+const PAD = 5;
+/** Full-height icon column on the left of the card. */
+const ICON_COL = 30;
+const SIGIL_BOX = 26;
+const SIGIL_X = CARD_X + (ICON_COL - SIGIL_BOX) / 2;
+/** Text column starts right of the icon column. */
+const TEXT_X = CARD_X + ICON_COL + 4;
+/** Title row bottom / body divider. */
+const DIVIDER_Y = 0;
+/** Longest name that fits the title row before the ellipsis. */
+const NAME_MAX = 16;
+const NAME_SIZE = 7.5;
+
+function clipName(name: string): string {
+  if (name.length <= NAME_MAX) return name;
+  return name.slice(0, NAME_MAX - 1).trimEnd() + '…';
+}
+
+/**
+ * Small bordered label used for TARGET / WATCHED / FOOTHOLD / HARDENED.
+ * Chips replace the old free-floating glyphs that drifted over neighbouring
+ * nodes at ±32 offsets. Width is derived from the label so rows can be packed.
+ */
+function chipWidth(label: string): number {
+  return label.length * 4.3 + 9;
+}
+
+// ── Wear heat ───────────────────────────────────────────────────────────────
+// Reusing the same bounce hops gets them fingerprinted, which speeds the trace
+// (see nemesisStore.routeFamiliarityMultiplier). That used to be invisible
+// until a hop crossed the threshold and flipped to ◉ WATCHED. Heat makes the
+// wear readable while it builds, so route variation is a decision you can see.
+const HEAT_WARM = [255, 170, 0] as const; // ▸ getting known
+const HEAT_HOT = [255, 51, 85] as const; //  ▸ fingerprinted
+
+/** Blend warm→hot by wear; `wear` 1.0 = at the monitored threshold. */
+function heatColor(wear: number): string {
+  const t = Math.max(0, Math.min(1, (wear - 0.34) / 1.4));
+  const c = HEAT_WARM.map((w, i) => Math.round(w + (HEAT_HOT[i]! - w) * t));
+  return `rgb(${c[0]} ${c[1]} ${c[2]})`;
+}
+
+function MapChip({
+  x,
+  y,
+  label,
+  color,
+  title,
+}: {
+  x: number;
+  y: number;
+  label: string;
+  color: string;
+  title?: string;
+}) {
+  const w = chipWidth(label);
+  return (
+    <g>
+      <rect
+        x={x}
+        y={y}
+        width={w}
+        height={11}
+        fill="#080b11"
+        stroke={color}
+        strokeWidth={0.8}
+        opacity={0.95}
+      />
+      <text
+        x={x + w / 2}
+        y={y + 8}
+        fontSize={7}
+        fill={color}
+        textAnchor="middle"
+        style={{ fontFamily: MONO, letterSpacing: 0.6 }}
+      >
+        {label}
+        {title && <title>{title}</title>}
+      </text>
+    </g>
+  );
+}
+
 export function NetMap() {
   const servers = useNetworkStore((s) => s.servers);
   const route = useNetworkStore((s) => s.selectedRoute);
@@ -57,6 +167,8 @@ export function NetMap() {
   const clearRoute = useNetworkStore((s) => s.clearRoute);
   const startHack = useNetworkStore((s) => s.startHack);
   const npcs = useNetworkStore((s) => s.npcAgents);
+  const rivalEtaFor = useNetworkStore((s) => s.rivalEtaFor);
+  const sensorLevel = usePlayerStore((s) => s.hardware.sensor);
   const activeMission = useGameStore((s) => s.activeMission);
   const openOrFocusApp = useGameStore((s) => s.openOrFocusApp);
   const openPhishing = useUIStore((s) => s.openPhishing);
@@ -73,6 +185,7 @@ export function NetMap() {
   const hostility = useNemesisStore((s) => s.hostility);
   const nemesisContacted = useNemesisStore((s) => s.contacted);
   const hopHistogram = useNemesisStore((s) => s.hopHistogram);
+  const linkHistogram = useNemesisStore((s) => s.linkHistogram);
 
   const discoveredSet = useMemo(() => new Set(discovered), [discovered]);
   const scannerRange = useMemo(
@@ -82,6 +195,48 @@ export function NetMap() {
   const ghosts = useMemo(
     () => DiscoveryEngine.computeGhosts(servers, discoveredSet, scannerRange),
     [servers, discoveredSet, scannerRange],
+  );
+
+  // ── Hand-arranged layout ────────────────────────────────────────────────
+  // Nodes are draggable; the override lives in the store (and the save), never
+  // in the world data — no engine reads coordinates, so this stays cosmetic.
+  const layout = useNetworkStore((s) => s.layout);
+  const setServerPosition = useNetworkStore((s) => s.setServerPosition);
+  const resetLayout = useNetworkStore((s) => s.resetLayout);
+  const hasLayout = Object.keys(layout).length > 0;
+  // The in-flight drag is local state so a drag doesn't write to the store —
+  // and therefore the autosave — on every pointer move. Committed on release.
+  const [dragPos, setDragPos] = useState<{
+    id: string;
+    x: number;
+    y: number;
+  } | null>(null);
+
+  const placedServers = useMemo(() => {
+    if (!dragPos && !hasLayout) return servers;
+    return servers.map((s) => {
+      const at = dragPos?.id === s.id ? dragPos : layout[s.id];
+      return at ? { ...s, x: at.x, y: at.y } : s;
+    });
+  }, [servers, layout, dragPos, hasLayout]);
+
+  // ── What the traffic monitor picks up ───────────────────────────────────
+  // Contacts are gated by the gateway's sensor module: range in hops from your
+  // own box, and how much of each contact resolves. The cover/tip-off EFFECT
+  // is unconditional (see AgentEngine) — only the readout is bought.
+  const gatewayDistances = useMemo(
+    () => SensorEngine.hopDistances(servers, 'gateway'),
+    [servers],
+  );
+  const sensorContacts = useMemo(
+    () => SensorEngine.contacts(npcs, gatewayDistances, sensorLevel),
+    [npcs, gatewayDistances, sensorLevel],
+  );
+  const readsStance = SensorEngine.readsStance(sensorLevel);
+  /** Agents the player can actually identify as neutral/rival, for the chips. */
+  const knownAgents = useMemo(
+    () => (readsStance ? sensorContacts.map((c) => c.npc) : []),
+    [readsStance, sensorContacts],
   );
 
   const liveRoute = session?.connected ? session.bounceRoute : route;
@@ -96,16 +251,18 @@ export function NetMap() {
     [target, servers],
   );
 
+  // Everything that DRAWS reads the placed positions; the discovery/ghost math
+  // keeps reading raw `servers` so a drag can never touch gameplay.
   const serverById = useMemo(() => {
     const m = new Map<string, WorldServer>();
-    servers.forEach((s) => m.set(s.id, s));
+    placedServers.forEach((s) => m.set(s.id, s));
     return m;
-  }, [servers]);
+  }, [placedServers]);
 
   const edges = useMemo(() => {
     const pairs = new Set<string>();
     const list: Array<{ a: WorldServer; b: WorldServer; key: string }> = [];
-    servers.forEach((a) => {
+    placedServers.forEach((a) => {
       a.connections.forEach((bid) => {
         const b = serverById.get(bid);
         if (!b) return;
@@ -116,7 +273,7 @@ export function NetMap() {
       });
     });
     return list;
-  }, [servers, serverById]);
+  }, [placedServers, serverById]);
 
   const routeEdges = useMemo(() => {
     const set = new Set<string>();
@@ -127,6 +284,33 @@ export function NetMap() {
     }
     return set;
   }, [liveRoute]);
+
+  // Paint order: plain nodes first, then the mission target, route hops, and
+  // the hovered card last — a highlighted card is never half-covered by a
+  // neighbour it happens to sit next to.
+  const visibleServers = useMemo(() => {
+    const rank = (s: WorldServer) =>
+      s.id === dragPos?.id
+        ? 4
+        : s.id === hovered
+          ? 3
+          : liveRoute.includes(s.id)
+            ? 2
+            : s.id === activeMissionTarget
+              ? 1
+              : 0;
+    return placedServers
+      .filter((s) => discoveredSet.has(s.id) || ghosts.has(s.id))
+      .sort((a, b) => rank(a) - rank(b));
+  }, [
+    placedServers,
+    discoveredSet,
+    ghosts,
+    hovered,
+    liveRoute,
+    activeMissionTarget,
+    dragPos,
+  ]);
 
   const canConnect = route.length >= 2 && !session?.connected;
   const handleConnect = () => {
@@ -164,13 +348,20 @@ export function NetMap() {
     camY: number;
   } | null>(null);
 
-  // Re-fit the camera around the actual world bounds when procgen adds
-  // a new cluster — keeps the user inside the visible map.
+  // Re-fit the camera around the bounds of what the player can actually SEE.
+  // Fitting to `placedServers` framed undiscovered hosts too, so on a fresh
+  // save the four known nodes were shoved into the bottom-left corner of a
+  // mostly empty canvas — the camera was dutifully framing invisible things.
+  // Keyed on the id set (not the array) so hover-reordering doesn't rebuild it.
+  const visibleIdKey = visibleServers.map((s) => s.id).join(',');
   const worldBounds = useMemo(() => {
-    if (servers.length === 0) return CORE_BOX;
-    const margin = 80;
+    const subject = visibleServers.length > 0 ? visibleServers : placedServers;
+    if (subject.length === 0) return CORE_BOX;
+    // Half a card plus a comfortable gutter, so no node is ever flush against
+    // the frame after a fit.
+    const margin = CARD_W / 2 + 70;
     let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-    servers.forEach((s) => {
+    subject.forEach((s) => {
       if (s.x < minX) minX = s.x;
       if (s.y < minY) minY = s.y;
       if (s.x > maxX) maxX = s.x;
@@ -182,7 +373,46 @@ export function NetMap() {
       w: maxX - minX + margin * 2,
       h: maxY - minY + margin * 2,
     };
-  }, [servers]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [visibleIdKey, placedServers]);
+
+  /**
+   * Expand a world box to the viewport's aspect ratio so a fit never
+   * letterboxes. Without this, `FIT` on a wide window left the graph squeezed
+   * into a column with dead grid either side — which is exactly how the map
+   * looked on first boot: every node crammed into the lower third of a mostly
+   * empty canvas.
+   */
+  const fitBox = (b: { x: number; y: number; w: number; h: number }) => {
+    const rect = svgRef.current?.getBoundingClientRect();
+    const aspect = rect && rect.height > 0 ? rect.width / rect.height : 16 / 10;
+    let w = b.w;
+    let h = b.h;
+    if (w / h < aspect) w = h * aspect;
+    else h = w / aspect;
+    // Respect the zoom clamps so a tiny early-game world doesn't slam the
+    // camera past MIN_W and render four nodes at billboard size.
+    const clampedW = Math.max(MIN_W, Math.min(MAX_W, w));
+    const clampedH = clampedW / aspect;
+    return {
+      x: b.x + b.w / 2 - clampedW / 2,
+      y: b.y + b.h / 2 - clampedH / 2,
+      w: clampedW,
+      h: clampedH,
+    };
+  };
+
+  // Frame the world once, on first paint. The camera used to open on a fixed
+  // CORE_BOX that no longer matched where procgen actually placed things.
+  const didAutoFit = useRef(false);
+  useEffect(() => {
+    if (didAutoFit.current || placedServers.length === 0) return;
+    didAutoFit.current = true;
+    // A frame's delay so the <svg> has been measured and the aspect is real.
+    const id = window.requestAnimationFrame(() => setCam(fitBox(worldBounds)));
+    return () => window.cancelAnimationFrame(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [placedServers.length, worldBounds]);
 
   const wheelEventHandler = (e: WheelEvent) => {
     if (!svgRef.current) return;
@@ -265,6 +495,73 @@ export function NetMap() {
     dragRef.current = null;
   };
 
+  // ── Node dragging ──────────────────────────────────────────────────────
+  // Pointer capture on the node group so the drag survives the cursor leaving
+  // the card. A press that never travels past the threshold stays a click, so
+  // select-to-route is untouched.
+  const nodeDragRef = useRef<{
+    id: string;
+    startX: number;
+    startY: number;
+    origX: number;
+    origY: number;
+    curX: number;
+    curY: number;
+    moved: boolean;
+  } | null>(null);
+  const suppressClickRef = useRef(false);
+
+  const handleNodePointerDown = (
+    e: React.PointerEvent<SVGGElement>,
+    s: WorldServer,
+  ) => {
+    // Shift+drag stays a canvas pan, middle/right stay untouched.
+    if (e.button !== 0 || e.shiftKey) return;
+    // Clear the guard here, not in the click handler: a drag doesn't reliably
+    // emit a trailing click, so a click-cleared flag could stay armed and eat
+    // the NEXT genuine selection.
+    suppressClickRef.current = false;
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+    nodeDragRef.current = {
+      id: s.id,
+      startX: e.clientX,
+      startY: e.clientY,
+      origX: s.x,
+      origY: s.y,
+      curX: s.x,
+      curY: s.y,
+      moved: false,
+    };
+  };
+
+  const handleNodePointerMove = (e: React.PointerEvent<SVGGElement>) => {
+    const d = nodeDragRef.current;
+    const svg = svgRef.current;
+    if (!d || !svg) return;
+    const dx = e.clientX - d.startX;
+    const dy = e.clientY - d.startY;
+    if (!d.moved && Math.hypot(dx, dy) < NODE_DRAG_THRESHOLD_PX) return;
+    d.moved = true;
+    const rect = svg.getBoundingClientRect();
+    d.curX = d.origX + (dx / rect.width) * cam.w;
+    d.curY = d.origY + (dy / rect.height) * cam.h;
+    setDragPos({ id: d.id, x: d.curX, y: d.curY });
+  };
+
+  const handleNodePointerUp = (e: React.PointerEvent<SVGGElement>) => {
+    const d = nodeDragRef.current;
+    nodeDragRef.current = null;
+    if (!d) return;
+    e.currentTarget.releasePointerCapture?.(e.pointerId);
+    if (d.moved) {
+      setServerPosition(d.id, d.curX, d.curY);
+      SoundEngine.uiClick();
+      // The click that follows this pointerup would otherwise select the node.
+      suppressClickRef.current = true;
+    }
+    setDragPos(null);
+  };
+
   // Currently unused but kept as the wiring API for future zoom buttons —
   // pointer-wheel zoom + drag-pan is already enough.
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
@@ -281,26 +578,28 @@ export function NetMap() {
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
   const handleResetCamera = () => {
     SoundEngine.uiClick();
-    setCam(worldBounds);
+    setCam(fitBox(worldBounds));
   };
 
   return (
     <div className="font-mono text-xs h-full flex flex-col">
-      <div className="flex items-center justify-between border-b border-border pb-2 mb-2">
-        <div className="flex items-center gap-3">
-          <span className="text-primary tracking-[0.2em]">NETMAP</span>
-          <span className="text-muted text-[10px]">
-            {discovered.length} known · {ghosts.size} ghost{ghosts.size === 1 ? '' : 's'} · {route.length} hop{route.length === 1 ? '' : 's'} in route
-          </span>
-          <span className="text-accent text-[9px] tracking-widest border border-border px-2 py-0.5">
-            SCAN L{scannerLevel} · {scannerRange}-HOP
-          </span>
-        </div>
-        <div className="flex items-center gap-2">
+      <AppHeader
+        title="NetMap"
+        meta={
+          <>
+            <span className="text-text">{discovered.length}</span> known ·{' '}
+            <span className="text-text">{ghosts.size}</span> ghost{ghosts.size === 1 ? '' : 's'} ·{' '}
+            <span className="text-text">{Math.max(0, route.length - 1)}</span> hop{route.length - 1 === 1 ? '' : 's'} in route
+          </>
+        }
+      >
+        <HeaderPill tone="accent" title="Scanner reach — upgrade in the Darknet Market">
+          SCAN L{scannerLevel} · {scannerRange}-HOP
+        </HeaderPill>
           <button
             type="button"
             onClick={() => handleZoomButton(1 / 1.25)}
-            className="text-[10px] text-muted hover:text-primary tracking-widest border border-border px-1.5"
+            className="w-6 h-[20px] flex items-center justify-center type-micro text-muted hover:text-primary hover:border-primary border border-border transition-colors"
             title="zoom in"
           >
             +
@@ -308,7 +607,7 @@ export function NetMap() {
           <button
             type="button"
             onClick={() => handleZoomButton(1.25)}
-            className="text-[10px] text-muted hover:text-primary tracking-widest border border-border px-1.5"
+            className="w-6 h-[20px] flex items-center justify-center type-micro text-muted hover:text-primary hover:border-primary border border-border transition-colors"
             title="zoom out"
           >
             −
@@ -316,10 +615,22 @@ export function NetMap() {
           <button
             type="button"
             onClick={handleResetCamera}
-            className="text-[10px] text-muted hover:text-primary tracking-widest border border-border px-2"
+            className="h-[20px] px-2 type-micro tracking-widest text-primary-dim hover:text-background hover:bg-primary border border-primary-dim transition-colors"
             title="fit world"
           >
             FIT
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              SoundEngine.uiClick();
+              resetLayout();
+            }}
+            disabled={!hasLayout}
+            title="Put every node back where the world put it"
+            className="text-[10px] text-muted hover:text-accent disabled:opacity-30 tracking-widest"
+          >
+            [RESET LAYOUT]
           </button>
           <button
             type="button"
@@ -332,8 +643,7 @@ export function NetMap() {
           >
             [CLEAR ROUTE]
           </button>
-        </div>
-      </div>
+      </AppHeader>
 
       <div
         className="relative flex-1 border border-border overflow-hidden"
@@ -363,10 +673,32 @@ export function NetMap() {
               <path
                 d="M 40 0 L 0 0 0 40"
                 fill="none"
-                stroke="#0d1117"
+                stroke="#0f151f"
                 strokeWidth="1"
               />
             </pattern>
+            {/* Coarser second grid — gives the canvas a sense of scale when
+                zoomed out, where the 40-unit grid dissolves into noise. */}
+            <pattern
+              id="grid-major"
+              width="200"
+              height="200"
+              patternUnits="userSpaceOnUse"
+            >
+              <path
+                d="M 200 0 L 0 0 0 200"
+                fill="none"
+                stroke="#16202e"
+                strokeWidth="1"
+              />
+            </pattern>
+            {/* Soft centre light so the map reads as lit space instead of a
+                flat black sheet. */}
+            <radialGradient id="map-depth" cx="50%" cy="46%" r="62%">
+              <stop offset="0%" stopColor="#0f1826" />
+              <stop offset="55%" stopColor="#0a0e15" />
+              <stop offset="100%" stopColor="#06080b" />
+            </radialGradient>
             <filter id="node-glow">
               <feGaussianBlur stdDeviation="3" result="blur" />
               <feMerge>
@@ -388,7 +720,23 @@ export function NetMap() {
             y={WORLD.y}
             width={WORLD.w}
             height={WORLD.h}
+            fill="url(#map-depth)"
+          />
+          <rect
+            className="netmap-bg"
+            x={WORLD.x}
+            y={WORLD.y}
+            width={WORLD.w}
+            height={WORLD.h}
             fill="url(#grid)"
+          />
+          <rect
+            className="netmap-bg"
+            x={WORLD.x}
+            y={WORLD.y}
+            width={WORLD.w}
+            height={WORLD.h}
+            fill="url(#grid-major)"
           />
 
           {edges.map(({ a, b, key }) => {
@@ -396,28 +744,71 @@ export function NetMap() {
             const bVisible = discoveredSet.has(b.id) || ghosts.has(b.id);
             // Skip edges between two hidden nodes (fog of war stays opaque).
             if (!aVisible && !bVisible) return null;
+            // How often this exact leg has carried a bounce. Worn wire runs
+            // warm so a re-tread is visible before you commit to it.
+            const lw = linkWear(a.id, b.id, linkHistogram);
             const isRoute = routeEdges.has(key);
             if (isRoute) {
+              const color = trace.active ? '#ff3355' : '#00ff88';
               return (
-                <line
-                  key={key}
-                  x1={a.x}
-                  y1={a.y}
-                  x2={b.x}
-                  y2={b.y}
-                  stroke={trace.active ? '#ff3355' : '#00ff88'}
-                  strokeWidth={2}
-                  strokeDasharray="8 4"
-                  style={{
-                    animation: `dash-flow${trace.active ? '-reverse' : ''} 1s linear infinite`,
-                  }}
-                />
+                <g key={key}>
+                  {/* Wide translucent underlay = glow without a blur filter.
+                      On a worn leg it burns warm instead of route-green, so
+                      the dash still reads as "my route" but the wire is hot. */}
+                  <line
+                    x1={a.x}
+                    y1={a.y}
+                    x2={b.x}
+                    y2={b.y}
+                    stroke={lw > 0 && !trace.active ? heatColor(lw) : color}
+                    strokeWidth={lw > 0 && !trace.active ? 8 : 6}
+                    opacity={
+                      lw > 0 && !trace.active
+                        ? Math.min(0.4, 0.12 + lw * 0.16)
+                        : 0.1
+                    }
+                  >
+                    {lw > 0 && !trace.active && (
+                      <title>
+                        WORN LEG — used {linkHistogram[key] ?? 0}× · the wire
+                        you keep re-treading
+                      </title>
+                    )}
+                  </line>
+                  <line
+                    x1={a.x}
+                    y1={a.y}
+                    x2={b.x}
+                    y2={b.y}
+                    stroke={color}
+                    strokeWidth={1.8}
+                    strokeDasharray="8 4"
+                    style={{
+                      animation: `dash-flow${trace.active ? '-reverse' : ''} 1s linear infinite`,
+                    }}
+                  />
+                </g>
               );
             }
-            // Edge touching a ghost = uncertain link — render very dim.
+            // Edge touching a ghost = uncertain link — render dimmer + dashed.
             const aDisc = discoveredSet.has(a.id);
             const bDisc = discoveredSet.has(b.id);
             const bothDiscovered = aDisc && bDisc;
+            // Links of the node under the cursor light up — makes "where can I
+            // hop next" readable while building a route.
+            const incident = !!hovered && (a.id === hovered || b.id === hovered);
+            // The wire between two known hosts is the map's main structure — it
+            // was rendering at #26344a/1px, which is sub-pixel grey on a
+            // fitted camera and made the graph look like floating cards with
+            // no network at all. Known↔known now reads clearly; unknown links
+            // stay ghosted so discovery still means something.
+            const stroke = incident
+              ? '#00c8ff'
+              : lw > 0
+                ? heatColor(lw)
+                : bothDiscovered
+                  ? '#3a5273'
+                  : '#1d2836';
             return (
               <line
                 key={key}
@@ -425,11 +816,29 @@ export function NetMap() {
                 y1={a.y}
                 x2={b.x}
                 y2={b.y}
-                stroke={bothDiscovered ? '#1a2030' : '#0f1422'}
-                strokeWidth={1}
-                opacity={bothDiscovered ? 0.6 : 0.35}
-                strokeDasharray={bothDiscovered ? undefined : '2 4'}
-              />
+                stroke={stroke}
+                strokeWidth={
+                  incident ? 1.8 : lw > 0 ? 1.5 : bothDiscovered ? 1.25 : 0.9
+                }
+                opacity={
+                  incident
+                    ? 0.75
+                    : lw > 0
+                      ? Math.min(0.8, 0.35 + lw * 0.3)
+                      : bothDiscovered
+                        ? 0.9
+                        : 0.45
+                }
+                strokeDasharray={bothDiscovered ? undefined : '3 5'}
+              >
+                {lw > 0 && (
+                  <title>
+                    WORN LEG — this stretch has carried{' '}
+                    {linkHistogram[key] ?? 0} bounce
+                    {(linkHistogram[key] ?? 0) === 1 ? '' : 's'}
+                  </title>
+                )}
+              </line>
             );
           })}
 
@@ -465,15 +874,37 @@ export function NetMap() {
               );
             })}
 
-          {servers
-            .filter(
-              (s) => discoveredSet.has(s.id) || ghosts.has(s.id),
-            )
-            .map((s) => {
+          {/* Drag anchor — where the node sat before you picked it up. */}
+          {dragPos && nodeDragRef.current && (
+            <g pointerEvents="none" opacity={0.4}>
+              <line
+                x1={nodeDragRef.current.origX}
+                y1={nodeDragRef.current.origY}
+                x2={dragPos.x}
+                y2={dragPos.y}
+                stroke="#00c8ff"
+                strokeWidth={0.9}
+                strokeDasharray="3 4"
+              />
+              <rect
+                x={nodeDragRef.current.origX + CARD_X}
+                y={nodeDragRef.current.origY + CARD_Y}
+                width={CARD_W}
+                height={CARD_H}
+                fill="none"
+                stroke="#00c8ff"
+                strokeWidth={0.9}
+                strokeDasharray="4 3"
+              />
+            </g>
+          )}
+
+          {visibleServers.map((s) => {
             const style = TYPE_STYLE[s.type];
             const sectorMeta = SECTOR_META[s.sector];
             const isHovered = s.id === hovered;
-            const isInRoute = liveRoute.includes(s.id);
+            const routeIdx = liveRoute.indexOf(s.id);
+            const isInRoute = routeIdx >= 0;
             const isTarget = s.id === activeMissionTarget;
             const hackedRing = s.hacked && !isInRoute;
             const isGhost = !discoveredSet.has(s.id);
@@ -482,6 +913,9 @@ export function NetMap() {
             // the trace (see routeFamiliarityMultiplier). Telegraph it so the
             // route stays a spatial decision, not a memorised path.
             const monitored = !isGhost && isHopMonitored(s.id, hopHistogram);
+            // Wear builds visibly from the first reuse — the node runs warm
+            // long before it flips to ◉ WATCHED and starts costing trace.
+            const wear = isGhost ? 0 : hopWear(s.id, hopHistogram);
             // A live foothold from a prior breach — re-entry skips the
             // front-door bypass while it lasts. Telegraph it so the player
             // knows which boxes are still warm.
@@ -491,6 +925,7 @@ export function NetMap() {
             // the baseline so the player sees which servers have got tougher.
             const baseline = WORLD_SERVERS.find((b) => b.id === s.id);
             const reinforced =
+              !isGhost &&
               baseline &&
               (s.proxies > baseline.proxies ||
                 s.passwordStrength > baseline.passwordStrength ||
@@ -500,11 +935,77 @@ export function NetMap() {
             const baseStroke =
               s.sector === 'core' ? style.stroke : sectorMeta.accent;
             const stroke = isInRoute ? '#00ff88' : baseStroke;
-            const strokeWidth = isInRoute ? 2 : isHovered ? 1.8 : 1;
+            const strokeWidth = isInRoute ? 1.8 : isHovered ? 1.6 : 1;
+            // Only what matters right now carries a full-strength border; the
+            // rest of the map sits back a step so hierarchy is readable.
+            const borderOpacity =
+              isInRoute || isTarget || isHovered ? 1 : 0.68;
             const filter =
               isInRoute || isTarget ? 'url(#node-glow)' : undefined;
+            const name = isGhost ? '???' : clipName(s.name);
+
+            // Status chips ride in a packed, centred row under the card
+            // instead of the old glyphs floating at fixed ±32 offsets, which
+            // drifted over whatever node happened to sit next door.
+            const chips: { label: string; color: string; title: string }[] = [];
+            // Live, perishable: who is standing on this node right now. Cover
+            // is the reason to route THROUGH a node this tick; a rival is the
+            // reason not to.
+            if (!isGhost) {
+              const here = AgentEngine.agentsAt(knownAgents, s.id);
+              const rival = here.find(
+                (n) => AgentEngine.stanceOf(n) === 'racing',
+              );
+              const neutral = here.find(
+                (n) => AgentEngine.stanceOf(n) === 'drifting',
+              );
+              if (rival) {
+                chips.push({
+                  label: `⚠ ${rival.handle}`,
+                  color: '#ffaa00',
+                  title: `${rival.handle} is racing you to a contract. Bounce through here and they make you — the trace runs ${Math.round(AgentEngine.TIPOFF_PER_HOP * 100)}% hotter.`,
+                });
+              } else if (neutral) {
+                chips.push({
+                  label: `◈ COVER · ${neutral.handle}`,
+                  color: '#7ec8ff',
+                  title: `${neutral.handle} is working this node. Route through it and you ride their noise: −${Math.round(AgentEngine.COVER_PER_HOP * 100)}% trace and this hop takes NO fingerprint wear. They'll move on in a few ticks.`,
+                });
+              }
+            }
+            if (monitored) {
+              chips.push({
+                label: `◉ WATCHED +${Math.round(hopTracePenalty(s.id, hopHistogram) * 100)}%`,
+                color: '#ff3355',
+                title: `MONITORED HOP · used ${hopHistogram[s.id]} times · routing through here speeds the trace by that much. Vary your route and it cools off.`,
+              });
+            }
+            if (hasFoothold) {
+              chips.push({
+                label: '⌂ FOOTHOLD',
+                color: '#00ff88',
+                title: `FOOTHOLD ACTIVE · you're still inside · re-entry skips the proxy + password bypass for ${BackdoorEngine.remainingTicks(s.backdoor, currentTick)}t. Scrub your logs here to keep it — a noticed footprint closes it.`,
+              });
+            }
+            if (reinforced && baseline) {
+              chips.push({
+                label: '✚ HARDENED',
+                color: '#ffaa00',
+                title: `REINFORCED · proxies ${baseline.proxies}→${s.proxies} · password ${baseline.passwordStrength}→${s.passwordStrength} · sec ${baseline.securityLevel}→${s.securityLevel}`,
+              });
+            }
+            const chipsWidth = chips.reduce(
+              (w, c) => w + chipWidth(c.label) + 3,
+              -3,
+            );
+            let chipX = -chipsWidth / 2;
+
+            const isDragging = dragPos?.id === s.id;
 
             const handleClick = () => {
+              // A press that turned into a drag must not also select the node.
+              // (Re-armed on the next pointerdown, not here.)
+              if (suppressClickRef.current) return;
               SoundEngine.uiClick();
               if (isGhost) {
                 if (isProbing) cancelProbe();
@@ -517,126 +1018,69 @@ export function NetMap() {
             return (
               <g
                 key={s.id}
-                style={{ cursor: 'pointer', opacity: isGhost ? 0.55 : 1 }}
+                transform={`translate(${s.x} ${s.y})`}
+                style={{
+                  cursor: isDragging ? 'grabbing' : 'pointer',
+                  opacity: isGhost ? 0.62 : 1,
+                }}
                 onMouseEnter={() => hoverServer(s.id)}
                 onMouseLeave={() => hoverServer(null)}
+                onPointerDown={(e) => handleNodePointerDown(e, s)}
+                onPointerMove={handleNodePointerMove}
+                onPointerUp={handleNodePointerUp}
+                onPointerCancel={handleNodePointerUp}
                 onClick={handleClick}
               >
-                {isTarget && (
-                  <text
-                    x={s.x}
-                    y={s.y - 28}
-                    fontSize="9"
-                    fill="#ff3355"
-                    textAnchor="middle"
-                    className="glow-text-red"
-                    style={{ fontFamily: 'JetBrains Mono', letterSpacing: 2 }}
-                  >
-                    [ TARGET ]
-                  </text>
-                )}
-                {reinforced && !isGhost && baseline && (
-                  <g>
-                    <text
-                      x={s.x + 32}
-                      y={s.y - 20}
-                      fontSize="9"
-                      fill="#ffaa00"
-                      textAnchor="middle"
-                      style={{ fontFamily: 'JetBrains Mono' }}
-                    >
-                      ✚
-                      <title>
-                        REINFORCED · proxies {baseline.proxies}→{s.proxies} ·
-                        password {baseline.passwordStrength}→{s.passwordStrength} · sec {baseline.securityLevel}→{s.securityLevel}
-                      </title>
-                    </text>
-                    {/* Faint pulse so the eye picks it up. */}
-                    <circle
-                      cx={s.x + 32}
-                      cy={s.y - 21}
-                      r={5}
+                {/* Wear heat — offset frames that warm up with reuse and go
+                    red + pulsing once the hop is fingerprinted. */}
+                {wear > 0 && (
+                  <g pointerEvents="none">
+                    <rect
+                      x={CARD_X - 2.5}
+                      y={CARD_Y - 2.5}
+                      width={CARD_W + 5}
+                      height={CARD_H + 5}
                       fill="none"
-                      stroke="#ffaa00"
+                      stroke={heatColor(wear)}
                       strokeWidth={1}
-                      opacity={0.5}
-                    >
-                      <animate
-                        attributeName="r"
-                        values="3;9;3"
-                        dur="2.2s"
-                        repeatCount="indefinite"
-                      />
-                      <animate
-                        attributeName="opacity"
-                        values="0.5;0;0.5"
-                        dur="2.2s"
-                        repeatCount="indefinite"
-                      />
-                    </circle>
+                      opacity={Math.min(0.8, 0.22 + wear * 0.35)}
+                    />
+                    {wear >= 1 && (
+                      <rect
+                        x={CARD_X - 7}
+                        y={CARD_Y - 7}
+                        width={CARD_W + 14}
+                        height={CARD_H + 14}
+                        fill="none"
+                        stroke={heatColor(wear)}
+                        strokeWidth={0.9}
+                        opacity={0.5}
+                      >
+                        <animate
+                          attributeName="opacity"
+                          values="0.55;0.1;0.55"
+                          dur="1.9s"
+                          repeatCount="indefinite"
+                        />
+                      </rect>
+                    )}
                   </g>
                 )}
-                {monitored && (
-                  <g>
-                    <text
-                      x={s.x - 32}
-                      y={s.y - 20}
-                      fontSize="8"
-                      fill="#ff3355"
-                      textAnchor="middle"
-                      style={{ fontFamily: 'JetBrains Mono', letterSpacing: 1 }}
-                    >
-                      ◉ WATCHED
-                      <title>
-                        MONITORED HOP · used {hopHistogram[s.id]} times · routing
-                        through here speeds the trace. Vary your route.
-                      </title>
-                    </text>
-                    <circle
-                      cx={s.x - 41}
-                      cy={s.y - 21}
-                      r={4}
-                      fill="none"
-                      stroke="#ff3355"
-                      strokeWidth={1}
-                      opacity={0.5}
-                    >
-                      <animate
-                        attributeName="r"
-                        values="3;7;3"
-                        dur="1.8s"
-                        repeatCount="indefinite"
-                      />
-                      <animate
-                        attributeName="opacity"
-                        values="0.6;0;0.6"
-                        dur="1.8s"
-                        repeatCount="indefinite"
-                      />
-                    </circle>
-                  </g>
+
+                {/* Hover halo — a thin offset frame, no blur, no shadow. */}
+                {isHovered && (
+                  <rect
+                    x={CARD_X - 4}
+                    y={CARD_Y - 4}
+                    width={CARD_W + 8}
+                    height={CARD_H + 8}
+                    fill="none"
+                    stroke="#00c8ff"
+                    strokeWidth={0.9}
+                    opacity={0.45}
+                  />
                 )}
-                {hasFoothold && (
-                  <g>
-                    <text
-                      x={s.x - 30}
-                      y={s.y + 30}
-                      fontSize="8"
-                      fill="#00ff88"
-                      textAnchor="middle"
-                      style={{ fontFamily: 'JetBrains Mono', letterSpacing: 1 }}
-                    >
-                      ⌂ FOOTHOLD
-                      <title>
-                        FOOTHOLD ACTIVE · you're still inside · re-entry skips
-                        the proxy + password bypass for{' '}
-                        {BackdoorEngine.remainingTicks(s.backdoor, currentTick)}t.
-                        Scrub your logs here to keep it — a noticed footprint
-                        closes it.
-                      </title>
-                    </text>
-                  </g>
-                )}
+
                 {isProbing && probe && (() => {
                   // Visual progress runs on accumulated *active* time, so the
                   // ring stays smooth while running and freezes the instant
@@ -646,28 +1090,28 @@ export function NetMap() {
                     1,
                     Math.max(0, probe.elapsedMs / totalMs),
                   );
-                  const r = 50;
+                  const r = 58;
                   const c = 2 * Math.PI * r;
                   return (
                     <g>
                       <circle
-                        cx={s.x}
-                        cy={s.y}
+                        cx={0}
+                        cy={0}
                         r={r}
                         fill="none"
                         stroke="#00c8ff"
                         strokeWidth={1.6}
                         strokeDasharray={`${c * frac} ${c - c * frac}`}
-                        transform={`rotate(-90 ${s.x} ${s.y})`}
+                        transform="rotate(-90)"
                         opacity={0.9}
                       />
                       <text
-                        x={s.x}
-                        y={s.y - 28}
+                        x={0}
+                        y={CARD_Y + CARD_H + 12}
                         fontSize="8"
                         fill={isPaused ? '#ffaa00' : '#00c8ff'}
                         textAnchor="middle"
-                        style={{ fontFamily: 'JetBrains Mono', letterSpacing: 2 }}
+                        style={{ fontFamily: MONO, letterSpacing: 2 }}
                       >
                         {isPaused
                           ? `PROBE PAUSED ${Math.round(frac * 100)}%`
@@ -676,91 +1120,104 @@ export function NetMap() {
                     </g>
                   );
                 })()}
+
+                {/* ── Card body ─────────────────────────────────────────── */}
                 <rect
-                  x={s.x - 45}
-                  y={s.y - 18}
-                  width={90}
-                  height={36}
-                  fill={style.fill}
-                  stroke={stroke}
-                  strokeDasharray={isGhost ? '4 3' : undefined}
-                  strokeWidth={strokeWidth}
-                  filter={filter}
+                  x={CARD_X}
+                  y={CARD_Y}
+                  width={CARD_W}
+                  height={CARD_H}
+                  fill="#080b11"
                 />
-                <text
-                  x={s.x}
-                  y={s.y - 3}
-                  fontSize="9"
-                  fill={stroke}
-                  textAnchor="middle"
-                  style={{ fontFamily: 'JetBrains Mono', fontWeight: 600 }}
-                >
-                  {isGhost
-                    ? '???'
-                    : s.name.length > 17
-                      ? s.name.slice(0, 16) + '…'
-                      : s.name}
-                </text>
-                <text
-                  x={s.x}
-                  y={s.y + 9}
-                  fontSize="8"
-                  fill="#4a5568"
-                  textAnchor="middle"
-                  style={{ fontFamily: 'JetBrains Mono' }}
-                >
-                  {isGhost ? '?.?.?.?' : s.ip}
-                </text>
-                {Array.from({ length: 5 }).map((_, i) => (
+                {/* Icon column + title strip sit a shade lighter — the card
+                    reads as a mini window: icon rail, title, body. */}
+                <rect
+                  x={CARD_X}
+                  y={CARD_Y}
+                  width={ICON_COL}
+                  height={CARD_H}
+                  fill={style.fill}
+                  opacity={0.9}
+                />
+                <rect
+                  x={CARD_X + ICON_COL}
+                  y={CARD_Y}
+                  width={CARD_W - ICON_COL}
+                  height={CARD_H / 2}
+                  fill={style.fill}
+                  opacity={0.55}
+                />
+                {isInRoute && (
                   <rect
-                    key={i}
-                    x={s.x + 30 - i * 5}
-                    y={s.y + 14}
-                    width={4}
-                    height={2.4}
-                    fill={i < s.securityLevel ? stroke : '#1e2430'}
+                    x={CARD_X}
+                    y={CARD_Y}
+                    width={CARD_W}
+                    height={CARD_H}
+                    fill="#00ff88"
+                    opacity={0.05}
                   />
-                ))}
-                {/* Per-server sigil badge — type-legible at map scale. Sits
-                    just left of the node card. Ghosts get a masked placeholder
-                    (no real sigil) so probing still reveals identity. */}
+                )}
+                {/* Left accent edge — carries the sector colour even when the
+                    border is dimmed back. */}
+                <rect
+                  x={CARD_X}
+                  y={CARD_Y}
+                  width={2.5}
+                  height={CARD_H}
+                  fill={baseStroke}
+                  opacity={isGhost ? 0.35 : 0.85}
+                />
+                <line
+                  x1={CARD_X + ICON_COL}
+                  y1={DIVIDER_Y}
+                  x2={CARD_X + CARD_W}
+                  y2={DIVIDER_Y}
+                  stroke={stroke}
+                  strokeWidth={0.8}
+                  opacity={0.28}
+                />
+                <line
+                  x1={CARD_X + ICON_COL}
+                  y1={CARD_Y}
+                  x2={CARD_X + ICON_COL}
+                  y2={CARD_Y + CARD_H}
+                  stroke={stroke}
+                  strokeWidth={0.8}
+                  opacity={0.28}
+                />
+
+                {/* Sigil rail — now INSIDE the card, so the mark stops
+                    colliding with the link lines running behind the node. */}
                 {isGhost ? (
-                  <g opacity={0.5}>
-                    <polygon
-                      points={[
-                        [s.x - 62, s.y - 11],
-                        [s.x - 51, s.y - 11],
-                        [s.x - 45, s.y],
-                        [s.x - 51, s.y + 11],
-                        [s.x - 62, s.y + 11],
-                        [s.x - 68, s.y],
-                      ]
-                        .map((p) => p.join(','))
-                        .join(' ')}
+                  <g opacity={0.7}>
+                    <rect
+                      x={SIGIL_X + 3}
+                      y={-10}
+                      width={SIGIL_BOX - 6}
+                      height={20}
                       fill="none"
                       stroke={baseStroke}
-                      strokeWidth={1}
+                      strokeWidth={0.9}
                       strokeDasharray="3 2"
                     />
                     <text
-                      x={s.x - 56}
-                      y={s.y + 3.5}
-                      fontSize="10"
+                      x={SIGIL_X + SIGIL_BOX / 2}
+                      y={3.5}
+                      fontSize="11"
                       fill={baseStroke}
                       textAnchor="middle"
-                      style={{ fontFamily: 'JetBrains Mono', fontWeight: 700 }}
+                      style={{ fontFamily: MONO, fontWeight: 700 }}
                     >
                       ?
                     </text>
                   </g>
                 ) : (
                   <svg
-                    x={s.x - 68}
-                    y={s.y - 13}
-                    width={26}
-                    height={26}
+                    x={SIGIL_X}
+                    y={-SIGIL_BOX / 2}
+                    width={SIGIL_BOX}
+                    height={SIGIL_BOX}
                     viewBox="0 0 48 48"
-                    style={{ overflow: 'visible' }}
                   >
                     <Sigil
                       sigil={generateSigil({
@@ -775,16 +1232,108 @@ export function NetMap() {
                     />
                   </svg>
                 )}
-                {/* Tiny "hacked" tick mark — owned access persists visually. */}
+
+                <text
+                  x={TEXT_X}
+                  y={-6.5}
+                  fontSize={NAME_SIZE}
+                  fill={stroke}
+                  textAnchor="start"
+                  style={{ fontFamily: MONO, fontWeight: 600 }}
+                >
+                  {name}
+                  {!isGhost && <title>{s.name}</title>}
+                </text>
+                <text
+                  x={TEXT_X}
+                  y={9}
+                  fontSize="7"
+                  fill={isGhost ? '#4a5568' : '#6c7d94'}
+                  textAnchor="start"
+                  style={{ fontFamily: MONO, letterSpacing: 0.4 }}
+                >
+                  {isGhost ? '?.?.?.?' : s.ip}
+                </text>
+
+                {/* Security as a full-width segmented bar along the card's
+                    bottom — legible at map scale, unlike the old 4×2px pips. */}
+                {Array.from({ length: 5 }).map((_, i) => {
+                  const track = CARD_X + CARD_W - PAD - TEXT_X;
+                  const gap = 2.4;
+                  const seg = (track - gap * 4) / 5;
+                  return (
+                    <rect
+                      key={i}
+                      x={TEXT_X + i * (seg + gap)}
+                      y={13.4}
+                      width={seg}
+                      height={2.8}
+                      fill={i < s.securityLevel ? stroke : '#1b2331'}
+                      opacity={i < s.securityLevel ? (isGhost ? 0.5 : 0.9) : 1}
+                    />
+                  );
+                })}
+
+                {/* Owned access persists visually — a small filled tick. */}
                 {hackedRing && (
-                  <circle
-                    cx={s.x + 38}
-                    cy={s.y - 14}
-                    r={3}
-                    fill="#00ff88"
-                    opacity={0.85}
+                  <circle cx={CARD_X + CARD_W - 7} cy={-10} r={2.6} fill="#00ff88" opacity={0.9}>
+                    <title>BREACHED — you have owned this box</title>
+                  </circle>
+                )}
+
+                {/* Border last so it stays crisp over the fills. */}
+                <rect
+                  x={CARD_X}
+                  y={CARD_Y}
+                  width={CARD_W}
+                  height={CARD_H}
+                  fill="none"
+                  stroke={stroke}
+                  strokeDasharray={isGhost ? '4 3' : undefined}
+                  strokeWidth={strokeWidth}
+                  opacity={borderOpacity}
+                  filter={filter}
+                />
+
+                {/* ── Chips above: hop order + mission target ───────────── */}
+                {isInRoute && (
+                  <MapChip
+                    x={CARD_X}
+                    y={CARD_Y - 14}
+                    label={routeIdx === 0 ? 'GW' : `${routeIdx}`}
+                    color="#00ff88"
+                    title={
+                      routeIdx === 0
+                        ? 'YOUR GATEWAY — route origin'
+                        : `BOUNCE HOP ${routeIdx} of ${liveRoute.length - 1}`
+                    }
                   />
                 )}
+                {isTarget && (
+                  <MapChip
+                    x={-chipWidth('TARGET') / 2}
+                    y={CARD_Y - 14}
+                    label="TARGET"
+                    color="#ff3355"
+                    title="Contract target"
+                  />
+                )}
+
+                {/* ── Chips below: world state ─────────────────────────── */}
+                {chips.map((c) => {
+                  const x = chipX;
+                  chipX += chipWidth(c.label) + 3;
+                  return (
+                    <MapChip
+                      key={c.label}
+                      x={x}
+                      y={CARD_Y + CARD_H + 3}
+                      label={c.label}
+                      color={c.color}
+                      title={c.title}
+                    />
+                  );
+                })}
               </g>
             );
           })}
@@ -844,7 +1393,14 @@ export function NetMap() {
             );
           })()}
 
-          {npcs.map((npc, i) => {
+          {/* ── Other operators on the wire ─────────────────────────────────
+              A directional mark with a wake, not an anonymous dot: you can see
+              which way they're headed, who they are, and whether they're
+              neutral traffic (cover you can hide inside) or a rival racing you
+              to a contract. See engine/AgentEngine. */}
+          {sensorContacts.map((contact) => {
+            const npc = contact.npc;
+            const i = npcs.indexOf(npc);
             const a = serverById.get(npc.currentNodeId);
             const b = serverById.get(npc.targetNodeId);
             if (!a || !b) return null;
@@ -853,42 +1409,112 @@ export function NetMap() {
             const aSeen = discoveredSet.has(a.id) || ghosts.has(a.id);
             const bSeen = discoveredSet.has(b.id) || ghosts.has(b.id);
             if (!aSeen || !bSeen) return null;
-            const px = a.x + (b.x - a.x) * npc.progress;
-            const py = a.y + (b.y - a.y) * npc.progress;
+            const at = (t: number) => ({
+              x: a.x + (b.x - a.x) * t,
+              y: a.y + (b.y - a.y) * t,
+            });
+            const p = at(npc.progress);
+            const angle =
+              (Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI;
+            // Everything below is what the MONITOR resolves, not what's true:
+            // an unresolved contact is a steel blip with no name and no stance.
+            const racing = contact.stance === 'racing';
+            const unresolved = contact.stance === null;
             // GHOST_7 haunt — after nemesis is contacted + hostility ≥ 40
-            // the first NPC gets a red pulse ring to telegraph she's near.
-            const haunted = nemesisContacted && hostility >= 40 && i === 1;
+            // the first NPC carries her signature.
+            const haunted =
+              nemesisContacted && hostility >= 40 && i === 1 && !unresolved;
+            const color = haunted
+              ? '#ff3355'
+              : unresolved
+                ? '#5f7488'
+                : racing
+                  ? '#ffaa00'
+                  : '#7ec8ff';
+            const raceTarget = contact.raceTargetId
+              ? serverById.get(contact.raceTargetId)
+              : undefined;
+            const eta =
+              SensorEngine.readsIntent(sensorLevel) && npc.raceMissionId
+                ? rivalEtaFor(npc.raceMissionId)
+                : null;
             return (
-              <g key={npc.id}>
-                <circle
-                  cx={px}
-                  cy={py}
-                  r={4}
-                  fill={haunted ? '#ff3355' : npc.color}
-                  opacity={0.85}
-                >
-                  <title>
-                    {haunted
-                      ? `${npc.handle} — GHOST_7 signature on this node`
-                      : `${npc.handle} — drifting between known nodes`}
-                  </title>
-                </circle>
-                <circle
-                  cx={px}
-                  cy={py}
-                  r={7}
-                  fill="none"
-                  stroke={haunted ? '#ff3355' : npc.color}
-                  strokeWidth="1"
-                  opacity={haunted ? 0.6 : 0.3}
-                >
-                  <animate
-                    attributeName="r"
-                    values={haunted ? '4;14;4' : '4;9;4'}
-                    dur={haunted ? '1.2s' : '2s'}
-                    repeatCount="indefinite"
+              <g key={npc.id} pointerEvents="none">
+                {/* Lead line to whatever they're racing for — the threat is
+                    the destination, not the dot. */}
+                {racing && raceTarget && (
+                  <line
+                    x1={p.x}
+                    y1={p.y}
+                    x2={raceTarget.x}
+                    y2={raceTarget.y}
+                    stroke={color}
+                    strokeWidth={0.9}
+                    strokeDasharray="2 6"
+                    opacity={0.45}
                   />
-                </circle>
+                )}
+                {/* Wake — three fading marks behind, so direction reads at a
+                    glance without animation. */}
+                {[0.07, 0.14, 0.21].map((back, k) => {
+                  const t = npc.progress - back;
+                  if (t <= 0) return null;
+                  const q = at(t);
+                  return (
+                    <circle
+                      key={k}
+                      cx={q.x}
+                      cy={q.y}
+                      r={2.2 - k * 0.5}
+                      fill={color}
+                      opacity={0.3 - k * 0.08}
+                    />
+                  );
+                })}
+                <g transform={`translate(${p.x} ${p.y}) rotate(${angle})`}>
+                  {/* Arrowhead pointing along travel. */}
+                  <path
+                    d="M -5.5 -4.2 L 6 0 L -5.5 4.2 L -2.6 0 Z"
+                    fill={color}
+                    opacity={0.95}
+                  />
+                  {haunted && (
+                    <circle
+                      cx={0}
+                      cy={0}
+                      r={9}
+                      fill="none"
+                      stroke={color}
+                      strokeWidth={1}
+                      opacity={0.6}
+                    >
+                      <animate
+                        attributeName="r"
+                        values="6;16;6"
+                        dur="1.2s"
+                        repeatCount="indefinite"
+                      />
+                      <animate
+                        attributeName="opacity"
+                        values="0.6;0;0.6"
+                        dur="1.2s"
+                        repeatCount="indefinite"
+                      />
+                    </circle>
+                  )}
+                </g>
+                <text
+                  x={p.x}
+                  y={p.y - 9}
+                  fontSize="6.5"
+                  fill={color}
+                  textAnchor="middle"
+                  opacity={contact.handle ? 0.85 : 0.6}
+                  style={{ fontFamily: MONO, letterSpacing: 0.6 }}
+                >
+                  {contact.handle ?? '· · ·'}
+                  {racing && eta != null ? ` ▸ ${eta}t` : ''}
+                </text>
               </g>
             );
           })}
@@ -913,13 +1539,14 @@ export function NetMap() {
               SoundEngine.uiClick();
               openPhishing(targetServer.id);
             }}
+            knownAgents={knownAgents}
           />
         ) : route.length === 1 ? (
           <div className="flex items-center justify-between text-[11px]">
             <div>
               <span className="text-muted">ROUTE</span>{' '}
               <span className="text-primary tracking-widest">
-                gateway → 1 hop
+                gateway · no hops yet
               </span>
             </div>
             <div className="text-accent tracking-widest text-[10px] animate-pulse">
@@ -929,8 +1556,8 @@ export function NetMap() {
         ) : (
           <div className="text-muted text-[11px] tracking-widest">
             click a known node to start a bounce route · click a [?] ghost to
-            probe it · drag empty space or two-finger scroll to pan · pinch or
-            ctrl+scroll to zoom
+            probe it · drag a node to rearrange the map · drag empty space or
+            two-finger scroll to pan · pinch or ctrl+scroll to zoom
           </div>
         )}
 
@@ -945,6 +1572,7 @@ export function NetMap() {
                 ghosts.has(hoveredServer.id)
               }
               isProbing={probe?.serverId === hoveredServer.id}
+              knownAgents={knownAgents}
             />
           </div>
         )}
@@ -953,15 +1581,56 @@ export function NetMap() {
   );
 }
 
+/**
+ * A 5-notch meter where everything above `base` — i.e. what hardening added
+ * since the world shipped this host — renders amber instead of accent.
+ */
+function Pips({
+  value,
+  base,
+  on,
+  off,
+}: {
+  value: number;
+  base: number;
+  on: string;
+  off: string;
+}) {
+  return (
+    <>
+      {Array.from({ length: 5 }).map((_, i) => {
+        const filled = i < value;
+        const added = filled && i >= base;
+        return (
+          <span
+            key={i}
+            style={{
+              color: added ? '#ffaa00' : filled ? '#00c8ff' : '#2a3446',
+            }}
+          >
+            {filled ? on : off}
+          </span>
+        );
+      })}
+    </>
+  );
+}
+
 function ServerInfo({
   server,
   isGhost,
   isProbing,
+  knownAgents,
 }: {
   server: WorldServer;
   isGhost: boolean;
   isProbing: boolean;
+  /** Operators the traffic monitor resolves well enough to name. */
+  knownAgents: NpcAgent[];
 }) {
+  const currentTick = useGameStore((s) => s.clock.tick);
+  const hopHistogram = useNemesisStore((s) => s.hopHistogram);
+
   if (isGhost) {
     return (
       <div className="flex items-center justify-between text-[11px]">
@@ -984,6 +1653,86 @@ function ServerInfo({
     (server.proxies > baseline.proxies ||
       server.passwordStrength > baseline.passwordStrength ||
       server.securityLevel > baseline.securityLevel);
+
+  // The card on the map already telegraphs world state via chips. The detail
+  // row has to say the same things, or the map looks like it knows something
+  // the dossier doesn't.
+  const hardenDeltas: string[] = [];
+  if (baseline) {
+    if (server.proxies > baseline.proxies) {
+      hardenDeltas.push(`proxy ${baseline.proxies}→${server.proxies}`);
+    }
+    if (server.passwordStrength > baseline.passwordStrength) {
+      hardenDeltas.push(
+        `pw ${baseline.passwordStrength}→${server.passwordStrength}`,
+      );
+    }
+    if (server.securityLevel > baseline.securityLevel) {
+      hardenDeltas.push(`sec ${baseline.securityLevel}→${server.securityLevel}`);
+    }
+  }
+  const footholdLeft = BackdoorEngine.remainingTicks(
+    server.backdoor,
+    currentTick,
+  );
+  const badges: Array<{ label: string; color: string; title: string }> = [];
+  if (server.hacked) {
+    badges.push({
+      label: '⌁ BREACHED',
+      color: '#00ff88',
+      title: 'You have owned this box before.',
+    });
+  }
+  if (reinforced) {
+    badges.push({
+      label: `✚ HARDENED · ${hardenDeltas.join(' · ')}`,
+      color: '#ffaa00',
+      title: 'This host tightened up after a breach. It decays back over time.',
+    });
+  }
+  if (BackdoorEngine.isLive(server.backdoor, currentTick)) {
+    badges.push({
+      label: `⌂ FOOTHOLD · ${footholdLeft}t`,
+      color: '#00ff88',
+      title:
+        're-entry skips the proxy + password bypass. Scrub your logs here to keep it.',
+    });
+  }
+  const here = AgentEngine.agentsAt(knownAgents, server.id);
+  const rivalHere = here.find((n) => AgentEngine.stanceOf(n) === 'racing');
+  const neutralHere = here.find((n) => AgentEngine.stanceOf(n) === 'drifting');
+  if (rivalHere) {
+    badges.push({
+      label: `⚠ RIVAL · ${rivalHere.handle}`,
+      color: '#ffaa00',
+      title: `${rivalHere.handle} is racing you to a contract. Route through here and they clock you — the trace runs ${Math.round(AgentEngine.TIPOFF_PER_HOP * 100)}% hotter.`,
+    });
+  } else if (neutralHere) {
+    badges.push({
+      label: `◈ COVER · ${neutralHere.handle}`,
+      color: '#7ec8ff',
+      title: `${neutralHere.handle} is working this node. Bounce through it and you ride their noise: −${Math.round(AgentEngine.COVER_PER_HOP * 100)}% trace, and the hop takes no fingerprint wear. Perishable — they drift on.`,
+    });
+  }
+
+  const usedCount = hopHistogram[server.id] ?? 0;
+  if (isHopMonitored(server.id, hopHistogram)) {
+    badges.push({
+      label: `◉ WATCHED · ${usedCount}× · +${Math.round(hopTracePenalty(server.id, hopHistogram) * 100)}% trace`,
+      color: '#ff3355',
+      title:
+        'Fingerprinted from repeated use — routing through here speeds the trace by that much. Route around it and it cools off.',
+    });
+  } else if (usedCount > 0) {
+    // The warning has to arrive BEFORE the penalty, or the threshold feels
+    // like an ambush.
+    badges.push({
+      label: `◐ USED · ${usedCount}/${MONITOR_THRESHOLD}×`,
+      color: heatColor(hopWear(server.id, hopHistogram)),
+      title: `Routed through ${usedCount}× — at ${MONITOR_THRESHOLD}× this hop gets fingerprinted and starts speeding the trace.`,
+    });
+  }
+
   return (
     <div className="flex items-center justify-between text-[11px]">
       <div className="flex items-center gap-3">
@@ -1006,27 +1755,50 @@ function ServerInfo({
             <span className="text-primary tracking-widest">{server.name}</span>
             <span className="text-muted ml-2">{server.ip}</span>
           </div>
-          <span
-            className="text-[10px] tracking-widest"
-            style={{ color: SECTOR_META[server.sector].accent }}
-          >
-            {SECTOR_META[server.sector].glyph} {SECTOR_META[server.sector].label}
-          </span>
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <span
+              className="text-[10px] tracking-widest"
+              style={{ color: SECTOR_META[server.sector].accent }}
+            >
+              {SECTOR_META[server.sector].glyph}{' '}
+              {SECTOR_META[server.sector].label}
+            </span>
+            {badges.map((b) => (
+              <span
+                key={b.label}
+                title={b.title}
+                className="text-[9px] tracking-widest border px-1 py-px"
+                style={{ color: b.color, borderColor: b.color }}
+              >
+                {b.label}
+              </span>
+            ))}
+          </div>
         </div>
       </div>
       <div className="flex items-center gap-4 text-muted text-[10px]">
-        <span>
+        {/* These meters show the CURRENT values, hardening included. The notches
+            a breach added are amber so the delta is obvious at a glance. */}
+        <span title={reinforced ? 'Amber notches were added by hardening' : undefined}>
           SEC{' '}
-          <span className="text-accent tracking-widest">
-            {'■'.repeat(server.securityLevel)}
-            {'□'.repeat(5 - server.securityLevel)}
+          <span className="tracking-widest">
+            <Pips
+              value={server.securityLevel}
+              base={baseline?.securityLevel ?? server.securityLevel}
+              on="■"
+              off="□"
+            />
           </span>
         </span>
-        <span>
+        <span title={reinforced ? 'Amber notches were added by hardening' : undefined}>
           PROXY{' '}
-          <span className="text-accent tracking-widest">
-            {'●'.repeat(server.proxies)}
-            {'○'.repeat(5 - server.proxies)}
+          <span className="tracking-widest">
+            <Pips
+              value={server.proxies}
+              base={baseline?.proxies ?? server.proxies}
+              on="●"
+              off="○"
+            />
           </span>
         </span>
         <span className="uppercase">{server.owner}</span>
@@ -1041,12 +1813,15 @@ function RouteSummary({
   canConnect,
   onConnect,
   onPhish,
+  knownAgents,
 }: {
   target: WorldServer;
   route: string[];
   canConnect: boolean;
   onConnect: () => void;
   onPhish: () => void;
+  /** Operators the traffic monitor resolves well enough to plan around. */
+  knownAgents: NpcAgent[];
 }) {
   // Intel is uncertain until you invest — a fresh scan only hints, and it
   // sharpens with scanner level, phishing the maintainer, or having breached it.
@@ -1067,6 +1842,27 @@ function RouteSummary({
     breached: target.hacked,
   });
 
+  // What reusing hops costs this run — the same number TraceEngine will apply.
+  const hopHistogram = useNemesisStore((s) => s.hopHistogram);
+  const wearMult = routeFamiliarityMultiplier(route, hopHistogram);
+  const wornHops = route.filter((id) => isHopMonitored(id, hopHistogram)).length;
+
+  // ...and what the other operators on your route are worth, right now. Only
+  // contacts the traffic monitor actually resolves are quoted — the effect
+  // itself applies either way, you just can't plan for what you can't see.
+  // Hops carrying a live foothold slow the trace further (routeMitigation).
+  const servers = useNetworkStore((s) => s.servers);
+  const tick = useNetworkStore((s) => s.currentTick);
+  const controlledHops = route
+    .slice(1, -1)
+    .filter((id) =>
+      BackdoorEngine.isLive(servers.find((s) => s.id === id)?.backdoor, tick),
+    ).length;
+
+  const covered = AgentEngine.coveredHops(route, knownAgents);
+  const tipped = AgentEngine.tippedHops(route, knownAgents);
+  const coverMult = AgentEngine.coverMultiplier(route, knownAgents);
+
   // Loadout budget gates CONNECT; the picker itself renders below the RECON line.
   const { overBudget, slotsUsed, cap } = useLoadoutBudget();
   const reconTone =
@@ -1085,6 +1881,50 @@ function RouteSummary({
         <span className="text-muted ml-3">
           via {route.length - 1} hop{route.length - 1 === 1 ? '' : 's'}
         </span>
+        {/* The price of a familiar bounce, quoted before you commit to it. */}
+        {wearMult > 1 ? (
+          <span
+            className="ml-2"
+            style={{ color: heatColor((wearMult - 1) * 2.5) }}
+            title={`${wornHops} worn hop${wornHops === 1 ? '' : 's'} in this route — the FSB has them fingerprinted, so the trace runs ${Math.round((wearMult - 1) * 100)}% faster. Swap them out and they cool off.`}
+          >
+            ⚠ TRACE ×{wearMult.toFixed(2)}
+          </span>
+        ) : (
+          <span
+            className="ml-2 text-primary/60"
+            title="No fingerprinted hops in this route — the trace runs at base speed."
+          >
+            ✓ FRESH ROUTE
+          </span>
+        )}
+        {/* Who else is on your route right now — perishable, so it's quoted
+            right next to the CONNECT button. */}
+        {covered.length > 0 && (
+          <span
+            className="ml-2 text-accent"
+            title={`${covered.length} hop${covered.length === 1 ? '' : 's'} running inside another operator's traffic: slower trace, and those hops take no fingerprint wear. They move on in a few ticks.`}
+          >
+            ◈ COVER ×{coverMult.toFixed(2)}
+          </span>
+        )}
+        {/* Relays you still hold — today's target is tomorrow's cover. */}
+        {controlledHops > 0 && (
+          <span
+            className="ml-2 text-primary/80"
+            title={`${controlledHops} hop${controlledHops === 1 ? '' : 's'} on this route still carry a live foothold, so you can bend their logging on the way through — the trace runs slower. Expires with the foothold.`}
+          >
+            ⌂ CONTROLLED ×{controlledHops}
+          </span>
+        )}
+        {tipped.length > 0 && (
+          <span
+            className="ml-2 text-[#ffaa00]"
+            title={`You're bouncing through ${tipped.length} node${tipped.length === 1 ? '' : 's'} held by a rival racing you. They'll make you on the way past.`}
+          >
+            ⚠ MADE ×{coverMult.toFixed(2)}
+          </span>
+        )}
       </div>
       <div className="flex items-center gap-2">
         <button

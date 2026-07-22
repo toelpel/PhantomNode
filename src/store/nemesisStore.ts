@@ -7,6 +7,13 @@ import { create } from 'zustand';
  */
 interface NemesisState {
   hopHistogram: Record<string, number>;
+  /**
+   * How often each *leg* of a route has been used, keyed by `linkKey(a, b)`.
+   * Pure telemetry for the NetMap — the trace penalty is driven by the node
+   * histogram above, not by this. It exists so the player can see which
+   * stretches of wire they keep re-treading and plan a fresh path.
+   */
+  linkHistogram: Record<string, number>;
   observedHacks: number;
   hostility: number; // 0..100
 
@@ -30,7 +37,12 @@ interface NemesisState {
    */
   pendingNextSessionTraceMult: number | null;
 
-  observeHack: (route: string[]) => void;
+  /**
+   * Record a completed run. `maskedHops` ran under another operator's cover
+   * traffic — the wire still shows the leg, but the FSB fingerprinted THEIR
+   * session, so those hops take no wear. See engine/AgentEngine.
+   */
+  observeHack: (route: string[], maskedHops?: string[]) => void;
   setStage: (flag: NemesisFlag) => void;
   startCounter: (softwareId: string, untilTick: number) => void;
   clearCounter: () => void;
@@ -71,6 +83,47 @@ export function isHopMonitored(
   return (histogram[hopId] ?? 0) >= MONITOR_THRESHOLD;
 }
 
+/** Stable key for an undirected route leg. */
+export function linkKey(a: string, b: string): string {
+  return [a, b].sort().join('|');
+}
+
+/**
+ * Pure: how worn a hop is, as a fraction of the monitored threshold. 0 = never
+ * routed through, 1 = just crossed into MONITORED, >1 = leaning on it hard.
+ * The NetMap renders heat from this so wear is visible BEFORE the penalty
+ * lands, instead of flipping from invisible to flagged in one hack.
+ */
+export function hopWear(
+  hopId: string,
+  histogram: Record<string, number>,
+): number {
+  return (histogram[hopId] ?? 0) / MONITOR_THRESHOLD;
+}
+
+/** Pure: same idea for a route leg, off the link histogram. */
+export function linkWear(
+  a: string,
+  b: string,
+  links: Record<string, number>,
+): number {
+  return (links[linkKey(a, b)] ?? 0) / MONITOR_THRESHOLD;
+}
+
+/**
+ * Pure: this single hop's contribution to the route's trace multiplier, as a
+ * fraction (0.2 = "+20% trace"). Zero until the hop is monitored. Exported so
+ * the UI can quote the real number rather than a vague warning.
+ */
+export function hopTracePenalty(
+  hopId: string,
+  histogram: Record<string, number>,
+): number {
+  const c = histogram[hopId] ?? 0;
+  if (c < MONITOR_THRESHOLD) return 0;
+  return PER_MONITORED * (1 + (c - MONITOR_THRESHOLD) * 0.1);
+}
+
 /**
  * Pure: trace-speed multiplier (≥1) for reusing worn hops. Grows with how many
  * monitored hops the route contains and how over-used each is; capped so a
@@ -93,6 +146,7 @@ export function routeFamiliarityMultiplier(
 
 export const useNemesisStore = create<NemesisState>((set, get) => ({
   hopHistogram: {},
+  linkHistogram: {},
   observedHacks: 0,
   hostility: 0,
   contacted: false,
@@ -104,13 +158,24 @@ export const useNemesisStore = create<NemesisState>((set, get) => ({
   counterStrike: { ...INITIAL_COUNTER },
   pendingNextSessionTraceMult: null,
 
-  observeHack: (route) =>
+  observeHack: (route, maskedHops = []) =>
     set((s) => {
+      const masked = new Set(maskedHops);
       const next = { ...s.hopHistogram };
       route.forEach((id) => {
         if (id === 'gateway') return;
+        // Hidden inside someone else's traffic → nothing of yours to fingerprint.
+        if (masked.has(id)) return;
         next[id] = (next[id] ?? 0) + 1;
       });
+      // Legs wear too — including the gateway's first hop, which the node
+      // histogram deliberately ignores (you always start there, so it says
+      // nothing about your habits; the wire you leave on does).
+      const nextLinks = { ...s.linkHistogram };
+      for (let i = 0; i < route.length - 1; i++) {
+        const k = linkKey(route[i]!, route[i + 1]!);
+        nextLinks[k] = (nextLinks[k] ?? 0) + 1;
+      }
       // Hostility climbs faster with concentrated bounce patterns.
       const counts = Object.values(next);
       const concentration =
@@ -119,6 +184,7 @@ export const useNemesisStore = create<NemesisState>((set, get) => ({
       const dHostility = 2 + Math.min(8, concentration / 4);
       return {
         hopHistogram: next,
+        linkHistogram: nextLinks,
         observedHacks: s.observedHacks + 1,
         hostility: Math.min(100, s.hostility + dHostility),
       };
@@ -149,6 +215,7 @@ export const useNemesisStore = create<NemesisState>((set, get) => ({
   reset: () =>
     set({
       hopHistogram: {},
+      linkHistogram: {},
       observedHacks: 0,
       hostility: 0,
       contacted: false,

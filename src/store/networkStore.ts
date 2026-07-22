@@ -23,6 +23,7 @@ import { LanEngine } from '../engine/LanEngine';
 import { ArchetypeEngine } from '../engine/ArchetypeEngine';
 import { RivalEngine } from '../engine/RivalEngine';
 import { BackdoorEngine } from '../engine/BackdoorEngine';
+import * as AgentEngine from '../engine/AgentEngine';
 import { SoundEngine } from '../engine/SoundEngine';
 import {
   useNemesisStore,
@@ -146,6 +147,12 @@ interface NetworkState {
   currentTick: number;
   /** Server ids the player can see fully (name, IP, security). */
   discoveredServerIds: string[];
+  /**
+   * Player-arranged NetMap positions, keyed by server id. Purely cosmetic —
+   * nothing in the engines reads node coordinates — so this stays OUT of
+   * `servers` and the world data remains canonical. Empty = stock layout.
+   */
+  layout: Record<string, { x: number; y: number }>;
   /** Active scanner probe — at most one at a time. */
   probe: ProbeState | null;
   /** Last completed hack metadata, surfaced to gameStore for reward/news */
@@ -198,6 +205,10 @@ interface NetworkState {
    */
   decayHardening: () => void;
   discoverServer: (id: string) => void;
+  /** Park a node at a player-chosen spot on the NetMap. */
+  setServerPosition: (id: string, x: number, y: number) => void;
+  /** Drop every hand-placed position and fall back to the stock layout. */
+  resetLayout: () => void;
   startProbe: (id: string, currentTick: number) => boolean;
   cancelProbe: () => void;
   tickProbe: (currentTick: number) => void;
@@ -309,6 +320,7 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
   warnedBail: false,
   currentTick: 0,
   discoveredServerIds: [...INITIAL_DISCOVERED],
+  layout: {},
   probe: null,
   lastCompletion: null,
 
@@ -325,8 +337,12 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
 
     const idx = route.indexOf(id);
     if (idx !== -1) {
-      // Prune everything after this node, keeping it as the new tail.
-      set({ selectedRoute: route.slice(0, idx + 1) });
+      // Clicking a hop that's already in the chain DESELECTS it, and the rest
+      // of the chain closes up around it — remove hop 2 and hop 1 now bounces
+      // straight to hop 3. A bounce route is an ordered list of relays, not a
+      // walk along graph edges, so the tail doesn't depend on the hop you just
+      // pulled. (The mobile RouteBar's removeHop still truncates.)
+      set({ selectedRoute: [...route.slice(0, idx), ...route.slice(idx + 1)] });
       return;
     }
 
@@ -622,6 +638,16 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
     SoundEngine.scannerComplete();
   },
 
+  setServerPosition: (id, x, y) => {
+    // Ignore unknown ids so a stale drag can never conjure a phantom entry.
+    if (!get().servers.some((srv) => srv.id === id)) return;
+    set((s) => ({
+      layout: { ...s.layout, [id]: { x: Math.round(x), y: Math.round(y) } },
+    }));
+  },
+
+  resetLayout: () => set({ layout: {} }),
+
   startProbe: (id, currentTick) => {
     const state = get();
     if (state.probe) return false; // one probe at a time
@@ -706,9 +732,16 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
     // Connecting = claiming: any rival racing to this target stands down.
     get().cancelRivalFor(targetId);
 
-    const ownedHops = route
+    // Hops you still hold a live foothold on — you can bend their logging on
+    // the way through, so they slow the trace further. Temporary by design.
+    const controlledHops = route
       .slice(1, -1)
-      .filter((id) => get().servers.find((s) => s.id === id)?.owned).length;
+      .filter((id) =>
+        BackdoorEngine.isLive(
+          get().servers.find((s) => s.id === id)?.backdoor,
+          currentTick,
+        ),
+      ).length;
     // Consume a one-shot trace mult from GHOST_7's "deal" if pending —
     // e.g. -20% for accepting her route-swap variant.
     const ghostMult =
@@ -720,14 +753,24 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
     const monitoredHops = route.filter(
       (id) => id !== 'gateway' && isHopMonitored(id, histogram),
     );
-    // Persistent heat from past close calls makes every fresh hack hotter.
+    // Who else is on the wire right now: neutral operators sitting on your
+    // hops are cover to hide inside, rivals racing you are a tip-off. Both are
+    // read at connect time — the map you looked at IS the map you get.
+    const npcs = get().npcAgents;
+    const coverMult = AgentEngine.coverMultiplier(route, npcs);
+    const coveredHops = AgentEngine.coveredHops(route, npcs);
+    // Persistent heat from past close calls makes every fresh hack hotter;
+    // gateway encryption silicon pulls the other way.
     const heat = usePlayerStore.getState().heat;
+    const encryption = usePlayerStore.getState().hardware.encryption;
     const speed =
       TraceEngine.getTraceSpeed(target.securityLevel) *
-      TraceEngine.routeMitigation(route.length, ownedHops) *
+      TraceEngine.routeMitigation(route.length, controlledHops) *
       ghostMult *
       familiarity *
-      TraceEngine.heatMultiplier(heat);
+      coverMult *
+      TraceEngine.heatMultiplier(heat) *
+      TraceEngine.encryptionMitigation(encryption);
 
     // A host that has noticed your past footprints starts you hot — it's on
     // alert until you scrub those logs. Derived from server.logs so it survives
@@ -763,6 +806,7 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
       accessGranted: false,
       phaseProgress: 0,
       skipBypass,
+      coveredHops,
       objectiveDone: false,
       // Whether this target fields an Adaptive Sentinel — and how hot it boots —
       // is decided by its archetype, not its raw security level (Fortress &
@@ -1056,6 +1100,8 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
       warnedBail: false,
       probe: null,
       discoveredServerIds: [...INITIAL_DISCOVERED],
+      // A new identity gets the stock map back, hand-arranged nodes included.
+      layout: {},
       // Drop any procgen-spawned servers and their anchor patches so a new
       // identity boots with the hand-placed core map only.
       servers: WORLD_SERVERS.map((srv) => ({ ...srv, logs: [] })),
@@ -1143,11 +1189,21 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
     // the route is somehow clean here — shake the trace rather than keep ticking.
     if (session && uncleaned === 0) {
       set({ trace: { ...trace, active: false } });
+      // Shaking a live trace off IS the trace escape the stat counts. Nothing
+      // ever called recordTraceEscape(), so the counter sat at 0 forever and
+      // the "Ghosted" achievement was unobtainable.
+      usePlayerStore.getState().recordTraceEscape();
       return;
     }
     // Softer than Uplink's brutal escalation — gives the player a window
     // to back-hack a hop and clean logs before gateway seizure.
-    const step = TraceEngine.escalationStep(uncleaned);
+    // Encryption silicon buys you time here too — this IS the trace against
+    // your own gateway, which is what the hardware claims to resist.
+    const step =
+      TraceEngine.escalationStep(uncleaned) *
+      TraceEngine.encryptionMitigation(
+        usePlayerStore.getState().hardware.encryption,
+      );
     const nextProgress = Math.min(100, trace.progress + step);
     if (nextProgress >= 100) {
       SoundEngine.gatewaySeized();

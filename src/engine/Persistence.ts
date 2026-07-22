@@ -2,6 +2,7 @@ import { useGameStore } from '../store/gameStore';
 import { useNetworkStore } from '../store/networkStore';
 import { usePlayerStore } from '../store/playerStore';
 import { useUIStore } from '../store/uiStore';
+import { useNemesisStore } from '../store/nemesisStore';
 import { defaultStorage, type StorageLike } from './storage';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -75,6 +76,27 @@ interface SaveBlob {
   network: {
     servers: ReturnType<typeof useNetworkStore.getState>['servers'];
     discoveredServerIds?: string[];
+    /** Player-arranged NetMap positions. Absent on pre-layout saves. */
+    layout?: ReturnType<typeof useNetworkStore.getState>['layout'];
+  };
+  /**
+   * GHOST_7's memory of you. Absent on pre-nemesis-persistence saves, which
+   * used to mean route wear, hostility and the whole story ladder silently
+   * reset on every reload (and beats could re-fire).
+   */
+  nemesis?: {
+    hopHistogram: Record<string, number>;
+    linkHistogram: Record<string, number>;
+    observedHacks: number;
+    hostility: number;
+    contacted: boolean;
+    mockedAt7: boolean;
+    retaliated: boolean;
+    patchedAt18: boolean;
+    endgameAt25: boolean;
+    mockedFinale: boolean;
+    counterStrike: ReturnType<typeof useNemesisStore.getState>['counterStrike'];
+    pendingNextSessionTraceMult: number | null;
   };
 }
 
@@ -136,7 +158,25 @@ function snapshot(): SaveBlob {
     network: {
       servers: network.servers,
       discoveredServerIds: network.discoveredServerIds,
+      layout: network.layout,
     },
+    nemesis: (() => {
+      const n = useNemesisStore.getState();
+      return {
+        hopHistogram: n.hopHistogram,
+        linkHistogram: n.linkHistogram,
+        observedHacks: n.observedHacks,
+        hostility: n.hostility,
+        contacted: n.contacted,
+        mockedAt7: n.mockedAt7,
+        retaliated: n.retaliated,
+        patchedAt18: n.patchedAt18,
+        endgameAt25: n.endgameAt25,
+        mockedFinale: n.mockedFinale,
+        counterStrike: n.counterStrike,
+        pendingNextSessionTraceMult: n.pendingNextSessionTraceMult,
+      };
+    })(),
   };
 }
 
@@ -164,6 +204,8 @@ function restore(blob: AnyBlob): void {
     hardware: {
       ...blob.player.hardware,
       scanner: blob.player.hardware.scanner ?? 1,
+      // Old saves predate the traffic monitor — start them on the stock board.
+      sensor: blob.player.hardware.sensor ?? 0,
       // Old saves predate the GPU axis — default to "no discrete GPU".
       gpu: blob.player.hardware.gpu ?? 0,
     },
@@ -203,7 +245,52 @@ function restore(blob: AnyBlob): void {
       'isp-beta',
       'darknet-void',
     ],
+    // Pre-layout saves simply load with the stock arrangement.
+    layout: blob.network.layout ?? {},
   });
+  // GHOST_7 remembers across sessions. A pre-nemesis save has no record, so
+  // reset to a clean slate rather than inheriting the outgoing run's grudge.
+  const n = blob.nemesis;
+  useNemesisStore.setState(
+    n
+      ? {
+          hopHistogram: n.hopHistogram ?? {},
+          linkHistogram: n.linkHistogram ?? {},
+          observedHacks: n.observedHacks ?? 0,
+          hostility: n.hostility ?? 0,
+          contacted: !!n.contacted,
+          mockedAt7: !!n.mockedAt7,
+          retaliated: !!n.retaliated,
+          patchedAt18: !!n.patchedAt18,
+          endgameAt25: !!n.endgameAt25,
+          mockedFinale: !!n.mockedFinale,
+          counterStrike: n.counterStrike ?? {
+            active: false,
+            disabledSoftwareId: null,
+            untilTick: 0,
+          },
+          pendingNextSessionTraceMult: n.pendingNextSessionTraceMult ?? null,
+        }
+      : {
+          hopHistogram: {},
+          linkHistogram: {},
+          observedHacks: 0,
+          hostility: 0,
+          contacted: false,
+          mockedAt7: false,
+          retaliated: false,
+          patchedAt18: false,
+          endgameAt25: false,
+          mockedFinale: false,
+          counterStrike: {
+            active: false,
+            disabledSoftwareId: null,
+            untilTick: 0,
+          },
+          pendingNextSessionTraceMult: null,
+        },
+  );
+
   // Restore unlocked achievements BEFORE the next tick's checkAchievements()
   // runs — otherwise every earned trophy re-fires as a fresh toast on load.
   // Drop any stale toasts from the outgoing session so nothing bleeds across.

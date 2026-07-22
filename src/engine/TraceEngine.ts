@@ -81,6 +81,37 @@ export class TraceEngine {
   }
 
   /**
+   * Gateway encryption silicon — the defensive axis. Slows every trace run
+   * against you, both the live one while you're connected and the escalation
+   * that closes in after a forced disconnect. Level 1 is the stock board
+   * (no discount); each level shaves 5%, floored at level 8 → ×0.65.
+   *
+   * (The HardwareManager has advertised "TRACE RESIST" since Phase 3, but
+   * nothing read `hardware.encryption` until now — it was a dead purchase.)
+   */
+  /**
+   * Modem throughput → how much trace a file copy costs. A fat pipe pulls the
+   * data faster, so the spike is smaller and you can grab more per breach
+   * before the bar catches you. Level 1 is the stock board (full cost); each
+   * level shaves ~14%, so a maxed modem lands just shy of the ×0.5 floor —
+   * roughly twice the haul per breach, and the floor stays a real guard rail
+   * rather than a decorative one the curve can never reach.
+   *
+   * This is the modem's real job. Before it, the axis fed exactly one gate
+   * (`bandwidth`) that exactly one tool in the catalogue asked for, while the
+   * HardwareManager advertised a "hack speed" bonus nothing implemented.
+   */
+  static modemTransferFactor(level: number): number {
+    const l = Math.max(1, Math.floor(level));
+    return Math.max(0.5, 1 / (1 + (l - 1) * 0.14));
+  }
+
+  static encryptionMitigation(level: number): number {
+    const l = Math.max(1, Math.floor(level));
+    return Math.max(0.65, 1 - (l - 1) * 0.05);
+  }
+
+  /**
    * The live trace rate. During the front-door phases it's base (security ×
    * route mitigation, fixed at connect) × dwell ramp × phase heat, so "fast &
    * dirty vs slow & clean" is a continuous decision while you're breaking in.
@@ -148,11 +179,25 @@ export class TraceEngine {
 
   /**
    * Slowdown factor based on bounce-route depth. More legitimate hops slow the
-   * trace; player-owned servers further slow it.
+   * trace; hops you *control* slow it further.
+   *
+   * "Controlled" means a live foothold (`BackdoorEngine.isLive`) — you still
+   * have a way in, so you can bend that relay's logging on the way through. It
+   * deliberately does NOT mean `hacked`: that flag is permanent, so every box
+   * you ever cracked would discount every future route forever, which both
+   * ratchets one way and fights the wear system (M3) that pushes you to vary
+   * routes. A foothold expires, dies when your prints are noticed, and is
+   * already telegraphed on the map — so the discount comes and goes with it,
+   * and today's target becomes tomorrow's relay.
+   *
+   * (The parameter used to be `ownedCount`, fed from `server.owned`, which is
+   * only ever true for your gateway — and the gateway is excluded from the hop
+   * slice. It was therefore always 0: a bonus the bible promised and the game
+   * never paid.)
    */
-  static routeMitigation(routeLength: number, ownedCount: number): number {
+  static routeMitigation(routeLength: number, controlledCount: number): number {
     const hopBonus = Math.max(1, routeLength - 1);
-    return 1 / (1 + hopBonus * 0.18 + ownedCount * 0.15);
+    return 1 / (1 + hopBonus * 0.18 + controlledCount * 0.15);
   }
 
   /**

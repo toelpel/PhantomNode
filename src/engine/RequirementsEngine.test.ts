@@ -9,6 +9,7 @@ const STARTER: PlayerHardware = {
   modemSpeed: 1,
   encryption: 1,
   scanner: 1,
+  sensor: 0,
   gpu: 0,
 };
 

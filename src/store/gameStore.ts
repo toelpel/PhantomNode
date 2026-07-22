@@ -13,6 +13,7 @@ import type { Lead } from '../types/lead';
 import { MISSIONS } from '../data/missions';
 import { LeadEngine } from '../engine/LeadEngine';
 import { RivalEngine } from '../engine/RivalEngine';
+import * as SensorEngine from '../engine/SensorEngine';
 import { SEED_NEWS } from '../data/news';
 import { SEED_MAIL } from '../data/mail';
 import { useNetworkStore } from './networkStore';
@@ -33,7 +34,12 @@ import {
 } from '../engine/Nemesis';
 import { useNemesisStore } from './nemesisStore';
 import { useIrcStore } from './ircStore';
-import { tickIrc, trainerOnAccept, trainerOnComplete } from '../engine/IrcEngine';
+import {
+  crossed as crossedPeriod,
+  tickIrc,
+  trainerOnAccept,
+  trainerOnComplete,
+} from '../engine/IrcEngine';
 
 interface GameState {
   clock: GameClock;
@@ -143,7 +149,6 @@ interface GameState {
 
 const DEFAULT_IDENTITY: PlayerIdentity = {
   handle: 'phantom',
-  rating: 1,
   gatewayId: 'gw-0001',
 };
 
@@ -194,6 +199,45 @@ let Z_SEQ = 10;
 
 const nextId = (app: AppType) => `${app}-${++WINDOW_SEQ}`;
 
+/** Cascade geometry for launcher-opened windows (see `openWindow`). */
+const CASCADE_STEP = 30;
+const CASCADE_WRAP = 6;
+/** Desktop chrome the cascade must stay clear of — ticker above, taskbar below. */
+const CHROME_TOP = 36;
+const CHROME_BOTTOM = 44;
+
+/**
+ * Where a freshly opened window of the given size should land, offset by
+ * `step` down and to the right. Reads the live viewport (zoom-corrected) so the
+ * cascade centres itself on any resolution rather than anchoring to a hardcoded
+ * 120/80 that only made sense at the 1600×900 design reference.
+ */
+function cascadeOrigin(
+  width: number,
+  height: number,
+  step: number,
+): { x: number; y: number } {
+  if (typeof window === 'undefined') return { x: 120 + step, y: 80 + step };
+  const zoomRaw = parseFloat(
+    getComputedStyle(document.documentElement).zoom || '1',
+  );
+  const zoom = Number.isFinite(zoomRaw) && zoomRaw > 0 ? zoomRaw : 1;
+  const vw = window.innerWidth / zoom;
+  const vh = window.innerHeight / zoom;
+  // Start from a point that leaves room for the whole cascade run, then clamp
+  // so an oversized window still lands fully on screen.
+  const spread = CASCADE_STEP * CASCADE_WRAP;
+  const baseX = Math.max(16, (vw - width - spread) / 2);
+  const baseY = Math.max(CHROME_TOP, (vh - height - spread) / 2);
+  return {
+    x: Math.max(8, Math.min(vw - width - 8, baseX + step)),
+    y: Math.max(
+      CHROME_TOP,
+      Math.min(vh - CHROME_BOTTOM - Math.min(height, 120), baseY + step),
+    ),
+  };
+}
+
 export const useGameStore = create<GameState>((set, get) => ({
   clock: { tick: 0, speed: 1, paused: false },
   credits: 5000,
@@ -214,8 +258,22 @@ export const useGameStore = create<GameState>((set, get) => ({
     const state = get();
     if (state.clock.paused) return;
 
-    const nextTick = state.clock.tick + state.clock.speed;
+    const prevTick = state.clock.tick;
+    const nextTick = prevTick + state.clock.speed;
     set({ clock: { ...state.clock, tick: nextTick } });
+
+    /**
+     * True when the clock crossed a multiple of `period` on this step.
+     *
+     * The clock advances by `speed`, not by 1, so the old `nextTick % 30 === 0`
+     * test silently DROPPED schedules whose period wasn't divisible by the
+     * speed: at 4×, tick went 28 → 32 and every 30-tick event was skipped, so
+     * stock prices drifted at half the intended rate (and the 10-tick schedule
+     * likewise). Crossing detection is speed-independent by construction.
+     *
+     * NEVER schedule with `tick % N` here or in an engine — see `crossedPeriod`.
+     */
+    const crossed = (period: number) => crossedPeriod(prevTick, nextTick, period);
 
     const net = useNetworkStore.getState();
     const player = usePlayerStore.getState();
@@ -245,7 +303,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     net.tickLogNotices(nextTick);
 
     // Drift stock prices slightly every 30 ticks.
-    if (nextTick % 30 === 0) {
+    if (crossed(30)) {
       const next = player.stocks.map((s) => {
         const delta = (Math.random() - 0.5) * 0.01;
         const price = Math.max(0.5, +(s.price * (1 + delta)).toFixed(2));
@@ -261,12 +319,12 @@ export const useGameStore = create<GameState>((set, get) => ({
     // Slow world breathe — every ~1500 ticks every reinforced server
     // drifts one notch back toward its baseline. The world doesn't ratchet
     // up forever just because the player completed missions.
-    if (nextTick % 1500 === 0 && nextTick > 0) {
+    if (crossed(1500) && nextTick > 0) {
       net.decayHardening();
     }
 
     // World events every 60 ticks.
-    if (nextTick % 60 === 0) {
+    if (crossed(60)) {
       maybeFireWorldEvent();
 
       // Procgen sector expansion — check rating tier thresholds. New
@@ -302,7 +360,7 @@ export const useGameStore = create<GameState>((set, get) => ({
 
     // Refresh procedural missions every 300 ticks — but only when the open
     // procgen pool is low, so the contracts board never becomes overwhelming.
-    if (nextTick > 0 && nextTick % 300 === 0) {
+    if (nextTick > 0 && crossed(300)) {
       const open = get().missions.filter(
         (m) => !m.completed && !m.failed && !m.accepted,
       );
@@ -357,21 +415,21 @@ export const useGameStore = create<GameState>((set, get) => ({
     tickNemesis(nextTick);
 
     // Underground relay chatter (ambient banter, broker shifts, GHOST_7).
-    tickIrc(nextTick);
+    tickIrc(nextTick, prevTick);
 
     // Achievement checks every 10 ticks.
-    if (nextTick % 10 === 0) {
+    if (crossed(10)) {
       checkAchievements();
     }
 
     // Heat cools slowly while you lie low — a hot identity stays hot for a
     // while, so close calls carry real weight across hacks.
-    if (nextTick % 120 === 0 && nextTick > 0) {
+    if (crossed(120) && nextTick > 0) {
       player.decayHeat();
     }
 
     // Auto-save every 200 ticks (~100s real time).
-    if (nextTick > 0 && nextTick % 200 === 0) {
+    if (nextTick > 0 && crossed(200)) {
       Persistence.save();
     }
 
@@ -398,14 +456,23 @@ export const useGameStore = create<GameState>((set, get) => ({
       return id;
     }
     const defaults = APP_DEFAULT_SIZE[app];
+    const width = opts?.width ?? defaults.width;
+    const height = opts?.height ?? defaults.height;
+    // Cascade: without an offset every launcher-opened app lands on the exact
+    // same coordinates, so opening a fourth app looks like nothing happened —
+    // it is buried under the third. Step down-right per open window, wrapping
+    // before the stack marches off the bottom-right of the desktop.
+    const openCount = get().windows.filter((w) => !w.minimized).length;
+    const step = CASCADE_STEP * (openCount % CASCADE_WRAP);
+    const cascade = cascadeOrigin(width, height, step);
     const newWin: WindowState = {
       id,
       title,
       app,
-      x: opts?.x ?? 120,
-      y: opts?.y ?? 80,
-      width: opts?.width ?? defaults.width,
-      height: opts?.height ?? defaults.height,
+      x: opts?.x ?? cascade.x,
+      y: opts?.y ?? cascade.y,
+      width,
+      height,
       zIndex: ++Z_SEQ,
       minimized: false,
     };
@@ -519,10 +586,17 @@ export const useGameStore = create<GameState>((set, get) => ({
         .assignRival(mission.id, mission.targetServerId);
       if (eta != null) {
         const targetName = getServerById(mission.targetServerId)?.name ?? 'the target';
+        // The employer tells you the job is contested no matter what you own.
+        // How long you have is a *reading* — that needs the traffic monitor.
+        const readsIntent = SensorEngine.readsIntent(
+          usePlayerStore.getState().hardware.sensor,
+        );
         useUIStore.getState().pushToast({
           kind: 'warning',
           title: 'RIVAL INBOUND',
-          body: `Another crew is moving on ${targetName} — ETA ~${eta}t. Get there first or lose the job.`,
+          body: readsIntent
+            ? `Another crew is moving on ${targetName} — ETA ~${eta}t. Get there first or lose the job.`
+            : `Another crew is moving on ${targetName}. No read on how close — a better traffic monitor would tell you.`,
           ttl: 6000,
         });
       }
@@ -1083,7 +1157,8 @@ export const useGameStore = create<GameState>((set, get) => ({
     const session =
       useNetworkStore.getState().session ?? null;
     if (session?.bounceRoute.length) {
-      notifyNemesis(session.bounceRoute);
+      // Hops that ran under another operator's cover take no fingerprint wear.
+      notifyNemesis(session.bounceRoute, session.coveredHops ?? []);
     }
     if (mission && mission.targetServerId === c.targetServerId) {
       // Free-roam: reaching access no longer implies the deed was done. Only

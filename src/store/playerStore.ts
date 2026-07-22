@@ -23,6 +23,26 @@ import { PhishingEngine } from '../engine/PhishingEngine';
 import { useUIStore } from './uiStore';
 import { useNetworkStore } from './networkStore';
 
+/** How many price points a ticker's sparkline trail keeps. */
+export const PRICE_HISTORY_MAX = 40;
+
+/**
+ * Append the price we are moving away from, then the new one, trimming to the
+ * cap. Seeding with `prev` on the first write means a freshly loaded save
+ * draws a line immediately instead of showing an empty box for 30 ticks.
+ */
+function pushHistory(
+  history: number[] | undefined,
+  prev: number,
+  next: number,
+): number[] {
+  const base = history?.length ? history : [prev];
+  const out = [...base, next];
+  return out.length > PRICE_HISTORY_MAX
+    ? out.slice(out.length - PRICE_HISTORY_MAX)
+    : out;
+}
+
 interface PlayerState {
   hardware: PlayerHardware;
   software: Software[];
@@ -77,10 +97,10 @@ interface PlayerState {
     perfect: boolean,
   ) => void;
   upgradeHardware: (
-    slot: 'cpuSlots' | 'cpuLevel' | 'ramGb' | 'modemSpeed' | 'encryption' | 'scanner' | 'gpu',
+    slot: 'cpuSlots' | 'cpuLevel' | 'ramGb' | 'modemSpeed' | 'encryption' | 'scanner' | 'sensor' | 'gpu',
   ) => { ok: boolean; cost: number };
   hardwareUpgradeCost: (
-    slot: 'cpuSlots' | 'cpuLevel' | 'ramGb' | 'modemSpeed' | 'encryption' | 'scanner' | 'gpu',
+    slot: 'cpuSlots' | 'cpuLevel' | 'ramGb' | 'modemSpeed' | 'encryption' | 'scanner' | 'sensor' | 'gpu',
   ) => number;
   buySoftware: (id: string) => { ok: boolean; cost: number };
   /** Queue a free software gift for the player to claim (skips owned/dupes). */
@@ -156,13 +176,16 @@ const DEFAULT_HARDWARE: PlayerHardware = {
   modemSpeed: 1,
   encryption: 1,
   scanner: 1,
+  // No traffic monitor on the stock board — it only picks up the boxes
+  // wired straight to your gateway, and only as anonymous blips.
+  sensor: 0,
   gpu: 0,
 };
 
 // Ceiling per axis. Deeper than the old 5/8 tiers so a flush wallet can't buy
 // the whole tree in an evening — late upgrades are a long-tail credit sink.
 export const HARDWARE_CAPS: Record<
-  'cpuSlots' | 'cpuLevel' | 'ramGb' | 'modemSpeed' | 'encryption' | 'scanner' | 'gpu',
+  'cpuSlots' | 'cpuLevel' | 'ramGb' | 'modemSpeed' | 'encryption' | 'scanner' | 'sensor' | 'gpu',
   number
 > = {
   cpuSlots: 12,
@@ -171,6 +194,7 @@ export const HARDWARE_CAPS: Record<
   modemSpeed: 8,
   encryption: 8,
   scanner: 5,
+  sensor: 4,
   gpu: 6,
 };
 
@@ -202,7 +226,7 @@ const STARTER_SOFTWARE = STARTER_SOFTWARE_IDS
   .filter((s): s is Software => Boolean(s));
 
 const HARDWARE_BASE_COST: Record<
-  'cpuSlots' | 'cpuLevel' | 'ramGb' | 'modemSpeed' | 'encryption' | 'scanner' | 'gpu',
+  'cpuSlots' | 'cpuLevel' | 'ramGb' | 'modemSpeed' | 'encryption' | 'scanner' | 'sensor' | 'gpu',
   number
 > = {
   cpuSlots: 1800,
@@ -211,6 +235,7 @@ const HARDWARE_BASE_COST: Record<
   modemSpeed: 1400,
   encryption: 5000,
   scanner: 1600,
+  sensor: 2200,
   gpu: 4500,
 };
 
@@ -280,6 +305,8 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
       modemSpeed: hw.modemSpeed,
       encryption: hw.encryption,
       scanner: hw.scanner,
+      // sensor starts at 0 (no module), so shift by 1 to keep the first buy at `base`.
+      sensor: hw.sensor + 1,
       gpu: hw.gpu + 1,
     };
     return Math.round(base * Math.pow(HARDWARE_COST_GROWTH, levels[slot] - 1));
@@ -405,21 +432,32 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
     set({
       stocks: get().stocks.map((s) => {
         const upd = next.find((n) => n.id === s.companyId);
-        return upd ? { ...s, price: upd.price, change: upd.change } : s;
+        return upd
+          ? {
+              ...s,
+              price: upd.price,
+              change: upd.change,
+              history: pushHistory(s.history, s.price, upd.price),
+            }
+          : s;
       }),
     }),
 
   shockStock: (companyId, dropPercent) =>
     set({
-      stocks: get().stocks.map((s) =>
-        s.companyId === companyId
-          ? {
-              ...s,
-              price: Math.max(0.5, +(s.price * (1 - dropPercent / 100)).toFixed(2)),
-              change: -dropPercent,
-            }
-          : s,
-      ),
+      stocks: get().stocks.map((s) => {
+        if (s.companyId !== companyId) return s;
+        const price = Math.max(
+          0.5,
+          +(s.price * (1 - dropPercent / 100)).toFixed(2),
+        );
+        return {
+          ...s,
+          price,
+          change: -dropPercent,
+          history: pushHistory(s.history, s.price, price),
+        };
+      }),
     }),
 
   portfolioValue: () =>

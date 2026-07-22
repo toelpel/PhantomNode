@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { TraceEngine } from './TraceEngine';
+import { TraceEngine, ACTION_TRACE_COST } from './TraceEngine';
 
 describe('TraceEngine.getTraceSpeed', () => {
   it('maps each security level to its base speed', () => {
@@ -37,10 +37,18 @@ describe('TraceEngine.routeMitigation', () => {
     expect(long).toBeLessThan(short);
   });
 
-  it('slows the trace more when hops are player-owned', () => {
-    const unowned = TraceEngine.routeMitigation(4, 0);
-    const owned = TraceEngine.routeMitigation(4, 3);
-    expect(owned).toBeLessThan(unowned);
+  it('slows the trace more when hops are ones you control', () => {
+    const plain = TraceEngine.routeMitigation(4, 0);
+    const held = TraceEngine.routeMitigation(4, 3);
+    expect(held).toBeLessThan(plain);
+  });
+
+  it('each controlled hop is worth roughly a fifth of a plain hop count', () => {
+    // Guards the constant the store now actually feeds (live footholds).
+    const none = TraceEngine.routeMitigation(4, 0);
+    const one = TraceEngine.routeMitigation(4, 1);
+    expect(one).toBeLessThan(none);
+    expect(TraceEngine.routeMitigation(4, 2)).toBeLessThan(one);
   });
 });
 
@@ -135,6 +143,59 @@ describe('TraceEngine.heatMultiplier', () => {
   it('clamps out-of-range heat', () => {
     expect(TraceEngine.heatMultiplier(-30)).toBe(1);
     expect(TraceEngine.heatMultiplier(500)).toBe(1.5);
+  });
+});
+
+describe('TraceEngine.modemTransferFactor', () => {
+  it('is full price on the stock board and cheaper with throughput', () => {
+    expect(TraceEngine.modemTransferFactor(1)).toBe(1);
+    expect(TraceEngine.modemTransferFactor(2)).toBeLessThan(1);
+  });
+
+  it('improves monotonically and floors at half, so copying is never free', () => {
+    const vals = [1, 2, 3, 4, 5, 6, 7, 8].map((l) =>
+      TraceEngine.modemTransferFactor(l),
+    );
+    for (let i = 1; i < vals.length; i++) {
+      expect(vals[i]!).toBeLessThanOrEqual(vals[i - 1]!);
+    }
+    expect(TraceEngine.modemTransferFactor(99)).toBe(0.5);
+    expect(TraceEngine.modemTransferFactor(8)).toBeGreaterThanOrEqual(0.5);
+  });
+
+  it('treats junk levels as the stock board', () => {
+    expect(TraceEngine.modemTransferFactor(0)).toBe(1);
+    expect(TraceEngine.modemTransferFactor(-2)).toBe(1);
+  });
+
+  it('a maxed modem lets you pull roughly twice as much before the same spike', () => {
+    const stock = ACTION_TRACE_COST.download * TraceEngine.modemTransferFactor(1);
+    const maxed = ACTION_TRACE_COST.download * TraceEngine.modemTransferFactor(8);
+    expect(stock / maxed).toBeGreaterThanOrEqual(1.9);
+  });
+});
+
+describe('TraceEngine.encryptionMitigation', () => {
+  it('is neutral on the stock board and improves per level', () => {
+    expect(TraceEngine.encryptionMitigation(1)).toBe(1);
+    expect(TraceEngine.encryptionMitigation(2)).toBeCloseTo(0.95, 5);
+    expect(TraceEngine.encryptionMitigation(5)).toBeCloseTo(0.8, 5);
+  });
+
+  it('is monotonically better and floors out, so it can never zero a trace', () => {
+    const vals = [1, 2, 3, 4, 5, 6, 7, 8].map((l) =>
+      TraceEngine.encryptionMitigation(l),
+    );
+    for (let i = 1; i < vals.length; i++) {
+      expect(vals[i]!).toBeLessThan(vals[i - 1]!);
+    }
+    expect(TraceEngine.encryptionMitigation(8)).toBeGreaterThanOrEqual(0.65);
+    expect(TraceEngine.encryptionMitigation(99)).toBe(0.65);
+  });
+
+  it('treats junk levels as the stock board', () => {
+    expect(TraceEngine.encryptionMitigation(0)).toBe(1);
+    expect(TraceEngine.encryptionMitigation(-4)).toBe(1);
   });
 });
 

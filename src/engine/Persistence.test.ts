@@ -5,6 +5,7 @@ import { useGameStore } from '../store/gameStore';
 import { usePlayerStore } from '../store/playerStore';
 import { useNetworkStore } from '../store/networkStore';
 import { useUIStore } from '../store/uiStore';
+import { useNemesisStore } from '../store/nemesisStore';
 
 // ── Deterministic fixtures ───────────────────────────────────────────────────
 
@@ -50,8 +51,11 @@ function seedStores(over: {
   });
 }
 
+/** The live in-memory storage for the current test — some cases poke the raw blob. */
+let storage: MemoryStorage;
+
 beforeEach(() => {
-  useMemory();
+  storage = useMemory();
   seedStores();
 });
 
@@ -164,6 +168,66 @@ describe('save/load round-trip fidelity', () => {
 
   it('load(missing) returns false', () => {
     expect(Persistence.load('ghost')).toBe(false);
+  });
+
+  it('carries the hand-arranged NetMap layout across a save/load', () => {
+    useNetworkStore.setState({ layout: { gateway: { x: 120, y: -40 } } });
+    const id = Persistence.createSlot('Arranged');
+
+    useNetworkStore.setState({ layout: {} });
+    expect(Persistence.load(id)).toBe(true);
+    expect(useNetworkStore.getState().layout).toEqual({
+      gateway: { x: 120, y: -40 },
+    });
+  });
+
+  it("carries GHOST_7's memory — route wear, hostility and the story ladder", () => {
+    useNemesisStore.setState({
+      hopHistogram: { 'isp-alpha': 4 },
+      linkHistogram: { 'gateway|isp-alpha': 4 },
+      observedHacks: 7,
+      hostility: 42,
+      contacted: true,
+      mockedAt7: true,
+    });
+    const id = Persistence.createSlot('Haunted');
+
+    useNemesisStore.getState().reset();
+    expect(Persistence.load(id)).toBe(true);
+
+    const n = useNemesisStore.getState();
+    expect(n.hopHistogram).toEqual({ 'isp-alpha': 4 });
+    expect(n.linkHistogram).toEqual({ 'gateway|isp-alpha': 4 });
+    expect(n.observedHacks).toBe(7);
+    expect(n.hostility).toBe(42);
+    // Ladder flags are one-way story progression — beats must not re-fire.
+    expect(n.contacted).toBe(true);
+    expect(n.mockedAt7).toBe(true);
+    expect(n.retaliated).toBe(false);
+  });
+
+  it('a pre-nemesis save loads a clean slate, not the outgoing run’s grudge', () => {
+    useNemesisStore.getState().reset();
+    const id = Persistence.createSlot('Old save');
+    // Simulate the blob predating nemesis persistence.
+    const raw = JSON.parse(storage.getItem(`phantomnode_slot_v2_${id}`)!);
+    delete raw.nemesis;
+    storage.setItem(`phantomnode_slot_v2_${id}`, JSON.stringify(raw));
+
+    useNemesisStore.setState({ hostility: 90, contacted: true });
+    expect(Persistence.load(id)).toBe(true);
+    expect(useNemesisStore.getState().hostility).toBe(0);
+    expect(useNemesisStore.getState().contacted).toBe(false);
+  });
+
+  it('loads a pre-layout save with the stock arrangement', () => {
+    useNetworkStore.setState({ layout: {} });
+    const id = Persistence.createSlot('Old save');
+    // Simulate a blob written before the layout field existed.
+    useNetworkStore.setState({ layout: { gateway: { x: 9, y: 9 } } });
+
+    expect(Persistence.load(id)).toBe(true);
+    expect(useNetworkStore.getState().layout).toEqual({});
   });
 });
 

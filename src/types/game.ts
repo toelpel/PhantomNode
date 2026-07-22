@@ -12,9 +12,13 @@ export interface Credits {
 
 export interface PlayerIdentity {
   handle: string;
-  rating: number;
   gatewayId: string;
 }
+// NB: reputation lives on `playerStore.rating` — the single authority. This
+// interface used to carry its own `rating` that nothing read and that already
+// disagreed with the real one (1 vs 4 at boot). Per-identity reputation for the
+// Phase-6 roster belongs on the save slot (`SlotMeta.rating`), which already
+// derives it from playerStore.
 
 export type AppType =
   | 'terminal'
@@ -100,6 +104,13 @@ export interface StockTicker {
   shortShares?: number;
   /** Volume-weighted price the short was opened at. */
   shortBasis?: number;
+  /**
+   * Rolling price trail, oldest → newest, capped at PRICE_HISTORY_MAX. Drives
+   * the sparkline in the Market Terminal — a table of bare numbers gives the
+   * player no way to see a trend, which is the entire point of shorting a
+   * company before you hack it.
+   */
+  history?: number[];
 }
 
 export interface NewsItem {

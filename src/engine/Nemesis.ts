@@ -55,9 +55,9 @@ const STAGES: LadderStage[] = [
   },
 ];
 
-export function notifyNemesis(route: string[]) {
+export function notifyNemesis(route: string[], maskedHops: string[] = []) {
   const nemesis = useNemesisStore.getState();
-  nemesis.observeHack(route);
+  nemesis.observeHack(route, maskedHops);
   const s = useNemesisStore.getState();
   for (const stage of STAGES) {
     if (s.observedHacks >= stage.threshold && !s[stage.flag]) {
