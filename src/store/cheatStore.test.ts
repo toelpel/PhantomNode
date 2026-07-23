@@ -1,8 +1,11 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { useCheatStore } from './cheatStore';
 import { useGameStore } from './gameStore';
+import { useNetworkStore } from './networkStore';
+import { usePlayerStore } from './playerStore';
 import { useUIStore } from './uiStore';
 import { CHEATS } from '../data/cheats';
+import { SOFTWARE_CATALOG } from '../data/software';
 import type { CheatDef } from '../types/cheat';
 
 const byClass = (cls: CheatDef['class']) => CHEATS.find((c) => c.class === cls)!;
@@ -101,5 +104,80 @@ describe('cheatStore — effects', () => {
       boardInstalled: false,
       usedCodeIds: [],
     });
+  });
+});
+
+// ── economy and world effects ────────────────────────────────────────────────
+//
+// One case per effect kind, asserting the observable outcome rather than the
+// descriptor — the descriptor is already covered by the catalog test.
+
+const withEffect = <K extends CheatDef['effect']['kind']>(kind: K) =>
+  CHEATS.find((c) => c.effect.kind === kind)!;
+
+describe('cheatStore — economy and world effects', () => {
+  beforeEach(() => {
+    useCheatStore.getState().reset();
+    useGameStore.setState({ credits: 0, clock: { tick: 0, speed: 1, paused: false } });
+    usePlayerStore.setState({ heat: 0, software: [] });
+    useNetworkStore.setState({ discoveredServerIds: ['gateway'] });
+    useUIStore.setState({ toasts: [] });
+  });
+
+  it('the heat-wipe hook clears heat and pays in one action', () => {
+    usePlayerStore.setState({ heat: 72 });
+    const hook = withEffect('heat_wipe');
+    const amount = (hook.effect as { amount: number }).amount;
+
+    useCheatStore.getState().applyCheat(hook);
+
+    expect(usePlayerStore.getState().heat).toBe(0);
+    expect(useGameStore.getState().credits).toBe(amount);
+  });
+
+  it('the map hook surfaces every host on the wire', () => {
+    useCheatStore.getState().applyCheat(withEffect('reveal_map'));
+
+    const { servers, discoveredServerIds } = useNetworkStore.getState();
+    expect(discoveredServerIds).toHaveLength(servers.length);
+    for (const s of servers) expect(discoveredServerIds).toContain(s.id);
+  });
+
+  it('the clock hook only ever sets a speed the game supports', () => {
+    const hook = withEffect('clock_speed');
+    useCheatStore.getState().applyCheat(hook);
+    expect([1, 2, 4]).toContain(useGameStore.getState().clock.speed);
+    expect(useGameStore.getState().clock.speed).toBe(
+      (hook.effect as { speed: number }).speed,
+    );
+  });
+
+  it('the loadout hook installs every tool in the catalogue, free', () => {
+    useGameStore.setState({ credits: 0 });
+    useCheatStore.getState().applyCheat(withEffect('full_loadout'));
+
+    const owned = usePlayerStore.getState().software.map((s) => s.id);
+    for (const tool of SOFTWARE_CATALOG) expect(owned).toContain(tool.id);
+    // It costs nothing — the hook ignores the price the store quotes back.
+    expect(useGameStore.getState().credits).toBe(0);
+  });
+
+  it('the loadout hook is safe to fire twice — no duplicate tools', () => {
+    const hook = withEffect('full_loadout');
+    useCheatStore.getState().applyCheat(hook);
+    useCheatStore.getState().applyCheat(hook);
+
+    const owned = usePlayerStore.getState().software.map((s) => s.id);
+    expect(new Set(owned).size).toBe(owned.length);
+  });
+
+  it('every catalogue entry has an effect the dispatcher handles', () => {
+    // The exhaustive switch makes this a compile-time guarantee; this asserts
+    // it at runtime too, so a catalogue entry can never fire and do nothing.
+    for (const c of CHEATS) {
+      useCheatStore.getState().reset();
+      expect(() => useCheatStore.getState().applyCheat(c), c.id).not.toThrow();
+      expect(useCheatStore.getState().usedCodeIds, c.id).toContain(c.id);
+    }
   });
 });

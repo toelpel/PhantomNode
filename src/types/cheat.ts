@@ -39,7 +39,14 @@ export type SaveMark = 'clean' | 'assisted' | 'compromised';
 export type CheatEffect =
   /** Pure joke. Prints and nothing else. */
   | { kind: 'cosmetic' }
-  | { kind: 'credits'; amount: number };
+  | { kind: 'credits'; amount: number }
+  /** Clears heat and pays, the way it did at home. */
+  | { kind: 'heat_wipe'; amount: number }
+  /** Lifts the discovery fog off the whole world. */
+  | { kind: 'reveal_map' }
+  | { kind: 'clock_speed'; speed: number }
+  /** Every tool in the catalog, at once. */
+  | { kind: 'full_loadout' };
 
 /**
  * Where a code comes from. The fun fact is the point of the collection, so the

@@ -205,6 +205,8 @@ interface NetworkState {
    */
   decayHardening: () => void;
   discoverServer: (id: string) => void;
+  /** Reveal every host on the wire in one write. */
+  revealAllServers: () => void;
   /** Park a node at a player-chosen spot on the NetMap. */
   setServerPosition: (id: string, x: number, y: number) => void;
   /** Drop every hand-placed position and fall back to the stock layout. */
@@ -635,6 +637,20 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
     if (existing.includes(id)) return;
     if (!get().servers.find((srv) => srv.id === id)) return;
     set({ discoveredServerIds: [...existing, id] });
+    SoundEngine.scannerComplete();
+  },
+
+  /**
+   * Lift the discovery fog off everything at once.
+   *
+   * Deliberately not a loop over `discoverServer`: that fires the scanner
+   * chime per host, and two dozen of them stacked on one frame is a noise
+   * incident rather than a reveal. One state write, one sound.
+   */
+  revealAllServers: () => {
+    const all = get().servers.map((s) => s.id);
+    if (all.length === get().discoveredServerIds.length) return;
+    set({ discoveredServerIds: all });
     SoundEngine.scannerComplete();
   },
 

@@ -16,7 +16,10 @@
 import { create } from 'zustand';
 import type { CheatDef, CheatOutcome, SaveMark } from '../types/cheat';
 import { CheatEngine } from '../engine/CheatEngine';
+import { SOFTWARE_CATALOG } from '../data/software';
 import { useGameStore } from './gameStore';
+import { useNetworkStore } from './networkStore';
+import { usePlayerStore } from './playerStore';
 import { useUIStore } from './uiStore';
 
 interface CheatState {
@@ -93,5 +96,43 @@ function dispatch(def: CheatDef): CheatOutcome {
     case 'credits':
       useGameStore.getState().addCredits(effect.amount);
       return { applied: true, note: `¢${effect.amount.toLocaleString()} credited` };
+
+    case 'heat_wipe': {
+      // addHeat clamps at zero, so an over-subtraction is the clean way to
+      // say "all of it" without reaching past the store's own guard rails.
+      const before = usePlayerStore.getState().heat;
+      usePlayerStore.getState().addHeat(-100);
+      useGameStore.getState().addCredits(effect.amount);
+      return {
+        applied: true,
+        note: `¢${effect.amount.toLocaleString()} credited · heat ${Math.round(before)} → 0`,
+      };
+    }
+
+    case 'reveal_map': {
+      const net = useNetworkStore.getState();
+      const before = net.discoveredServerIds.length;
+      net.revealAllServers();
+      const after = useNetworkStore.getState().discoveredServerIds.length;
+      return { applied: true, note: `${after - before} host(s) surfaced · ${after} on the wire` };
+    }
+
+    case 'clock_speed':
+      // The clock only runs at the speeds the game already supports; a hook
+      // that invented a new one would break every schedule downstream of it.
+      useGameStore.getState().setSpeed(effect.speed);
+      return { applied: true, note: `clock → ${effect.speed}×` };
+
+    case 'full_loadout': {
+      // buySoftware adds the tool and merely *reports* its price — the caller
+      // is what normally deducts. Ignoring the quote is how the hook pays
+      // nothing, without a second grant path to keep in sync.
+      const player = usePlayerStore.getState();
+      let granted = 0;
+      for (const tool of SOFTWARE_CATALOG) {
+        if (player.buySoftware(tool.id).ok) granted++;
+      }
+      return { applied: true, note: `${granted} tool(s) installed` };
+    }
   }
 }
