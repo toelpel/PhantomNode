@@ -43,6 +43,8 @@ interface NemesisState {
    * session, so those hops take no wear. See engine/AgentEngine.
    */
   observeHack: (route: string[], maskedHops?: string[]) => void;
+  /** Raise hostility without logging a hack — see the implementation note. */
+  provoke: (amount: number) => void;
   setStage: (flag: NemesisFlag) => void;
   startCounter: (softwareId: string, untilTick: number) => void;
   clearCounter: () => void;
@@ -189,6 +191,17 @@ export const useNemesisStore = create<NemesisState>((set, get) => ({
         hostility: Math.min(100, s.hostility + dHostility),
       };
     }),
+
+  /**
+   * Raise hostility without logging a hack.
+   *
+   * Deliberately separate from `observeHack`: this moves how she *feels* about
+   * you without touching `observedHacks`, which is what the story ladder keys
+   * on. So a provocation can make her louder — it can even cross the intrusion
+   * threshold — but it can never skip a beat of her arc.
+   */
+  provoke: (amount) =>
+    set((s) => ({ hostility: Math.min(100, Math.max(0, s.hostility + amount)) })),
 
   setStage: (flag) => set({ [flag]: true } as Partial<NemesisState>),
 

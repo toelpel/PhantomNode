@@ -124,6 +124,7 @@ interface SaveBlob {
     traceImmuneUntilTick?: number | null;
     extraLives?: number;
     pendingLayerSkips?: number;
+    provokedGhost?: boolean;
   };
 }
 
@@ -214,6 +215,7 @@ function snapshot(): SaveBlob {
         traceImmuneUntilTick: c.traceImmuneUntilTick,
         extraLives: c.extraLives,
         pendingLayerSkips: c.pendingLayerSkips,
+        provokedGhost: c.provokedGhost,
       };
     })(),
   };
@@ -344,6 +346,7 @@ function restore(blob: AnyBlob): void {
     traceImmuneUntilTick: c?.traceImmuneUntilTick ?? null,
     extraLives: c?.extraLives ?? 0,
     pendingLayerSkips: c?.pendingLayerSkips ?? 0,
+    provokedGhost: !!c?.provokedGhost,
   });
 
   // Restore unlocked achievements BEFORE the next tick's checkAchievements()

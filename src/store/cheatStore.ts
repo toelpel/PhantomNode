@@ -18,9 +18,20 @@ import type { CheatDef, CheatOutcome, SaveMark } from '../types/cheat';
 import { CheatEngine } from '../engine/CheatEngine';
 import { SOFTWARE_CATALOG } from '../data/software';
 import { useGameStore } from './gameStore';
+import { useNemesisStore } from './nemesisStore';
 import { useNetworkStore } from './networkStore';
 import { usePlayerStore } from './playerStore';
 import { useUIStore } from './uiStore';
+
+/**
+ * Hostility the first god-class hook costs.
+ *
+ * Calibrated against `observeHack`, which moves her 2–10 per job: this is
+ * roughly one busy hack's worth of resentment. Enough to be felt — it can
+ * carry a player over the intrusion threshold — and nowhere near enough to
+ * detonate the arc.
+ */
+const GHOST_PROVOCATION = 12;
 
 interface CheatState {
   /** Hooks the player has landed, in discovery order. Persisted. */
@@ -45,6 +56,11 @@ interface CheatState {
   extraLives: number;
   /** Security layers banked for upcoming breaches, one consumed per connect. */
   pendingLayerSkips: number;
+  /**
+   * GHOST_7 has already noticed the god hooks. One-shot: the price is paid on
+   * the first, not on every one after it.
+   */
+  provokedGhost: boolean;
 
   /** True while the trace is not climbing. */
   isTraceImmune: (tick: number) => boolean;
@@ -81,6 +97,7 @@ export const useCheatStore = create<CheatState>((set, get) => ({
   traceImmuneUntilTick: null,
   extraLives: 0,
   pendingLayerSkips: 0,
+  provokedGhost: false,
 
   isTraceImmune: (tick) =>
     CheatEngine.isEffectLive(get().traceImmuneUntilTick, tick),
@@ -110,6 +127,26 @@ export const useCheatStore = create<CheatState>((set, get) => ({
       }));
     }
 
+    // The gateway was hers first, and GHOST_7.manifesto already says every door
+    // you open, she opened years ago and left open for you. Reaching for the
+    // god-class hooks is walking around inside her old work, and she notices.
+    //
+    // Once, not every time — the price is paid on the first, like the mark. And
+    // through `provoke`, which moves how she feels without touching the hack
+    // count her story ladder keys on: she can get louder, but no beat is
+    // skipped. "Soft" has to mean soft here too, or the mark stops being the
+    // honest lever and becomes a trap door.
+    if (def.class === 'god' && !get().provokedGhost) {
+      set({ provokedGhost: true });
+      useNemesisStore.getState().provoke(GHOST_PROVOCATION);
+      useUIStore.getState().pushToast({
+        kind: 'warning',
+        title: 'GHOST_7',
+        body: 'that door was mine. i wondered how long it would take you.',
+        ttl: 7000,
+      });
+    }
+
     // The board arrives on the first hook the player ever lands, whatever it
     // was. Delivery is idempotent on the far side, so this is safe to call on
     // every hook rather than only on the first.
@@ -137,6 +174,7 @@ export const useCheatStore = create<CheatState>((set, get) => ({
       traceImmuneUntilTick: null,
       extraLives: 0,
       pendingLayerSkips: 0,
+      provokedGhost: false,
     }),
 }));
 

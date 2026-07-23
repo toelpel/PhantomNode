@@ -267,3 +267,58 @@ describe('the mark is soft', () => {
     expect(useUIStore.getState().achievements).toContain('veteran');
   });
 });
+
+describe('GHOST_7 notices the god hooks', () => {
+  beforeEach(async () => {
+    useCheatStore.getState().reset();
+    const { useNemesisStore } = await import('./nemesisStore');
+    useNemesisStore.setState({ hostility: 0, observedHacks: 0 });
+    useUIStore.setState({ toasts: [] });
+  });
+
+  const hostility = async () =>
+    (await import('./nemesisStore')).useNemesisStore.getState().hostility;
+
+  it('a god hook raises hostility', async () => {
+    useCheatStore.getState().applyCheat(god);
+    expect(await hostility()).toBeGreaterThan(0);
+  });
+
+  it('the bump is proportionate — one busy hack\'s worth, not a detonation', async () => {
+    useCheatStore.getState().applyCheat(god);
+    // observeHack moves her 2–10 per job; this must live in that neighbourhood.
+    expect(await hostility()).toBeLessThanOrEqual(15);
+  });
+
+  it('comfort and cosmetic hooks never touch her', async () => {
+    useCheatStore.getState().applyCheat(cosmetic);
+    useCheatStore.getState().applyCheat(comfort);
+    expect(await hostility()).toBe(0);
+  });
+
+  it('only the first god hook costs — the price is paid once', async () => {
+    useCheatStore.getState().applyCheat(god);
+    const after = await hostility();
+
+    for (const c of CHEATS.filter((c) => c.class === 'god')) {
+      useCheatStore.getState().applyCheat(c);
+    }
+
+    expect(await hostility()).toBe(after);
+  });
+
+  it('cannot skip a beat of her story arc', async () => {
+    // The ladder keys on observedHacks, not hostility, so a provocation makes
+    // her louder without moving the arc. Structural, and worth pinning.
+    const { useNemesisStore } = await import('./nemesisStore');
+    useCheatStore.getState().applyCheat(god);
+    expect(useNemesisStore.getState().observedHacks).toBe(0);
+    expect(useNemesisStore.getState().contacted).toBe(false);
+  });
+
+  it('speaks up when it happens', () => {
+    useCheatStore.getState().applyCheat(god);
+    const titles = useUIStore.getState().toasts.map((t) => t.title);
+    expect(titles).toContain('GHOST_7');
+  });
+});
