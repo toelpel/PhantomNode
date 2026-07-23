@@ -28,7 +28,17 @@ export const MODEM_TIMELINE = {
  */
 export class SoundEngine {
   private static ctx: AudioContext | null = null;
-  private static ambientNode: { osc: OscillatorNode; gain: GainNode } | null = null;
+  // Both oscillators AND both gains are tracked. The 300Hz harmonic hangs off
+  // its own gain straight on the bus (so the lowpass shapes only the 60Hz body),
+  // which means stopAmbient has to fade and stop it explicitly — it is not
+  // downstream of the main ambient gain. Missing it left a sine droning for the
+  // rest of the session, one more stacked on with every hack.
+  private static ambientNode: {
+    osc: OscillatorNode;
+    harm: OscillatorNode;
+    gain: GainNode;
+    harmGain: GainNode;
+  } | null = null;
   private static enabled = true;
 
   // Single master bus sitting between every source and ctx.destination. Volume
@@ -466,19 +476,22 @@ export class SoundEngine {
     harm.connect(harmGain).connect(this.bus()!);
     osc.start();
     harm.start();
-    this.ambientNode = { osc, gain };
+    this.ambientNode = { osc, harm, gain, harmGain };
   }
 
   static stopAmbient() {
     if (!this.ambientNode || !this.ctx) return;
-    const { osc, gain } = this.ambientNode;
+    const { osc, harm, gain, harmGain } = this.ambientNode;
     const now = this.ctx.currentTime;
     gain.gain.linearRampToValueAtTime(0, now + 0.4);
+    harmGain.gain.linearRampToValueAtTime(0, now + 0.4);
     setTimeout(() => {
-      try {
-        osc.stop();
-      } catch {
-        /* already stopped */
+      for (const node of [osc, harm]) {
+        try {
+          node.stop();
+        } catch {
+          /* already stopped */
+        }
       }
     }, 500);
     this.ambientNode = null;
