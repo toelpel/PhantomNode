@@ -31,6 +31,7 @@ import {
   isHopMonitored,
 } from './nemesisStore';
 import { DiscoveryEngine } from '../engine/DiscoveryEngine';
+import { setWorldSeed } from '../engine/FileSystemEngine';
 import { usePlayerStore } from './playerStore';
 import { useUIStore } from './uiStore';
 import { useGameStore } from './gameStore';
@@ -208,6 +209,17 @@ interface NetworkState {
   discoverServer: (id: string) => void;
   /** Reveal every host on the wire in one write. */
   revealAllServers: () => void;
+
+  /**
+   * Seed for generated world *content* — the files on each host, and the
+   * easter egg a host may carry. Distinct from server placement, which is
+   * hand-authored.
+   */
+  worldSeed: number;
+  /** Adopt a seed (loading a save) and republish it to the file system. */
+  setWorldSeed: (seed: number) => void;
+  /** Roll a fresh world. Called when a new identity begins. */
+  rollWorldSeed: () => void;
   /** Park a node at a player-chosen spot on the NetMap. */
   setServerPosition: (id: string, x: number, y: number) => void;
   /** Drop every hand-placed position and fall back to the stock layout. */
@@ -657,6 +669,20 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
    * chime per host, and two dozen of them stacked on one frame is a noise
    * incident rather than a reveal. One state write, one sound.
    */
+  worldSeed: 0,
+
+  setWorldSeed: (seed) => {
+    set({ worldSeed: seed });
+    setWorldSeed(seed);
+  },
+
+  // Math.random is right here: a new identity should get a world nobody can
+  // predict, and this fires on an explicit player action rather than on a
+  // schedule, so nothing downstream depends on it being reproducible.
+  rollWorldSeed: () => {
+    get().setWorldSeed(Math.floor(Math.random() * 0x7fffffff));
+  },
+
   revealAllServers: () => {
     const all = get().servers.map((s) => s.id);
     if (all.length === get().discoveredServerIds.length) return;

@@ -1056,9 +1056,13 @@ export const useGameStore = create<GameState>((set, get) => ({
     // The hooks are per identity — a fresh gateway starts unmarked with an
     // empty board, exactly like the trophy case beside it.
     useCheatStore.getState().reset();
-    // And the built-file shelves go with them: the hint layer reads what the
-    // player has yet to find, so a new run must re-roll its notes rather than
-    // inherit the outgoing agent's.
+    // A new identity gets a new world. Rolling the seed is what makes the
+    // shelves — and the easter egg each host may carry — differ from the
+    // outgoing run's; before this every save dealt an identical eight, and the
+    // other eleven authored eggs were unreachable in every copy of the game.
+    // Clearing the cache is implied by the roll, and kept explicit for the case
+    // where the roll happens to land on the seed already loaded.
+    useNetworkStore.getState().rollWorldSeed();
     FileSystemEngine.clearCache();
     set({
       clock: { tick: 0, speed: 1, paused: false },
