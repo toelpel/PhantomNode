@@ -194,7 +194,7 @@ export function Taskbar() {
             style={{ borderLeftStyle: 'solid' }}
           >
             <span
-              className="type-micro text-border-hot tracking-[0.2em] pr-1 select-none hidden xl:inline"
+              className="type-micro text-muted tracking-[0.2em] pr-1 select-none hidden xl:inline"
               aria-hidden
             >
               {group.label}

@@ -2,7 +2,13 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNetworkStore } from '../../store/networkStore';
 import { usePlayerStore } from '../../store/playerStore';
 import { getServerById } from '../../data/servers';
-import { HUD_HEIGHT, HUD_WIDTH, hudDefaultPos, readZoom } from './layout';
+import {
+  HUD_COLLAPSED_HEIGHT,
+  HUD_HEIGHT,
+  HUD_WIDTH,
+  hudDefaultPos,
+  readZoom,
+} from './layout';
 
 const POS_KEY = 'phantomnode_tracehud_pos_v2';
 
@@ -135,20 +141,24 @@ export function TraceHUD() {
   }, []);
 
   const target = session ? getServerById(session.targetServerId) : null;
-  const targetIp = target?.ip ?? '--.--.--.--';
+  const targetIp = target?.ip ?? null;
 
   const active = session?.connected ? session.traceProgress : 0;
   const passive = trace.active ? trace.progress : 0;
   const danger = active >= 70 || passive >= 40;
 
+  // Idle = nothing to report. The instrument used to occupy its full 94px with
+  // five zeroes (`--.--.--.--`, `00%`, `00%`, `0/8`, `00`) at the most valuable
+  // point on the screen. Collapsed, it is a single rail; arming a route or
+  // connecting unfolds it, which also gives the connection a moment of theatre.
+  const armed = route.length > 0;
+  const live = !!session?.connected || trace.active;
+  const expanded = live || armed;
+  const accent = danger ? '#ff2d55' : live ? '#33ff99' : '#232b38';
+
   return (
     <div
-      onPointerDown={onPointerDown}
-      onPointerMove={onPointerMove}
-      onPointerUp={onPointerUp}
-      onPointerCancel={onPointerUp}
       onDoubleClick={onDoubleClick}
-      title="Drag to move · double-click to reset"
       style={{
         position: 'fixed',
         left: pos.x,
@@ -160,66 +170,94 @@ export function TraceHUD() {
         // the pre-5.12 overlap went unnoticed). No `overflow: hidden` — the
         // spill is the signal.
         width: HUD_WIDTH,
-        height: HUD_HEIGHT,
+        height: expanded ? HUD_HEIGHT : HUD_COLLAPSED_HEIGHT,
         zIndex: 9998,
-        cursor: 'move',
         touchAction: 'none',
+        // The HUD is an instrument, not a click target. Leaving it
+        // `pointer-events: auto` across its whole 208×94 footprint made it eat
+        // clicks on whatever sat beneath — measurably including the close
+        // button of any maximised window. Only the drag rail takes input.
+        pointerEvents: 'none',
+        transition: 'height 180ms ease-out',
       }}
+      data-hud="trace"
       className="select-none phosphor"
     >
       {/* The screen-edge TraceFrame carries the *feeling*; this instrument
           carries the *number*. Hairline meters under each readout give the
-          eye a shape to track without competing with the frame. */}
+          eye a shape to track without competing with the frame.
+
+          `bg-surface` is deliberately OPAQUE: at 92% the contracts window
+          behind it bled straight through the readout — the same
+          transparency-instead-of-dimming mistake that made unfocused windows
+          look broken in 5.12. A backdrop-blur cannot save a HUD that has to be
+          read at a glance. */}
       <div
-        className="border bg-surface/92 backdrop-blur-sm elev-pop h-full flex flex-col"
-        style={{
-          borderColor: danger ? '#ff2d55' : '#232b38',
-        }}
+        className="border bg-surface elev-pop h-full flex flex-col"
+        style={{ borderColor: accent }}
       >
-        {/* Instrument header — a labelled rail, not a floating caption. */}
+        {/* Instrument header — a labelled rail, and the only part that takes
+            pointer input (drag to move, double-click to reset). */}
         <div
-          className="flex items-center justify-between px-2 h-[18px]"
+          onPointerDown={onPointerDown}
+          onPointerMove={onPointerMove}
+          onPointerUp={onPointerUp}
+          onPointerCancel={onPointerUp}
+          title="Drag to move · double-click to reset"
+          className="flex items-center justify-between px-2 h-[18px] flex-shrink-0"
           style={{
-            background: danger ? 'rgba(255,45,85,0.13)' : 'rgba(35,43,56,0.5)',
-            borderBottom: `1px solid ${danger ? '#ff2d55' : '#232b38'}`,
+            background: danger
+              ? 'rgba(255,45,85,0.16)'
+              : live
+                ? 'rgba(51,255,153,0.12)'
+                : 'rgba(35,43,56,0.55)',
+            borderBottom: expanded ? `1px solid ${accent}` : undefined,
+            pointerEvents: 'auto',
+            cursor: 'move',
           }}
         >
           <span
             className={
               danger
                 ? 'type-micro text-danger glow-text-red glitch tracking-[0.34em] font-bold'
-                : 'type-micro text-primary tracking-[0.34em] font-bold'
+                : live
+                  ? 'type-micro text-primary tracking-[0.34em] font-bold'
+                  : 'type-micro text-muted tracking-[0.34em] font-bold'
             }
           >
             TRACE
           </span>
           <span className="type-micro text-muted tracking-wider tabular-nums">
-            {targetIp}
+            {targetIp ?? (armed ? `${route.length} HOP ARMED` : 'IDLE')}
           </span>
         </div>
 
-        <div className="px-2 pt-1.5 pb-1 flex flex-col gap-1">
-          <Meter label="ACTV" value={active} danger={active >= 70} />
-          <Meter label="PASV" value={passive} danger={passive >= 40} />
-        </div>
+        {expanded && (
+          <>
+            <div className="px-2 pt-1.5 pb-1 flex flex-col gap-1">
+              <Meter label="ACTV" value={active} danger={active >= 70} />
+              <Meter label="PASV" value={passive} danger={passive >= 40} />
+            </div>
 
-        <div className="mt-auto flex items-center justify-between px-2 pb-1.5 type-micro tracking-wider tabular-nums">
-          <span className="text-muted">
-            HOPS <span className="text-text">{route.length}</span>
-            <span className="text-border-hot">/8</span>
-          </span>
-          <span
-            className={
-              heat >= 67
-                ? 'text-danger'
-                : heat >= 34
-                  ? 'text-trace-warm'
-                  : 'text-muted'
-            }
-          >
-            HEAT {Math.round(heat).toString().padStart(2, '0')}
-          </span>
-        </div>
+            <div className="mt-auto flex items-center justify-between px-2 pb-1.5 type-micro tracking-wider tabular-nums">
+              <span className="text-muted">
+                HOPS <span className="text-text">{route.length}</span>
+                <span className="text-border-hot">/8</span>
+              </span>
+              <span
+                className={
+                  heat >= 67
+                    ? 'text-danger'
+                    : heat >= 34
+                      ? 'text-trace-warm'
+                      : 'text-muted'
+                }
+              >
+                HEAT {Math.round(heat).toString().padStart(2, '0')}
+              </span>
+            </div>
+          </>
+        )}
       </div>
     </div>
   );

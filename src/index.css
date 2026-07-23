@@ -480,20 +480,43 @@ body,
   animation: grain-drift 9s steps(4, end) infinite;
 }
 
-/* A faint horizon rule where the "floor" meets the void — gives the empty
-   lower third of the desktop something to sit on. */
+/* A horizon rule where the "floor" meets the void — gives the empty lower
+   third of the desktop something to sit on. The first version was a 1px line
+   at ~13% alpha: measurably rendered, visibly absent. It now carries a real
+   line plus a short gradient haze above it, which is what actually reads as a
+   horizon rather than as a stray hairline. */
 .desk-horizon {
   position: absolute;
   left: 0;
   right: 0;
   pointer-events: none;
-  height: 1px;
+  height: 2px;
   background: linear-gradient(
     to right,
     transparent,
-    rgba(51, 255, 153, 0.11) 22%,
-    rgba(51, 255, 153, 0.16) 50%,
-    rgba(51, 255, 153, 0.11) 78%,
+    rgba(51, 255, 153, 0.16) 18%,
+    rgba(51, 255, 153, 0.34) 50%,
+    rgba(51, 255, 153, 0.16) 82%,
+    transparent
+  );
+}
+.desk-horizon::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 100%;
+  height: 56px;
+  background: linear-gradient(
+    to top,
+    rgba(51, 255, 153, 0.055),
+    transparent
+  );
+  mask-image: linear-gradient(
+    to right,
+    transparent,
+    #000 22%,
+    #000 78%,
     transparent
   );
 }

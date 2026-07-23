@@ -2,6 +2,8 @@ import { useGameStore } from '../../store/gameStore';
 import { SoundEngine } from '../../engine/SoundEngine';
 import { getServerById } from '../../data/servers';
 import type { Lead } from '../../types/lead';
+import { AppHeader, HeaderPill } from '../ui/AppHeader';
+import { EmptyState } from '../ui/EmptyState';
 
 /**
  * The Investigation Board — leads pulled from hacks pin up here as a corkboard,
@@ -24,6 +26,7 @@ export function Investigation() {
   const followLead = useGameStore((s) => s.followLead);
 
   const open = leads.filter((l) => !l.followed);
+  const openLeads = open.length;
   const followed = leads.filter((l) => l.followed);
 
   // Group open leads by thread so a chain reads as one investigation.
@@ -35,22 +38,28 @@ export function Investigation() {
   }
 
   return (
-    <div className="h-full overflow-y-auto p-3 text-[12px] text-primary/90">
-      <div className="text-accent tracking-[0.3em] text-[11px] mb-1">
-        INVESTIGATION BOARD
-      </div>
-      {leads.some((l) => !l.followed) && (
-        <div className="text-muted/70 text-[10px] mb-3 leading-relaxed">
-          Follow a lead → reveals its target on the NetMap and drops a contract
-          onto your board.
-        </div>
-      )}
+    <div className="h-full flex flex-col font-mono text-[12px] text-text">
+      <AppHeader
+        title="Investigation"
+        meta={
+          leads.some((l) => !l.followed)
+            ? 'follow a lead → reveals its target and drops a contract'
+            : undefined
+        }
+      >
+        <HeaderPill tone={openLeads > 0 ? 'accent' : 'muted'}>
+          {openLeads} OPEN
+        </HeaderPill>
+      </AppHeader>
 
+      <div className="flex-1 overflow-y-auto pr-1">
       {leads.length === 0 && (
-        <div className="text-muted text-[11px] leading-relaxed">
-          No open threads. Steal a file or trace a handle — what you take can
-          point at where to go next.
-        </div>
+        <EmptyState
+          glyph="leads"
+          title="No open threads"
+          body="What you steal points at where to go next. Copy a file or trace a handle, and the thread shows up here."
+          action={{ label: 'Open the NetMap', app: 'netmap' }}
+        />
       )}
 
       {threads.size > 0 && (
@@ -123,6 +132,7 @@ export function Investigation() {
           </div>
         </div>
       )}
+      </div>
     </div>
   );
 }

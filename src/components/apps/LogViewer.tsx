@@ -4,6 +4,7 @@ import { useGameStore } from '../../store/gameStore';
 import { useUIStore } from '../../store/uiStore';
 import { SoundEngine } from '../../engine/SoundEngine';
 import { LogEngine } from '../../engine/LogEngine';
+import { EmptyState } from '../ui/EmptyState';
 
 /** tick → HH:MM:SS, matching the Taskbar clock (1 tick = 1 in-game minute). */
 function stamp(tick: number): string {
@@ -60,9 +61,12 @@ export function LogViewer() {
 
       <div className="flex-1 overflow-y-auto space-y-2">
         {hosts.length === 0 ? (
-          <div className="text-muted italic mt-2 text-[11px]">
-            No logs on record. You're a ghost — for now.
-          </div>
+          <EmptyState
+            glyph="logs"
+            title="No prints on record"
+            body="You're a ghost — for now. Bail out of a breach and the host keeps an access log; scrub it here before anyone notices."
+            footnote="Once noticed, a log adds heat and preloads trace on every future breach of that host."
+          />
         ) : (
           hosts.map(({ server, logs }) => {
             const preload = LogEngine.preloadFor(server.logs);

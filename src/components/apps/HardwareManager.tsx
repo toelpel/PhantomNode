@@ -1,5 +1,6 @@
 import { useGameStore } from '../../store/gameStore';
 import { AppHeader, HeaderPill } from '../ui/AppHeader';
+import { SegmentMeter } from '../ui/Meter';
 import { usePlayerStore } from '../../store/playerStore';
 import { SoundEngine } from '../../engine/SoundEngine';
 import {
@@ -88,10 +89,10 @@ const SENSOR_DETAIL_LABEL: Record<SensorEngine.SensorDetail, string> = {
   intent: 'target + ETA',
 };
 
-function bar(level: number, max: number, scale: number = 5) {
-  const fillCount = Math.min(scale, Math.round((level / max) * scale));
-  return '■'.repeat(fillCount) + '□'.repeat(scale - fillCount);
-}
+// The old `bar()` returned '■'.repeat(n) + '□'.repeat(5-n) as a *string*: it
+// rendered with uneven gaps in the mono face, ignored the palette, and was
+// tinted accent-cyan, which the colour roles reserve for money. Replaced by the
+// shared <SegmentMeter> so every level in the game is drawn the same way.
 
 export function HardwareManager() {
   const hardware = usePlayerStore((s) => s.hardware);
@@ -171,28 +172,65 @@ export function HardwareManager() {
           const atCap = value >= max;
           const canAfford = credits >= cost;
           return (
+            // Fixed row height with the detail on its own line: the old
+            // single-line layout let long values ("loadout 2/4 tools · 2/12
+            // compute") wrap, so rows jumped ~20px and the list read as ragged.
             <div
               key={slot}
-              className="flex items-center justify-between gap-3 border border-border bg-background p-2"
+              className={[
+                'grid grid-cols-[128px_1fr_128px] items-center gap-3 border bg-background px-2.5 py-2 transition-colors',
+                atCap
+                  ? 'border-primary/25'
+                  : 'border-border hover:border-border-hot',
+              ].join(' ')}
             >
-              <div className="w-24 text-muted tracking-widest">{label}</div>
-              <div className="text-accent tracking-widest tabular-nums w-16">
-                {bar(value, max)}
+              <div className="min-w-0">
+                <div className="type-micro text-muted tracking-[0.16em] truncate">
+                  {label}
+                </div>
+                <SegmentMeter
+                  value={value}
+                  max={max}
+                  scale={8}
+                  tone={atCap ? 'primary' : 'accent'}
+                  segWidth={8}
+                  height={6}
+                  className="mt-1"
+                  title={`Tier ${value} of ${max}`}
+                />
               </div>
-              <div className="flex-1 text-primary tabular-nums">{format(value)}</div>
+
+              <div className="min-w-0">
+                <div
+                  className="text-text tabular-nums leading-tight truncate"
+                  title={format(value)}
+                >
+                  {format(value)}
+                </div>
+                <div className="type-micro text-border-hot tabular-nums mt-0.5">
+                  TIER {value}/{max}
+                </div>
+              </div>
+
               {atCap ? (
-                <span className="text-[10px] text-muted tracking-widest w-[120px] text-right">
-                  [MAX TIER]
+                <span className="type-micro text-primary-dim tracking-[0.18em] text-right pr-1">
+                  ▪ MAX TIER
                 </span>
               ) : (
                 <button
                   type="button"
                   onClick={() => handleUpgrade(slot)}
+                  disabled={!canAfford}
+                  title={
+                    canAfford
+                      ? `Upgrade to tier ${value + 1} for ¢${cost.toLocaleString()}`
+                      : `Needs ¢${cost.toLocaleString()} — you have ¢${credits.toLocaleString()}`
+                  }
                   className={[
-                    'px-2 py-0.5 border text-[10px] tracking-widest w-[120px] text-right',
+                    'h-[24px] px-2 border text-[10px] tracking-widest tabular-nums transition-colors',
                     canAfford
                       ? 'border-primary text-primary hover:bg-primary hover:text-background'
-                      : 'border-border text-muted',
+                      : 'border-border text-border-hot cursor-not-allowed',
                   ].join(' ')}
                 >
                   UP ¢{cost.toLocaleString()}

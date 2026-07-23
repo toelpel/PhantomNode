@@ -141,7 +141,7 @@ export function WindowSwitcher() {
         className="absolute inset-0 bg-background/40 backdrop-blur-sm"
         style={{ pointerEvents: 'none' }}
       />
-      <div className="relative border border-primary/50 bg-surface/95 p-4 glow-green max-w-[92vw]">
+      <div className="relative border border-border-hot bg-surface p-4 elev-raised max-w-[92vw]">
         <div className="text-primary text-[10px] tracking-[0.4em] mb-3">
           WINDOW SWITCHER · {index + 1}/{list.length}
         </div>
