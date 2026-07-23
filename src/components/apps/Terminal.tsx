@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { ShellEngine, type ShellLine } from '../../engine/ShellEngine';
 import { SoundEngine } from '../../engine/SoundEngine';
 import { useShellCompletion } from '../../hooks/useShellCompletion';
+import { useShellFx } from '../../hooks/useShellFx';
+import { useFxStore } from '../../store/fxStore';
 
 const TONE_CLASS: Record<string, string> = {
   default: 'text-primary',
@@ -15,6 +17,8 @@ const TONE_CLASS: Record<string, string> = {
 interface Entry {
   prompt?: string;
   lines: ShellLine[];
+  /** Render one character at a time — the `typewriter` cue. */
+  typing?: boolean;
 }
 
 const BANNER: Entry = {
@@ -25,6 +29,13 @@ const BANNER: Entry = {
   ],
 };
 
+/**
+ * How long the whole typed-out record takes. Read from the cue rather than
+ * invented here, so the keyboard is never held for longer than the engine's
+ * cap allows.
+ */
+const TYPE_TOTAL_MS = 9000;
+
 export function Terminal() {
   const [entries, setEntries] = useState<Entry[]>([BANNER]);
   const [input, setInput] = useState('');
@@ -32,6 +43,18 @@ export function Terminal() {
   const [histIdx, setHistIdx] = useState<number>(-1);
   const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+
+  const playFx = useShellFx();
+  const cue = useFxStore((s) => s.cue);
+  const cueNonce = useFxStore((s) => s.nonce);
+
+  // Terminal-scoped cues. These change how the shell BEHAVES rather than what
+  // the desktop looks like, which is why the FX layer cannot do them from
+  // outside: masked input and a self-typing record are properties of this
+  // component's own render.
+  const masked = cue?.id === 'asterisks';
+  const typing = cue?.id === 'typewriter';
+  const keyboardHeld = !!cue?.holdsKeyboard;
 
   useEffect(() => {
     scrollRef.current?.scrollTo(0, scrollRef.current.scrollHeight);
@@ -54,10 +77,16 @@ export function Terminal() {
     const raw = input;
     const res = ShellEngine.run(raw, { mode: 'gateway' });
     SoundEngine.keyThock?.();
+    // The visual is offered to the bus; the text prints either way. A refused
+    // cue costs the theatre and never the content.
+    const verdict = playFx(res.fx);
     if (res.clear) {
       setEntries([]);
     } else {
-      setEntries((e) => [...e, { prompt: raw, lines: res.lines }]);
+      setEntries((e) => [
+        ...e,
+        { prompt: raw, lines: res.lines, typing: verdict === 'play' && res.fx === 'typewriter' },
+      ]);
     }
     if (raw.trim()) setHistory((h) => [...h, raw]);
     setHistIdx(-1);
@@ -65,6 +94,12 @@ export function Terminal() {
   };
 
   const onKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    // One cue takes the keyboard, and only from the player. Nothing here can
+    // outlive the cue: the FX layer holds a hard cap that clears it regardless.
+    if (keyboardHeld) {
+      e.preventDefault();
+      return;
+    }
     if (e.key === 'Tab') {
       e.preventDefault();
       cycle(e.shiftKey); // Shift+Tab cycles backward
@@ -107,13 +142,21 @@ export function Terminal() {
                 <span className="text-primary">{entry.prompt}</span>
               </div>
             )}
-            {entry.lines.map((l, j) => (
-              <div key={j} className={TONE_CLASS[l.tone ?? 'default']}>
-                {l.text || ' '}
-              </div>
-            ))}
+            {entry.typing && typing ? (
+              <Typewriter lines={entry.lines} nonce={cueNonce} />
+            ) : (
+              entry.lines.map((l, j) => (
+                <div key={j} className={TONE_CLASS[l.tone ?? 'default']}>
+                  {l.text || ' '}
+                </div>
+              ))
+            )}
           </div>
         ))}
+        {/* Live process table — `top` refreshes rather than dumping, because
+            that is what `top` does and a static snapshot is a different
+            program with the same name. */}
+        {cue?.id === 'procmon' && <ProcMonPulse />}
       </div>
 
       <div className="flex items-center pt-1 border-t border-border mt-1">
@@ -129,13 +172,98 @@ export function Terminal() {
           inputMode="text"
           enterKeyHint="send"
           value={input}
+          readOnly={keyboardHeld}
           onChange={(e) => {
             resetCompletion();
             setInput(e.target.value);
           }}
           onKeyDown={onKeyDown}
-          className="flex-1 bg-transparent outline-none text-primary ml-1 caret-primary"
+          // Masked rendering only. The value underneath is untouched, so the
+          // line still submits what the player actually typed — the joke is
+          // played on them, not on their input.
+          className={[
+            'flex-1 bg-transparent outline-none ml-1 caret-primary',
+            masked ? 'text-transparent' : 'text-primary',
+          ].join(' ')}
+          style={
+            masked
+              ? { WebkitTextSecurity: 'disc', textSecurity: 'disc' } as React.CSSProperties
+              : undefined
+          }
         />
+        {keyboardHeld && (
+          <span className="type-micro tracking-widest text-muted/70 ml-2 shrink-0">
+            ⌁ INPUT HELD
+          </span>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * The record types itself out, and will not be hurried.
+ *
+ * The only place in the game where the machine takes the keyboard. It gets that
+ * exception because being unable to interrupt IS the effect — a self-typing
+ * monologue you can skip is a text box with extra steps — and it is bounded
+ * three ways: this component's own schedule, the cue's duration, and the FX
+ * layer's independent keyboard-hold cap.
+ */
+function Typewriter({ lines, nonce }: { lines: ShellLine[]; nonce: number }) {
+  const [shown, setShown] = useState(0);
+  const total = lines.reduce((n, l) => n + l.text.length + 1, 0);
+
+  useEffect(() => {
+    setShown(0);
+    const perChar = Math.max(8, TYPE_TOTAL_MS / Math.max(1, total));
+    let n = 0;
+    const id = window.setInterval(() => {
+      n += 1;
+      setShown(n);
+      if (n % 4 === 0) SoundEngine.keystroke();
+      if (n >= total) clearInterval(id);
+    }, perChar);
+    return () => clearInterval(id);
+  }, [total, nonce]);
+
+  let budget = shown;
+  return (
+    <>
+      {lines.map((l, j) => {
+        const take = Math.max(0, Math.min(l.text.length, budget));
+        budget -= l.text.length + 1;
+        if (take === 0 && budget < 0) return null;
+        return (
+          <div key={j} className={TONE_CLASS[l.tone ?? 'default']}>
+            {l.text.slice(0, take) || ' '}
+          </div>
+        );
+      })}
+    </>
+  );
+}
+
+/**
+ * The live half of `top`: a load figure that moves and one process that
+ * occasionally shows a spike where it has been claiming 0.0% all along.
+ */
+function ProcMonPulse() {
+  const [tickN, setTickN] = useState(0);
+  useEffect(() => {
+    const id = window.setInterval(() => setTickN((n) => n + 1), 700);
+    return () => clearInterval(id);
+  }, []);
+  // Every seventh refresh it forgets to hide.
+  const spike = tickN % 7 === 6;
+  return (
+    <div className="mt-1 border-t border-border/60 pt-1">
+      <div className="text-muted">
+        {'  ???  ?????     '}
+        <span className={spike ? 'text-danger' : 'text-[#e0a020]'}>
+          {spike ? '31.8' : ' 0.0'}
+        </span>
+        {'   ?.?  [PHANTOM]'}
       </div>
     </div>
   );

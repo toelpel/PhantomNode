@@ -28,6 +28,15 @@ export interface Settings {
   defaultSpeed: GameSpeed;
   /** Vibration feedback on key beats (mobile / capable devices). */
   hapticsEnabled: boolean;
+  /**
+   * Screen effects — the shell's easter-egg cues.
+   *
+   * Its own axis, deliberately independent of `reducedMotion`: a player who is
+   * fine with motion but does not want the tube wobbling should not have to
+   * turn off every animation in the game to say so. Off suppresses the visual
+   * and leaves every text response, and every consequence, exactly as it was.
+   */
+  screenEffects: boolean;
 }
 
 /**
@@ -66,6 +75,9 @@ export function defaultSettings(): Settings {
     musicMuted: false,
     defaultSpeed: 1,
     hapticsEnabled: true,
+    // Follows reduced motion on a fresh install, then diverges the moment the
+    // player touches either one.
+    screenEffects: !rm,
   };
 }
 
@@ -103,6 +115,10 @@ export function parseSettings(raw: string | null): Settings {
         typeof obj.hapticsEnabled === 'boolean'
           ? obj.hapticsEnabled
           : base.hapticsEnabled,
+      screenEffects:
+        typeof obj.screenEffects === 'boolean'
+          ? obj.screenEffects
+          : base.screenEffects,
     };
   } catch {
     return base;
@@ -120,6 +136,7 @@ export function serializeSettings(s: Settings): string {
     musicMuted: s.musicMuted,
     defaultSpeed: s.defaultSpeed,
     hapticsEnabled: s.hapticsEnabled,
+    screenEffects: s.screenEffects,
   });
 }
 
@@ -175,4 +192,19 @@ export function hapticsEnabled(): boolean {
 
 export function setHapticsSnapshot(v: boolean): void {
   hapticsSnapshot = v;
+}
+
+// ── Shared screen-effects accessor ───────────────────────────────────────────
+// `FxEngine` is pure and the FX layer is not always mounted where a store
+// subscription is convenient, so the setting is mirrored here the same way
+// reduced motion is. uiStore keeps it aligned.
+let screenEffectsSnapshot = true;
+
+/** True when the shell's easter-egg cues are allowed to draw. */
+export function screenEffectsEnabled(): boolean {
+  return screenEffectsSnapshot;
+}
+
+export function setScreenEffectsSnapshot(v: boolean): void {
+  screenEffectsSnapshot = v;
 }

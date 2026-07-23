@@ -36,6 +36,7 @@ import { usePlayerStore } from './playerStore';
 import { useUIStore } from './uiStore';
 import { useGameStore } from './gameStore';
 import { useCheatStore } from './cheatStore';
+import { useFxStore } from './fxStore';
 
 const MAX_ROUTE_LENGTH = 8;
 
@@ -170,6 +171,35 @@ interface NetworkState {
   } | null;
   /** A contract a rival reached before the player — consumed by gameStore.tick. */
   scoopedMissionId: string | null;
+
+  /**
+   * A transient marker the NetMap draws on a node — the shell eggs' way of
+   * pointing at something.
+   *
+   * It has to OUTLIVE the cue that created it, and that is the whole reason it
+   * exists rather than the eggs just relying on their own animation. `matrix`
+   * covers the entire screen for six seconds and surfaces a host on the first
+   * frame; by the time the rain clears, the arrival is six seconds old and the
+   * map looks exactly as it did before. The mark is what is still there when
+   * the player can see again.
+   *
+   * `rabbit` — the host the rain surfaced. `echo` — the address that answered
+   * `ping` with a hop count of zero, which reveals nothing and unlocks nothing;
+   * it just sits on the map being wrong for a while.
+   *
+   * Deliberately not persisted: it is a moment, and a moment restored from disk
+   * is a haunting.
+   */
+  mapMark:
+    | { ip: string; serverId: string | null; kind: 'rabbit' | 'echo'; untilTick: number }
+    | null;
+  setMapMark: (
+    mark:
+      | { ip: string; serverId: string | null; kind: 'rabbit' | 'echo'; untilTick: number }
+      | null,
+  ) => void;
+  /** Retire the mark once its window closes. Called from the game tick. */
+  tickMapMark: (currentTick: number) => void;
 
   hoverServer: (id: string | null) => void;
   selectServer: (id: string) => void;
@@ -330,6 +360,7 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
   activeMissionTarget: null,
   npcAgents: initialNpcs(),
   scoopedMissionId: null,
+  mapMark: null,
   warnedAt40: false,
   warnedAt70: false,
   warnedBail: false,
@@ -780,6 +811,12 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
     const targetId = route[route.length - 1]!;
     const target = get().servers.find((s) => s.id === targetId);
     if (!target) return;
+
+    // A shell easter egg cannot be on screen while a breach starts. The FX
+    // engine already refuses to *fire* one mid-hack; this covers the case where
+    // a cue was already running when the player hit CONNECT, and it ignores
+    // every uninterruptible flag — the exception protects a joke, never the run.
+    useFxStore.getState().cancel();
 
     // Connecting = claiming: any rival racing to this target stands down.
     get().cancelRivalFor(targetId);
@@ -1353,6 +1390,13 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
       }),
     }));
     if (scooped) set({ scoopedMissionId: scooped });
+  },
+
+  setMapMark: (mark) => set({ mapMark: mark }),
+
+  tickMapMark: (currentTick) => {
+    const mark = get().mapMark;
+    if (mark && currentTick >= mark.untilTick) set({ mapMark: null });
   },
 
   tickLogNotices: (currentTick) => {

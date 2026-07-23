@@ -2,6 +2,8 @@ import { useGameStore } from '../store/gameStore';
 import { useNetworkStore } from '../store/networkStore';
 import { usePlayerStore } from '../store/playerStore';
 import { useUIStore } from '../store/uiStore';
+import { useEggStore } from '../store/eggStore';
+import { SHELL_EGGS } from '../data/shellEggs';
 
 /**
  * Snapshot of the player-facing state each achievement is graded against.
@@ -16,6 +18,8 @@ export interface AchievementContext {
   hackedServers: number;
   helixCleared: number;
   vanceCleared: number;
+  /** Shell easter eggs found. See `data/shellEggs`. */
+  shellEggs: number;
 }
 
 export interface AchievementDef {
@@ -98,6 +102,14 @@ export const ACHIEVEMENTS: AchievementDef[] = [
     hidden: true,
     test: (c) => c.vanceCleared >= 2,
   },
+  {
+    id: 'shell_complete',
+    title: 'Undocumented',
+    description:
+      'Found every response this shell was shipped with. Nobody wrote them down.',
+    hidden: true,
+    test: (c) => c.shellEggs >= SHELL_EGGS.length,
+  },
 ];
 
 /** Assemble the grading context from the live stores. */
@@ -121,6 +133,7 @@ export function buildAchievementContext(): AchievementContext {
     hackedServers: network.servers.filter((s) => s.hacked).length,
     helixCleared: factionCleared('helix'),
     vanceCleared: factionCleared('vance'),
+    shellEggs: useEggStore.getState().foundEggIds.length,
   };
 }
 

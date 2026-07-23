@@ -4,6 +4,9 @@ import { useCheatStore } from '../../store/cheatStore';
 import { ACHIEVEMENTS } from '../../engine/Achievements';
 import { CHEATS } from '../../data/cheats';
 import { DebugHooks } from './DebugHooks';
+import { ShellEggs } from './ShellEggs';
+import { SHELL_EGGS } from '../../data/shellEggs';
+import { useEggStore } from '../../store/eggStore';
 import { Icon } from '../ui/Icon';
 import { AppHeader, HeaderPill } from '../ui/AppHeader';
 import { BarMeter } from '../ui/Meter';
@@ -16,18 +19,41 @@ import { SaveMarkBadge } from '../ui/SaveMark';
  * so they land as a surprise. Read-only: unlocking happens on tick via
  * `checkAchievements`.
  */
+type Tab = 'trophies' | 'hooks' | 'shell';
+
+const TAB_LABEL: Record<Tab, string> = {
+  trophies: 'TROPHIES',
+  hooks: 'DEBUG HOOKS',
+  shell: 'SHELL',
+};
+
+const TAB_TITLE: Record<Tab, string> = {
+  trophies: 'Trophy Case',
+  hooks: 'Debug Hooks',
+  shell: 'Shell Responses',
+};
+
 export function Achievements() {
   const unlocked = useUIStore((s) => s.achievements);
   const mark = useCheatStore((s) => s.mark);
   const boardInstalled = useCheatStore((s) => s.boardInstalled);
   const hooksFound = useCheatStore((s) => s.usedCodeIds.length);
+  const eggsFound = useEggStore((s) => s.foundEggIds.length);
   const unlockedSet = new Set(unlocked);
 
   // The hooks tab does not exist until the board is in. A player who has never
   // typed a code should see no trace of the system at all — discovery is the
   // whole point, and a greyed-out tab is a spoiler with extra steps.
-  const [tab, setTab] = useState<'trophies' | 'hooks'>('trophies');
-  const showing = boardInstalled ? tab : 'trophies';
+  //
+  // The SHELL tab is the opposite and deliberately so: it is present from the
+  // first boot, with no gate, because there is nothing here to unlock. His
+  // hooks arrived with a piece of hardware; these came with the operating
+  // system, and half of them are sitting in Tab-completion already.
+  const [tab, setTab] = useState<Tab>('trophies');
+  const showing: Tab = tab === 'hooks' && !boardInstalled ? 'trophies' : tab;
+  const tabs: Tab[] = boardInstalled
+    ? ['trophies', 'hooks', 'shell']
+    : ['trophies', 'shell'];
 
   const earnedCount = ACHIEVEMENTS.filter((a) => unlockedSet.has(a.id)).length;
   const nextUpId = ACHIEVEMENTS.find(
@@ -38,10 +64,14 @@ export function Achievements() {
 
   return (
     <div className="font-mono text-xs h-full flex flex-col">
-      <AppHeader title={showing === 'hooks' ? 'Debug Hooks' : 'Trophy Case'}>
+      <AppHeader title={TAB_TITLE[showing]}>
         {showing === 'hooks' ? (
           <HeaderPill tone={hooksFound > 0 ? 'primary' : 'muted'}>
             {hooksFound} / {CHEATS.length} FOUND
+          </HeaderPill>
+        ) : showing === 'shell' ? (
+          <HeaderPill tone={eggsFound > 0 ? 'primary' : 'muted'}>
+            {eggsFound} / {SHELL_EGGS.length} FOUND
           </HeaderPill>
         ) : (
           <HeaderPill tone={earnedCount > 0 ? 'primary' : 'muted'}>
@@ -50,28 +80,28 @@ export function Achievements() {
         )}
       </AppHeader>
 
-      {boardInstalled && (
-        <div className="flex gap-0 mb-3 border-b border-border">
-          {(['trophies', 'hooks'] as const).map((t) => (
-            <button
-              key={t}
-              type="button"
-              onClick={() => setTab(t)}
-              className={[
-                'px-3 py-1.5 type-micro tracking-widest border-b-2 -mb-px transition-colors',
-                showing === t
-                  ? 'border-primary text-primary'
-                  : 'border-transparent text-muted hover:text-text',
-              ].join(' ')}
-            >
-              {t === 'trophies' ? 'TROPHIES' : 'DEBUG HOOKS'}
-            </button>
-          ))}
-        </div>
-      )}
+      <div className="flex gap-0 mb-3 border-b border-border">
+        {tabs.map((t) => (
+          <button
+            key={t}
+            type="button"
+            onClick={() => setTab(t)}
+            className={[
+              'px-3 py-1.5 type-micro tracking-widest border-b-2 -mb-px transition-colors',
+              showing === t
+                ? 'border-primary text-primary'
+                : 'border-transparent text-muted hover:text-text',
+            ].join(' ')}
+          >
+            {TAB_LABEL[t]}
+          </button>
+        ))}
+      </div>
 
       {showing === 'hooks' ? (
         <DebugHooks />
+      ) : showing === 'shell' ? (
+        <ShellEggs />
       ) : (
         <>
       {/* Progress rail. The glow stays: this is light from an earned trophy,

@@ -14,6 +14,7 @@ import { GameOver } from './GameOver';
 import { ToastStack } from './ToastStack';
 import { HotkeysOverlay } from './HotkeysOverlay';
 import { GhostInterrupt } from './GhostInterrupt';
+import { FxLayer } from './FxLayer';
 import { Window } from './Window';
 import { WindowSwitcher } from './WindowSwitcher';
 import { Terminal } from '../apps/Terminal';
@@ -161,6 +162,9 @@ export function Desktop() {
       )}
 
       <TraceHUD />
+      {/* Shell easter-egg cues. Pointer-transparent, single slot, and cleared
+          the moment a hack starts. */}
+      <FxLayer />
       <ToastStack />
       <Taskbar />
       {/* Headless — the soundtrack keeps playing when tracker.exe is closed. */}

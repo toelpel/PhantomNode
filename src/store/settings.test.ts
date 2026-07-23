@@ -17,8 +17,17 @@ describe('settings serialization', () => {
       musicMuted: true,
       defaultSpeed: 4,
       hapticsEnabled: false,
+      screenEffects: false,
     };
     expect(parseSettings(serializeSettings(s))).toEqual(s);
+  });
+
+  it('defaults screen effects on for a save that predates the setting', () => {
+    // Screen effects are their own axis, so an existing settings blob must not
+    // silently switch the shell's cues off just because it has never heard of
+    // them. Reduced motion stays independent in the same parse.
+    const legacy = JSON.stringify({ crtEnabled: true, reducedMotion: false });
+    expect(parseSettings(legacy).screenEffects).toBe(true);
   });
 
   it('falls back to defaults for null / garbage input', () => {

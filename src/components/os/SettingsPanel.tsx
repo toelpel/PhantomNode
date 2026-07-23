@@ -105,6 +105,7 @@ function PreferencesTab() {
   const defaultSpeed = useUIStore((s) => s.defaultSpeed);
 
   const hapticsEnabled = useUIStore((s) => s.hapticsEnabled);
+  const screenEffects = useUIStore((s) => s.screenEffects);
 
   const toggleCrt = useUIStore((s) => s.toggleCrt);
   const setReducedMotion = useUIStore((s) => s.setReducedMotion);
@@ -112,6 +113,7 @@ function PreferencesTab() {
   const setMuted = useUIStore((s) => s.setMuted);
   const setDefaultSpeed = useUIStore((s) => s.setDefaultSpeed);
   const setHapticsEnabled = useUIStore((s) => s.setHapticsEnabled);
+  const setScreenEffects = useUIStore((s) => s.setScreenEffects);
 
   return (
     <>
@@ -134,6 +136,20 @@ function PreferencesTab() {
             onChange={() => {
               SoundEngine.uiClick();
               setReducedMotion(!reducedMotion);
+            }}
+          />
+        </Row>
+
+        {/* Screen effects. Its own axis on purpose: somebody who is fine with
+            motion but does not want the tube wobbling should not have to
+            switch off every animation in the game to say so. Off costs the
+            picture and never the text or the consequence. */}
+        <Row label="SCREEN EFFECTS" hint="shell easter-egg cues · text always answers">
+          <Toggle
+            on={screenEffects}
+            onChange={() => {
+              SoundEngine.uiClick();
+              setScreenEffects(!screenEffects);
             }}
           />
         </Row>

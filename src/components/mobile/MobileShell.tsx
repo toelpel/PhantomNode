@@ -17,6 +17,7 @@ import { ToastStack } from '../os/ToastStack';
 import { MusicController } from '../os/MusicController';
 import { GameOver } from '../os/GameOver';
 import { GhostInterrupt } from '../os/GhostInterrupt';
+import { FxLayer } from '../os/FxLayer';
 import { HackSession } from '../hacking/HackSession';
 import { Phishing } from '../hacking/Phishing';
 
@@ -67,6 +68,7 @@ export function MobileShell() {
 
       {/* Shared device-agnostic overlays — identical to Desktop's mount set. */}
       {!hackActive && <TraceFrame fraction={traceProgress / 100} mode="idle" />}
+      <FxLayer />
       <ToastStack />
       {/* Headless — soundtrack, ducking and auto-advance, same as desktop. */}
       <MusicController />

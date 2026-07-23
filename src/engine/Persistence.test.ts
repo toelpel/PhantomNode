@@ -7,6 +7,7 @@ import { useNetworkStore } from '../store/networkStore';
 import { useUIStore } from '../store/uiStore';
 import { useNemesisStore } from '../store/nemesisStore';
 import { useCheatStore } from '../store/cheatStore';
+import { useEggStore } from '../store/eggStore';
 import { getWorldSeed } from './FileSystemEngine';
 
 // ── Deterministic fixtures ───────────────────────────────────────────────────
@@ -220,6 +221,42 @@ describe('save/load round-trip fidelity', () => {
     expect(Persistence.load(id)).toBe(true);
     expect(useNemesisStore.getState().hostility).toBe(0);
     expect(useNemesisStore.getState().contacted).toBe(false);
+  });
+
+  it('carries the shell collection and the sudo counter', () => {
+    useEggStore.setState({ foundEggIds: ['degauss', 'sl'], sudoCount: 2 });
+    const id = Persistence.createSlot('Typist');
+
+    useEggStore.getState().reset();
+    expect(Persistence.load(id)).toBe(true);
+    expect(useEggStore.getState().foundEggIds).toEqual(['degauss', 'sl']);
+    // Persisted because the third `sudo` is answered by somebody other than
+    // root, and that beat must not re-fire on every reload.
+    expect(useEggStore.getState().sudoCount).toBe(2);
+  });
+
+  it('loads a pre-egg save with an empty collection rather than throwing', () => {
+    useEggStore.getState().reset();
+    const id = Persistence.createSlot('Old save');
+    const raw = JSON.parse(storage.getItem(`phantomnode_slot_v2_${id}`)!);
+    delete raw.eggs;
+    storage.setItem(`phantomnode_slot_v2_${id}`, JSON.stringify(raw));
+
+    // A run that predates the feature has not found anything, and a collection
+    // handed over rather than played for is not a collection.
+    useEggStore.setState({ foundEggIds: ['degauss'], sudoCount: 5 });
+    expect(Persistence.load(id)).toBe(true);
+    expect(useEggStore.getState().foundEggIds).toEqual([]);
+    expect(useEggStore.getState().sudoCount).toBe(0);
+  });
+
+  it('carries the elbereth ward across a save', () => {
+    useNemesisStore.setState({ wardActive: true });
+    const id = Persistence.createSlot('Warded');
+
+    useNemesisStore.setState({ wardActive: false });
+    expect(Persistence.load(id)).toBe(true);
+    expect(useNemesisStore.getState().wardActive).toBe(true);
   });
 
   it('loads a pre-layout save with the stock arrangement', () => {

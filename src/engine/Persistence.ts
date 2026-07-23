@@ -4,6 +4,7 @@ import { usePlayerStore } from '../store/playerStore';
 import { useUIStore } from '../store/uiStore';
 import { useNemesisStore } from '../store/nemesisStore';
 import { useCheatStore } from '../store/cheatStore';
+import { useEggStore } from '../store/eggStore';
 import type { SaveMark } from '../types/cheat';
 import { defaultStorage, type StorageLike } from './storage';
 
@@ -116,6 +117,8 @@ interface SaveBlob {
     mockedFinale: boolean;
     counterStrike: ReturnType<typeof useNemesisStore.getState>['counterStrike'];
     pendingNextSessionTraceMult: number | null;
+    /** The shell's `elbereth` ward. Absent on saves that predate it. */
+    wardActive?: boolean;
   };
   /**
    * The previous owner's debug hooks. Absent on pre-hook saves, which restore
@@ -131,6 +134,20 @@ interface SaveBlob {
     extraLives?: number;
     pendingLayerSkips?: number;
     provokedGhost?: boolean;
+  };
+  /**
+   * The shell's own easter eggs. Absent on pre-egg saves, which load with an
+   * empty collection — a run that predates the feature has not found anything,
+   * and pretending otherwise would hand a player a collection they never
+   * played for.
+   *
+   * Deliberately its own key rather than a field on `cheats`: the two
+   * collections are different authors and different prices, and a shell joke
+   * must never be able to reach the honesty mark.
+   */
+  eggs?: {
+    foundEggIds: string[];
+    sudoCount?: number;
   };
 }
 
@@ -211,6 +228,7 @@ function snapshot(): SaveBlob {
         mockedFinale: n.mockedFinale,
         counterStrike: n.counterStrike,
         pendingNextSessionTraceMult: n.pendingNextSessionTraceMult,
+        wardActive: n.wardActive,
       };
     })(),
     cheats: (() => {
@@ -224,6 +242,10 @@ function snapshot(): SaveBlob {
         pendingLayerSkips: c.pendingLayerSkips,
         provokedGhost: c.provokedGhost,
       };
+    })(),
+    eggs: (() => {
+      const e = useEggStore.getState();
+      return { foundEggIds: e.foundEggIds, sudoCount: e.sudoCount };
     })(),
   };
 }
@@ -326,6 +348,7 @@ function restore(blob: AnyBlob): void {
             untilTick: 0,
           },
           pendingNextSessionTraceMult: n.pendingNextSessionTraceMult ?? null,
+          wardActive: !!n.wardActive,
         }
       : {
           hopHistogram: {},
@@ -344,6 +367,7 @@ function restore(blob: AnyBlob): void {
             untilTick: 0,
           },
           pendingNextSessionTraceMult: null,
+          wardActive: false,
         },
   );
 
@@ -359,6 +383,14 @@ function restore(blob: AnyBlob): void {
     extraLives: c?.extraLives ?? 0,
     pendingLayerSkips: c?.pendingLayerSkips ?? 0,
     provokedGhost: !!c?.provokedGhost,
+  });
+
+  // The shell collection. A save from before the eggs existed restores empty —
+  // it never found any, and a collection handed over rather than played for is
+  // not a collection.
+  useEggStore.setState({
+    foundEggIds: blob.eggs?.foundEggIds ?? [],
+    sudoCount: blob.eggs?.sudoCount ?? 0,
   });
 
   // Restore unlocked achievements BEFORE the next tick's checkAchievements()
