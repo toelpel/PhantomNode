@@ -33,6 +33,8 @@ export const GUTTER = 10;
  */
 export const HUD_WIDTH = 208;
 export const HUD_HEIGHT = 94;
+/** Height of the idle (collapsed) HUD — the header rail plus its border. */
+export const HUD_COLLAPSED_HEIGHT = 20;
 export const HUD_MARGIN = 12;
 
 // ── DOM edge ────────────────────────────────────────────────────────────────
@@ -77,6 +79,38 @@ export function hudDefaultPosFor(vw: number, vh: number): { x: number; y: number
 export function hudRectFor(vw: number, vh: number): Rect {
   const p = hudDefaultPosFor(vw, vh);
   return { x: p.x, y: p.y, width: HUD_WIDTH, height: HUD_HEIGHT };
+}
+
+/**
+ * The desktop rectangle MINUS the TraceHUD strip — what a window may occupy
+ * when the shell places it, as opposed to where the player may drag it.
+ *
+ * `desktopRect` reserved nothing, so maximising or snapping a window ran it
+ * straight under the HUD: measurably, the window's own close button ended up
+ * beneath the HUD's header and became unclickable. The boot cockpit dodged this
+ * with its own ad-hoc offset; every other placement did not.
+ *
+ * The HUD sits top-right, so the cheapest honest answer is to push the whole
+ * content area down past it — a full-width window then starts below the strip
+ * and a left-half window loses a little height it does not need. Splitting the
+ * rect horizontally instead would make `max` an L-shape, which no window can be.
+ */
+export function contentRectFor(vw: number, vh: number): Rect {
+  const d = desktopRectFor(vw, vh);
+  const hud = hudRectFor(vw, vh);
+  const top = hud.y + hud.height + GUTTER;
+  return {
+    x: d.x,
+    y: top,
+    width: d.width,
+    height: Math.max(200, d.y + d.height - top),
+  };
+}
+
+/** The placement area for the live viewport (see `contentRectFor`). */
+export function contentRect(zoom = readZoom()): Rect {
+  const { vw, vh } = readViewport(zoom);
+  return contentRectFor(vw, vh);
 }
 
 // ── Live-viewport convenience wrappers ──────────────────────────────────────

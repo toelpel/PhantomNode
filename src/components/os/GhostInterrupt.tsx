@@ -151,7 +151,7 @@ export function GhostInterrupt() {
       style={{ animation: 'fade-in 0.4s ease forwards' }}
     >
       <div className="absolute inset-0 pointer-events-none scanline" />
-      <div className="relative border border-danger bg-surface p-6 w-[560px] max-w-[92vw] glow-red">
+      <div className="relative border border-danger bg-surface p-6 w-[560px] max-w-[92vw] elev-raised">
         <div className="flex justify-center mb-3">
           <GhostForm hostility={hostility} size={140} />
         </div>

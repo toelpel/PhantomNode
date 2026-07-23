@@ -9,6 +9,8 @@ import { LootForge } from '../../engine/LootForge';
 import { CREDENTIAL_ROTATE_TICKS } from '../../engine/PhishingEngine';
 import { getServerById } from '../../data/servers';
 import { SECTOR_META } from '../../types/sector';
+import { AppHeader, HeaderPill } from '../ui/AppHeader';
+import { EmptyState } from '../ui/EmptyState';
 import type { AssetKind } from '../../types/loot';
 
 const KIND_LABEL: Record<AssetKind, string> = {
@@ -190,12 +192,12 @@ export function Vault() {
     <div className="font-mono text-xs h-full flex flex-col">
       {/* Broker market strip */}
       <div className="border-b border-border pb-1.5 mb-2">
-        <div className="flex items-center justify-between mb-1">
-          <span className="text-primary tracking-[0.2em]">BROKER DESK</span>
-          <span className="text-muted text-[10px]">
-            rotation every 240 ticks
-          </span>
-        </div>
+        <AppHeader
+          title="Vault"
+          meta={`${vault.length} asset${vault.length === 1 ? '' : 's'} held`}
+        >
+          <HeaderPill tone="muted">BROKER · ROTATES 240t</HeaderPill>
+        </AppHeader>
         <div className="flex items-center gap-1.5 flex-wrap text-[10px]">
           {hotOffers.map((o) => {
             const meta = SECTOR_META[o.sector];
@@ -209,13 +211,23 @@ export function Vault() {
               <span
                 key={o.sector}
                 className={[
-                  'px-1.5 py-0.5 border tracking-widest flex items-center gap-1',
+                  'px-1.5 py-0.5 border tracking-widest flex items-center gap-1 tabular-nums',
                   urgent ? 'animate-pulse' : '',
                 ].join(' ')}
-                style={{
-                  borderColor: meta.accent + '88',
-                  color: meta.accent,
-                }}
+                style={
+                  // HOT (>=1.5x) is the offer worth reorganising a run around,
+                  // so it reads as a filled chip; WARM stays outlined. Before,
+                  // a x1.60 and a x1.25 had identical visual weight and only
+                  // differed in hue.
+                  o.multiplier >= 1.5
+                    ? {
+                        borderColor: meta.accent,
+                        background: meta.accent,
+                        color: '#07090c',
+                        fontWeight: 700,
+                      }
+                    : { borderColor: meta.accent + '88', color: meta.accent }
+                }
               >
                 {meta.glyph} {meta.label} ×{o.multiplier.toFixed(2)}
                 {spike && (
@@ -239,19 +251,28 @@ export function Vault() {
         </div>
       </div>
 
-      <div className="flex-1 flex">
+      {vault.length === 0 ? (
+        <EmptyState
+          glyph="vault"
+          title="Vault empty"
+          body="Files you copy off a breached host land here. Sell them to the broker, or attach one to an employer's reply."
+          action={{ label: 'Pick a contract', app: 'missions' }}
+          footnote="Assets held past 600 ticks decay their heat — sometimes worth the wait."
+        />
+      ) : (
+      <div className="flex-1 flex min-h-0">
         <div className="w-[210px] border-r border-border pr-2 flex flex-col">
           <div className="flex items-center justify-between border-b border-border pb-1 mb-2">
-            <span className="text-primary tracking-[0.2em]">VAULT</span>
-            <span className="text-muted text-[10px]">{vault.length}</span>
+            <span className="type-micro text-primary-dim tracking-[0.22em]">
+              HOLDINGS
+            </span>
+            <span className="type-micro text-muted tabular-nums">
+              {vault.length}
+            </span>
           </div>
 
           <div className="flex-1 overflow-y-auto">
-            {vault.length === 0 ? (
-              <div className="text-muted italic mt-2 text-[11px]">
-                Empty. Steal something.
-              </div>
-            ) : (
+            {(
               vault.map((a) => {
                 const server = getServerById(a.sourceServerId);
                 const sector = server?.sector ?? 'core';
@@ -414,10 +435,13 @@ export function Vault() {
               </pre>
             </>
           ) : (
-            <div className="text-muted italic">No asset selected.</div>
+            <div className="h-full flex items-center justify-center text-border-hot italic type-micro">
+              Select an asset to read it.
+            </div>
           )}
         </div>
       </div>
+      )}
     </div>
   );
 }

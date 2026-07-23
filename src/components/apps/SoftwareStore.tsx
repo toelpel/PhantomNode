@@ -22,14 +22,26 @@ const CATEGORY_LABEL: Record<SoftwareCategory, string> = {
   lan: 'LAN',
 };
 
-/** Per-axis requirement chips: muted when the gateway meets it, red (need/have) when short. */
+/**
+ * Per-axis requirement chips.
+ *
+ * These used to read `CPU 3/2` in red, which parses as a fraction — the player
+ * had to guess that the second number was their own gateway. Now the shortfall
+ * is spelled out (`CPU 3 ▸ have 2`) and satisfied axes stay quiet, so the eye
+ * lands on the one thing blocking the purchase.
+ */
 function ReqChips({ check }: { check: RequirementCheck }) {
   return (
-    <span className="inline-flex flex-wrap gap-x-2 gap-y-0.5">
+    <span className="inline-flex flex-wrap gap-x-1.5 gap-y-0.5">
       {check.axes.map((a) => (
         <span
           key={a.axis}
-          className={a.ok ? 'text-muted' : 'text-danger'}
+          className={[
+            'type-micro px-1 border tabular-nums',
+            a.ok
+              ? 'text-muted border-border'
+              : 'text-danger border-danger/50 bg-danger/10',
+          ].join(' ')}
           title={
             a.ok
               ? `${a.label}: needs ${a.need}, gateway supplies ${a.have}`
@@ -37,7 +49,7 @@ function ReqChips({ check }: { check: RequirementCheck }) {
           }
         >
           {a.label} {a.need}
-          {a.ok ? '' : `/${a.have}`}
+          {a.ok ? '' : ` ▸ have ${a.have}`}
         </span>
       ))}
     </span>
@@ -96,14 +108,30 @@ export function SoftwareStore() {
             ¢{credits.toLocaleString()}
           </span>
         </AppHeader>
-        {/* Live gateway capacity — the numbers every requirement is checked against. */}
-        <div className="flex items-center gap-3 mt-1 text-[10px] text-muted tracking-wider">
-          <span className="text-primary/70">GATEWAY</span>
-          <span>CPU {cap.cpu}</span>
-          <span>RAM {cap.ram}G</span>
-          <span>BW {cap.bandwidth}</span>
-          <span className={cap.gpu === 0 ? 'text-muted/60' : ''}>
-            GPU {cap.gpu === 0 ? '—' : cap.gpu}
+        {/* Live gateway capacity — the numbers every requirement chip is
+            checked against, so it is promoted from the faintest line in the
+            window to a bordered instrument strip. */}
+        <div className="flex items-center gap-2 mt-1.5 type-micro tracking-wider">
+          <span className="text-primary-dim tracking-[0.2em]">YOUR GATEWAY</span>
+          <span className="flex items-center gap-1">
+            {[
+              ['CPU', cap.cpu, ''],
+              ['RAM', cap.ram, 'G'],
+              ['BW', cap.bandwidth, ''],
+              ['GPU', cap.gpu, ''],
+            ].map(([label, v, suffix]) => (
+              <span
+                key={label as string}
+                className={[
+                  'px-1.5 py-0.5 border tabular-nums',
+                  v === 0
+                    ? 'border-border text-border-hot'
+                    : 'border-border-hot text-text',
+                ].join(' ')}
+              >
+                {label} {v === 0 ? '—' : `${v}${suffix}`}
+              </span>
+            ))}
           </span>
         </div>
         <div className="flex items-center gap-1 mt-2 text-[10px] flex-wrap">
@@ -178,60 +206,104 @@ export function SoftwareStore() {
           const flashing = flashId === s.id;
           const check = RequirementsEngine.check(s, hardware);
           return (
+            // Two lines instead of three, and the category rail carries the
+            // version — the old row printed it twice ("[PROXY v1] Proxy-Bypass
+            // v1") and only four products fit in the window.
             <div
               key={s.id}
               className={[
-                'flex items-center justify-between gap-3 p-2 mb-1 border bg-background',
+                'flex items-stretch gap-2.5 px-2 py-1.5 mb-1 border bg-background transition-colors',
                 isOwned
-                  ? 'border-primary/40 opacity-60'
+                  ? 'border-primary/30 opacity-70'
                   : flashing
-                    ? 'border-danger glow-red'
+                    ? 'border-danger bg-danger/10'
                     : !check.met
-                      ? 'border-danger/40 hover:border-danger'
-                      : 'border-border hover:border-accent',
+                      ? 'border-danger/30 hover:border-danger/60'
+                      : 'border-border hover:border-accent hover:bg-surface-raised/40',
               ].join(' ')}
             >
+              {/* Category rail — turns the flat list into scannable bands. */}
+              <div
+                className="flex-shrink-0 w-[62px] flex flex-col items-start justify-center border-l-2 pl-1.5"
+                style={{
+                  borderColor: isOwned
+                    ? '#0f8f5a'
+                    : check.met
+                      ? '#232b38'
+                      : '#ff2d55',
+                }}
+              >
+                <span className="type-micro text-muted tracking-[0.14em] leading-none">
+                  {CATEGORY_LABEL[s.category]}
+                </span>
+                <span className="type-micro text-border-hot tabular-nums leading-none mt-0.5">
+                  v{s.version}
+                </span>
+              </div>
+
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-2">
-                  <span className="text-[10px] text-muted tracking-widest">
-                    [{CATEGORY_LABEL[s.category]} v{s.version}]
+                  <span className={isOwned ? 'text-muted' : 'text-text'}>
+                    {s.name}
                   </span>
-                  <span className="text-primary">{s.name}</span>
                   {!check.met && (
-                    <span className="text-danger text-[9px] tracking-widest">
+                    <span className="type-micro text-danger tracking-widest">
                       ⚠ {isOwned ? "CAN'T RUN" : 'NEEDS UPGRADE'}
                     </span>
                   )}
                 </div>
-                <div className="text-muted text-[10px] mt-0.5">
-                  {s.description}
-                </div>
-                <div className="text-[10px] mt-0.5">
+                <div className="flex items-center gap-2 flex-wrap mt-0.5">
+                  <span className="type-micro text-muted">{s.description}</span>
                   <ReqChips check={check} />
                 </div>
               </div>
-              <div className="flex items-center gap-2">
-                <span className="text-accent text-[11px] tabular-nums w-[60px] text-right">
+
+              <div className="flex items-center gap-2 flex-shrink-0">
+                <span
+                  className={[
+                    'text-[11px] tabular-nums w-[62px] text-right',
+                    isOwned
+                      ? 'text-border-hot'
+                      : canAfford
+                        ? 'text-accent'
+                        : 'text-danger/70',
+                  ].join(' ')}
+                  title={
+                    canAfford || isOwned
+                      ? undefined
+                      : `You have ¢${credits.toLocaleString()}`
+                  }
+                >
                   ¢{s.price.toLocaleString()}
                 </span>
                 {isOwned ? (
-                  <span className="text-primary text-[10px] tracking-widest w-[64px] text-right">
+                  <span className="type-micro text-primary-dim tracking-widest w-[68px] text-right">
                     ✓ OWNED
                   </span>
                 ) : (
                   <button
                     type="button"
                     onClick={() => handleBuy(s)}
+                    title={
+                      !check.met
+                        ? 'Your gateway cannot run this yet — buying it is allowed'
+                        : canAfford
+                          ? `Buy for ¢${s.price.toLocaleString()}`
+                          : `Needs ¢${s.price.toLocaleString()} — you have ¢${credits.toLocaleString()}`
+                    }
                     className={[
-                      'px-2 py-0.5 border text-[10px] tracking-widest w-[64px]',
+                      'h-[22px] px-2 border text-[10px] tracking-widest w-[68px] transition-colors',
+                      // BUY is green here exactly as it is in the Market
+                      // Terminal — the same verb had two colour languages in
+                      // the two shops.
                       !check.met
                         ? 'border-danger/60 text-danger hover:bg-danger hover:text-background'
                         : canAfford
-                          ? 'border-primary text-primary hover:bg-primary hover:text-background'
-                          : 'border-border text-muted',
+                          ? 'border-primary-dim text-primary hover:bg-primary hover:text-background'
+                          : 'border-border text-border-hot',
                     ].join(' ')}
                   >
-                    [BUY]
+                    BUY
                   </button>
                 )}
               </div>

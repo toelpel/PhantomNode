@@ -95,7 +95,9 @@ export function IRC() {
 
         <div ref={logRef} className="flex-1 overflow-y-auto px-3 py-2 space-y-0.5">
           {shown.length === 0 && (
-            <div className="text-muted/60 italic">// no traffic on this relay yet</div>
+            <div className="text-border-hot italic type-micro py-2">
+              // no traffic on this relay yet — say something
+            </div>
           )}
           {shown.map((m) => (
             <div key={m.id} className={m.system ? 'text-muted/60 italic' : ''}>
@@ -105,7 +107,7 @@ export function IRC() {
               <span style={{ color: m.color }} className="mr-1">
                 {m.self ? 'you' : `<${m.from}>`}
               </span>
-              <span className={m.self ? 'text-primary' : 'text-primary/90'}>
+              <span className={m.self ? 'text-primary' : 'text-text'}>
                 {m.text}
               </span>
             </div>
@@ -135,7 +137,7 @@ export function IRC() {
           <button
             type="button"
             onClick={send}
-            className="shrink-0 px-3 py-1 border border-border text-muted hover:border-primary hover:text-primary active:border-primary active:text-primary text-[10px] tracking-widest"
+            className="shrink-0 px-3 py-1 border border-primary-dim text-primary hover:bg-primary hover:text-background active:bg-primary active:text-background text-[10px] tracking-widest transition-colors"
           >
             SEND
           </button>

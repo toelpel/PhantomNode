@@ -3,6 +3,7 @@ import type { WindowState } from '../../types/game';
 import { useGameStore } from '../../store/gameStore';
 import { SoundEngine } from '../../engine/SoundEngine';
 import {
+  contentRect,
   desktopRect,
   readZoom,
   rectForZone,
@@ -117,11 +118,16 @@ export function Window({
 
       // Arm / disarm the snap zone under the *pointer* (not the window box) so
       // the gesture matches every other tiling OS the player already knows.
+      // Zones arm against the full desktop edge (that is where the pointer
+      // goes), but resolve against `contentRect`, which clears the TraceHUD
+      // strip — otherwise a maximised window's own titlebar controls land
+      // underneath the HUD and stop responding.
       const d = desktopRect(s.zoom);
+      const place = contentRect(s.zoom);
       const zone = zoneFor(e.clientX / s.zoom, e.clientY / s.zoom, d);
       if (zone !== s.zone) {
         s.zone = zone;
-        setSnapPreview(zone ? rectForZone(zone, d) : null);
+        setSnapPreview(zone ? rectForZone(zone, place) : null);
         if (zone) SoundEngine.uiClick();
       }
     },
@@ -139,7 +145,7 @@ export function Window({
       }
       // Commit the armed snap, if any.
       if (s.zone) {
-        const r = rectForZone(s.zone, desktopRect(s.zoom));
+        const r = rectForZone(s.zone, contentRect(s.zoom));
         moveWindow(geom.current.id, r.x, r.y);
         resizeWindow(geom.current.id, r.width, r.height);
       }
@@ -204,7 +210,7 @@ export function Window({
   const lastGeom = useRef<Rect | null>(null);
   const onTitleDoubleClick = useCallback(() => {
     const z = getZoom();
-    const d = desktopRect(z);
+    const d = contentRect(z);
     const g = geom.current;
     const isMax =
       Math.abs(g.width - d.width) < 4 && Math.abs(g.height - d.height) < 4;

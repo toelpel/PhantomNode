@@ -6,6 +6,7 @@ import {
   SNAP_MARGIN,
   TOP_RESERVED,
   cockpitLayoutFor,
+  contentRectFor,
   desktopRectFor,
   hudDefaultPosFor,
   hudRectFor,
@@ -141,6 +142,57 @@ describe('cockpitLayoutFor', () => {
     const narrow = cockpitLayoutFor(1400, 900).netmap.width;
     const wide = cockpitLayoutFor(2600, 900).netmap.width;
     expect(wide).toBeGreaterThan(narrow + 900);
+  });
+});
+
+describe('contentRectFor', () => {
+  it('clears the TraceHUD strip at every viewport', () => {
+    for (const [label, vw, vh] of VIEWPORTS) {
+      const hud = hudRectFor(vw, vh);
+      const c = contentRectFor(vw, vh);
+      expect(overlaps(c, hud), `${label} · content area runs under the HUD`).toBe(
+        false,
+      );
+    }
+  });
+
+  it('stays inside the desktop rect', () => {
+    for (const [label, vw, vh] of VIEWPORTS) {
+      const d = desktopRectFor(vw, vh);
+      const c = contentRectFor(vw, vh);
+      expect(c.x, label).toBeGreaterThanOrEqual(d.x);
+      expect(c.y, label).toBeGreaterThanOrEqual(d.y);
+      expect(right(c), label).toBeLessThanOrEqual(right(d));
+      expect(bottom(c), label).toBeLessThanOrEqual(bottom(d) + 0.01);
+    }
+  });
+});
+
+describe('snap placement', () => {
+  const ZONES: Array<Exclude<SnapZone, null>> = [
+    'max',
+    'left',
+    'right',
+    'tl',
+    'tr',
+    'bl',
+    'br',
+  ];
+
+  it('never places a snapped window under the TraceHUD', () => {
+    // The regression this guards: `Window` resolved snap zones against
+    // `desktopRect`, so maximising ran the window under the HUD and its own
+    // close button stopped responding (measured via elementFromPoint).
+    for (const [label, vw, vh] of VIEWPORTS) {
+      const hud = hudRectFor(vw, vh);
+      const place = contentRectFor(vw, vh);
+      for (const z of ZONES) {
+        const r = rectForZone(z, place);
+        expect(overlaps(r, hud), `${label} · snap "${z}" overlaps the HUD`).toBe(
+          false,
+        );
+      }
+    }
   });
 });
 

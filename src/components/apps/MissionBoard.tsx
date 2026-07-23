@@ -1,5 +1,6 @@
 import { useGameStore } from '../../store/gameStore';
 import { AppHeader, HeaderPill } from '../ui/AppHeader';
+import { SegmentMeter } from '../ui/Meter';
 import { useNetworkStore } from '../../store/networkStore';
 import { usePlayerStore } from '../../store/playerStore';
 import { MissionEngine } from '../../engine/MissionEngine';
@@ -85,10 +86,14 @@ export function MissionBoard() {
                       >
                         [{FACTION_LABEL[m.faction]}]
                       </span>
-                      <span className="text-[10px] text-muted">
-                        {'■'.repeat(m.securityLevel)}
-                        {'□'.repeat(5 - m.securityLevel)}
-                      </span>
+                      <SegmentMeter
+                        value={m.securityLevel}
+                        max={5}
+                        tone={m.securityLevel >= 4 ? 'danger' : m.securityLevel >= 3 ? 'warn' : 'muted'}
+                        segWidth={5}
+                        height={7}
+                        title={`Security level ${m.securityLevel} of 5`}
+                      />
                       {m.awaitingDelivery && (
                         <span className="text-[9px] tracking-[0.2em] text-[#e0a020]">
                           AWAITING DELIVERY
