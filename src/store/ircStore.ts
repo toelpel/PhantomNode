@@ -3,6 +3,7 @@ import {
   colorForHandle,
   GHOST_CHANNEL_ID,
   IRC_CHANNELS,
+  personasIn,
   SEED_LOG,
 } from '../data/irc';
 
@@ -15,8 +16,14 @@ export interface IrcMessage {
   tick: number;
   /** True for lines the player typed. */
   self?: boolean;
-  /** System notices (joins, topic changes) render dimmed. */
+  /** System notices (joins, parts, topic changes) render dimmed. */
   system?: boolean;
+  /**
+   * The handle this line answers, when it does. Rendered as a reply marker —
+   * the cheapest way to make a log read as a conversation rather than as a
+   * stack of unrelated statements.
+   */
+  replyTo?: string;
 }
 
 interface IrcEmit {
@@ -27,6 +34,7 @@ interface IrcEmit {
   color?: string;
   self?: boolean;
   system?: boolean;
+  replyTo?: string;
 }
 
 interface IrcState {
@@ -34,12 +42,21 @@ interface IrcState {
   activeChannel: string;
   unread: Record<string, number>;
   ghostUnlocked: boolean;
+  /**
+   * Who is currently composing in each channel, or null. Purely presentational,
+   * but it is what makes the room feel inhabited between lines.
+   */
+  typing: Record<string, string | null>;
+  /** Handles currently idling in each channel — drives the member list. */
+  online: Record<string, string[]>;
   /** Trainer onboarding progress (see engine/IrcEngine trainer beats). */
   trainerAcceptFired: boolean;
   trainerCompleteStep: number;
 
   emit: (msg: IrcEmit) => void;
   setActiveChannel: (id: string) => void;
+  setTyping: (channel: string, handle: string | null) => void;
+  setPresence: (channel: string, handle: string, joined: boolean) => void;
   unlockGhost: () => void;
   setTrainerAcceptFired: () => void;
   setTrainerCompleteStep: (step: number) => void;
@@ -62,11 +79,23 @@ function seedMessages(): IrcMessage[] {
   }));
 }
 
+/** Everyone starts in the room; presence drifts from there. */
+function seedOnline(): Record<string, string[]> {
+  const out: Record<string, string[]> = {};
+  for (const c of IRC_CHANNELS) {
+    if (c.gated) continue;
+    out[c.id] = personasIn(c.id).map((p) => p.handle);
+  }
+  return out;
+}
+
 export const useIrcStore = create<IrcState>((set, get) => ({
   messages: seedMessages(),
   activeChannel: 'uplink',
   unread: {},
   ghostUnlocked: false,
+  typing: {},
+  online: seedOnline(),
   trainerAcceptFired: false,
   trainerCompleteStep: 0,
 
@@ -82,6 +111,7 @@ export const useIrcStore = create<IrcState>((set, get) => ({
       tick: msg.tick,
       self: msg.self,
       system: msg.system,
+      replyTo: msg.replyTo,
     };
     set((s) => {
       const messages = [...s.messages, entry].slice(-MAX_MESSAGES);
@@ -102,6 +132,24 @@ export const useIrcStore = create<IrcState>((set, get) => ({
       unread: { ...s.unread, [id]: 0 },
     })),
 
+  setTyping: (channel, handle) =>
+    set((s) =>
+      s.typing[channel] === handle
+        ? s
+        : { typing: { ...s.typing, [channel]: handle } },
+    ),
+
+  setPresence: (channel, handle, joined) =>
+    set((s) => {
+      const roster = s.online[channel] ?? [];
+      const next = joined
+        ? roster.includes(handle)
+          ? roster
+          : [...roster, handle]
+        : roster.filter((h) => h !== handle);
+      return { online: { ...s.online, [channel]: next } };
+    }),
+
   unlockGhost: () => {
     if (get().ghostUnlocked) return;
     set({ ghostUnlocked: true });
@@ -117,6 +165,8 @@ export const useIrcStore = create<IrcState>((set, get) => ({
       activeChannel: 'uplink',
       unread: {},
       ghostUnlocked: false,
+      typing: {},
+      online: seedOnline(),
       trainerAcceptFired: false,
       trainerCompleteStep: 0,
     });
