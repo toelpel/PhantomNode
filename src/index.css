@@ -809,13 +809,21 @@ html.mobile .crt-glass {
   100% { filter: none; }
 }
 
-/* ── grid_tilt: the lattice under the windows stands up ──────────────────── */
+/* ── grid_tilt: the lattice under the windows stands up ────────────────────
+   The tilt alone read as a still photograph of a grid. What sells a receding
+   plane is the plane *moving under you*, so the lattice now also runs toward
+   the camera — one full cell per cycle, which loops seamlessly because the
+   background is a repeating 48px tile. */
 @keyframes fx-grid-tilt {
   0%   { opacity: 0; transform: perspective(900px) rotateX(0deg) translateY(0); }
   14%  { opacity: 1; }
   50%  { opacity: 1; transform: perspective(900px) rotateX(64deg) translateY(6%); }
   86%  { opacity: 1; }
   100% { opacity: 0; transform: perspective(900px) rotateX(0deg) translateY(0); }
+}
+@keyframes fx-grid-run {
+  from { background-position: 0 0; }
+  to   { background-position: 0 48px; }
 }
 
 /* ── em_leak: the screen is a radio transmitter ───────────────────────────

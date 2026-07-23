@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
 import { useGameStore } from '../../../store/gameStore';
 import { useNetworkStore } from '../../../store/networkStore';
 import { SoundEngine } from '../../../engine/SoundEngine';
@@ -14,6 +14,41 @@ import { SoundEngine } from '../../../engine/SoundEngine';
  * re-tint the entire shell, which is a job for the root `data-fx` attribute
  * and a stylesheet, not for a component drawing over the top of everything.
  */
+
+/**
+ * The backing every text-bearing cue draws on.
+ *
+ * Learned twice the hard way: `1UP`, and then the hook cues, were drawn
+ * straight onto the desktop and landed on top of whatever window was beneath —
+ * two layers of monospace in the same colour at the same size, and neither one
+ * readable. A cue that says something needs something to say it on.
+ */
+function CuePanel({
+  children,
+  tone = 'primary',
+  className = '',
+  style,
+}: {
+  children: ReactNode;
+  tone?: 'primary' | 'vance' | 'accent' | 'danger';
+  className?: string;
+  style?: CSSProperties;
+}) {
+  const border = {
+    primary: 'border-primary',
+    vance: 'border-vance',
+    accent: 'border-accent',
+    danger: 'border-danger',
+  }[tone];
+  return (
+    <div
+      className={`border-2 ${border} bg-background elev-pop font-mono ${className}`}
+      style={style}
+    >
+      {children}
+    </div>
+  );
+}
 
 // ── no_exit: every window loses its way out ─────────────────────────────────
 
@@ -150,46 +185,6 @@ export function OneUp({ durationMs }: { durationMs: number }) {
   );
 }
 
-// ── em_leak: the screen is a radio transmitter ──────────────────────────────
-
-export function EmLeak({ durationMs }: { durationMs: number }) {
-  return (
-    <div className="fixed inset-0 z-[25500] pointer-events-none overflow-hidden" aria-hidden>
-      {/* Two offset sheets that pick up what is behind them and smear it. A
-          real van-Eck reconstruction is monochrome and out of registration,
-          which is exactly what a saturating backdrop filter gives for free. */}
-      <div
-        className="absolute inset-0"
-        style={{
-          backdropFilter: 'grayscale(1) brightness(1.7) contrast(1.5)',
-          animation: `fx-em-drift ${durationMs}ms ease-in-out forwards`,
-          mixBlendMode: 'screen',
-        }}
-      />
-      <div
-        className="absolute inset-0"
-        style={{
-          backdropFilter: 'grayscale(1) brightness(1.3)',
-          animation: `fx-em-drift ${durationMs}ms ease-in-out ${durationMs * 0.12}ms forwards reverse`,
-          mixBlendMode: 'screen',
-          opacity: 0.5,
-        }}
-      />
-      <div className="absolute top-[10vh] left-1/2 -translate-x-1/2 text-center font-mono">
-        <div className="type-micro tracking-[0.45em] text-danger">
-          ⌁ EM SIGNATURE ACQUIRED
-        </div>
-        <div className="text-[10px] text-muted tracking-widest mt-1">
-          31.5 kHz H · 60 Hz V — RECONSTRUCTION 82%
-        </div>
-      </div>
-      <div className="absolute bottom-[12vh] left-1/2 -translate-x-1/2 text-[10px] text-muted/70 tracking-widest font-mono">
-        somebody outside is reading this line with you
-      </div>
-    </div>
-  );
-}
-
 // ── grid_tilt: the lattice stands up ────────────────────────────────────────
 
 export function GridTilt({ durationMs }: { durationMs: number }) {
@@ -198,7 +193,7 @@ export function GridTilt({ durationMs }: { durationMs: number }) {
       <div
         className="absolute inset-0"
         style={{
-          animation: `fx-grid-tilt ${durationMs}ms cubic-bezier(0.4, 0, 0.2, 1) forwards`,
+          animation: `fx-grid-tilt ${durationMs}ms cubic-bezier(0.4, 0, 0.2, 1) forwards, fx-grid-run 900ms linear infinite`,
           transformOrigin: 'center 40%',
           backgroundImage:
             'linear-gradient(rgba(0,200,255,0.42) 1px, transparent 1px), linear-gradient(90deg, rgba(0,200,255,0.42) 1px, transparent 1px)',
@@ -216,22 +211,53 @@ export function GridTilt({ durationMs }: { durationMs: number }) {
 // ── urandom: the tube complains ─────────────────────────────────────────────
 
 export function Urandom({ durationMs }: { durationMs: number }) {
+  // Colour tearing, not a pink wash. A terminal handed bytes it cannot render
+  // does not tint politely — it loses horizontal lock, and the channels come
+  // apart at the tears.
+  const tears = useMemo(
+    () =>
+      Array.from({ length: 22 }, (_, i) => ({
+        id: i,
+        top: (i * 4.7 + ((i * 31) % 9)) % 100,
+        h: 1 + ((i * 17) % 5),
+        shift: (((i * 23) % 40) - 20) / 2,
+      })),
+    [],
+  );
   return (
-    <div className="fixed inset-0 z-[25500] pointer-events-none" aria-hidden>
+    <div className="fixed inset-0 z-[25500] pointer-events-none overflow-hidden" aria-hidden>
       <div
         className="absolute inset-0"
         style={{
           background:
-            'repeating-linear-gradient(0deg, rgba(255,45,85,0.10) 0px, transparent 2px, transparent 4px)',
-          animation: `fx-wipe-flicker 140ms steps(2, end) infinite`,
+            'repeating-linear-gradient(0deg, rgba(255,45,85,0.20) 0px, rgba(0,200,255,0.06) 1px, transparent 2px, transparent 4px)',
+          animation: 'fx-wipe-flicker 120ms steps(2, end) infinite',
         }}
       />
+      {tears.map((t) => (
+        <div
+          key={t.id}
+          className="absolute inset-x-0"
+          style={{
+            top: `${t.top}vh`,
+            height: `${t.h}vh`,
+            transform: `translateX(${t.shift}vw)`,
+            background:
+              t.id % 3 === 0
+                ? 'rgba(255,45,85,0.16)'
+                : t.id % 3 === 1
+                  ? 'rgba(0,200,255,0.13)'
+                  : 'rgba(51,255,153,0.11)',
+            mixBlendMode: 'screen',
+          }}
+        />
+      ))}
       <div
-        className="absolute inset-x-0 h-[30vh] top-1/3"
+        className="absolute inset-x-0 h-[26vh]"
         style={{
           background:
-            'linear-gradient(180deg, transparent, rgba(255,45,85,0.14), transparent)',
-          animation: `fx-scan-bar ${durationMs / 2}ms linear infinite`,
+            'linear-gradient(180deg, transparent, rgba(255,45,85,0.22), rgba(0,200,255,0.10), transparent)',
+          animation: `fx-scan-bar ${durationMs / 2.4}ms linear infinite`,
         }}
       />
     </div>
@@ -254,17 +280,19 @@ export function FogLift({ durationMs }: { durationMs: number }) {
         }}
       />
       <div className="absolute inset-0 flex items-center justify-center">
-        <div
-          className="text-center font-mono"
+        <CuePanel
+          tone="vance"
+          className="px-10 py-5 text-center"
           style={{ animation: `fx-rise-fade ${durationMs}ms ease-out forwards` }}
         >
-          <div className="type-display-l text-vance tracking-[0.2em]">
+          <div className="type-display-l text-vance tracking-[0.2em] leading-none">
             {count} HOSTS
           </div>
-          <div className="type-micro tracking-[0.45em] text-muted mt-2">
+          <div className="h-px bg-border my-3" />
+          <div className="type-micro tracking-[0.4em] text-muted whitespace-nowrap">
             THE FOG COMES OFF
           </div>
-        </div>
+        </CuePanel>
       </div>
     </div>
   );
@@ -272,25 +300,32 @@ export function FogLift({ durationMs }: { durationMs: number }) {
 
 /** `idkfa` — the tools arrive, visibly. */
 export function Arsenal({ durationMs }: { durationMs: number }) {
-  const tools = useGameStore(() => undefined);
-  void tools;
-  const rows = ['CRACKER', 'PROXY', 'LOG', 'TRACE', 'FINANCE', 'AI', 'WALLET', 'SOCIAL', 'LAN', 'CLOUD'];
+  const rows = [
+    'CRACKER', 'PROXY', 'LOG', 'TRACE', 'FINANCE',
+    'AI', 'WALLET', 'SOCIAL', 'LAN', 'CLOUD',
+  ];
   return (
-    <div className="fixed inset-0 z-[26000] pointer-events-none flex items-center justify-center font-mono" aria-hidden>
-      <div className="grid grid-cols-2 gap-x-8 gap-y-1">
-        {rows.map((r, i) => (
-          <div
-            key={r}
-            className="type-micro tracking-[0.3em] text-vance"
-            style={{
-              animation: `fx-rise-fade ${durationMs}ms ease-out ${(i * durationMs) / 24}ms forwards`,
-              opacity: 0,
-            }}
-          >
-            ▸ {r} — INSTALLED
-          </div>
-        ))}
-      </div>
+    <div className="fixed inset-0 z-[26000] pointer-events-none flex items-center justify-center" aria-hidden>
+      <CuePanel tone="vance" className="px-8 py-5">
+        <div className="type-micro tracking-[0.45em] text-vance mb-3 text-center">
+          FULL ARSENAL
+        </div>
+        <div className="h-px bg-border mb-3" />
+        <div className="grid grid-cols-2 gap-x-10 gap-y-1">
+          {rows.map((r, i) => (
+            <div
+              key={r}
+              className="type-micro tracking-[0.28em] text-vance whitespace-nowrap"
+              style={{
+                animation: `fx-rise-fade ${durationMs}ms ease-out ${(i * durationMs) / 26}ms forwards`,
+                opacity: 0,
+              }}
+            >
+              ▸ {r} — INSTALLED
+            </div>
+          ))}
+        </div>
+      </CuePanel>
     </div>
   );
 }
@@ -299,11 +334,14 @@ export function Arsenal({ durationMs }: { durationMs: number }) {
 export function Payday({ durationMs }: { durationMs: number }) {
   const coins = useMemo(
     () =>
-      Array.from({ length: 44 }, (_, i) => ({
+      // Denser and more varied than the first pass, which dropped 44 identical
+      // glyphs down 44 identical columns and read as a loading spinner.
+      Array.from({ length: 120 }, (_, i) => ({
         id: i,
-        left: (i * 37) % 100,
-        delay: (i * 53) % Math.max(1, Math.floor(durationMs * 0.5)),
-        size: 12 + ((i * 7) % 10),
+        left: ((i * 37) % 100) + (((i * 61) % 17) - 8) / 10,
+        delay: (i * 53) % Math.max(1, Math.floor(durationMs * 0.62)),
+        size: 11 + ((i * 7) % 16),
+        dim: (i * 13) % 5 === 0,
       })),
     [durationMs],
   );
@@ -312,7 +350,7 @@ export function Payday({ durationMs }: { durationMs: number }) {
       {coins.map((c) => (
         <div
           key={c.id}
-          className="absolute text-vance font-mono"
+          className={`absolute font-mono ${c.dim ? 'text-vance/45' : 'text-vance'}`}
           style={{
             left: `${c.left}vw`,
             fontSize: c.size,
@@ -331,17 +369,24 @@ export function Payday({ durationMs }: { durationMs: number }) {
 export function ClockSpin({ durationMs }: { durationMs: number }) {
   const speed = useGameStore((s) => s.clock.speed);
   return (
-    <div className="fixed inset-0 z-[26000] pointer-events-none flex items-center justify-center font-mono" aria-hidden>
-      <div className="text-center" style={{ animation: `fx-rise-fade ${durationMs}ms ease-out forwards` }}>
+    <div className="fixed inset-0 z-[26000] pointer-events-none flex items-center justify-center" aria-hidden>
+      <CuePanel
+        tone="accent"
+        className="px-10 py-6 text-center"
+        style={{ animation: `fx-rise-fade ${durationMs}ms ease-out forwards` }}
+      >
         <div
-          className="type-display-xl text-accent inline-block"
+          className="type-display-xl text-accent inline-block leading-none"
           style={{ animation: `fx-spin ${durationMs}ms cubic-bezier(0.3, 0, 0.2, 1) forwards` }}
         >
           ◷
         </div>
-        <div className="type-micro tracking-[0.5em] text-primary mt-3">{speed}× CLOCK</div>
-        <div className="text-[10px] text-muted tracking-widest mt-1">CANNOT WAIT ANY LONGER</div>
-      </div>
+        <div className="type-micro tracking-[0.5em] text-primary mt-4">{speed}× CLOCK</div>
+        <div className="h-px bg-border my-3" />
+        <div className="text-[10px] text-muted tracking-[0.3em] whitespace-nowrap">
+          CANNOT WAIT ANY LONGER
+        </div>
+      </CuePanel>
     </div>
   );
 }
@@ -383,12 +428,13 @@ export function TraceFreeze({ durationMs }: { durationMs: number }) {
         />
       ))}
       <div className="absolute inset-0 flex items-center justify-center font-mono">
-        <div
-          className="type-micro tracking-[0.5em] text-accent border border-accent px-4 py-2 bg-background/80"
+        <CuePanel
+          tone="accent"
+          className="px-6 py-3"
           style={{ animation: `fx-rise-fade ${durationMs}ms ease-out forwards` }}
         >
-          TRACE FROZEN
-        </div>
+          <div className="type-micro tracking-[0.5em] text-accent">TRACE FROZEN</div>
+        </CuePanel>
       </div>
     </div>
   );

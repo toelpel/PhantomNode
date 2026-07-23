@@ -10,10 +10,10 @@ import { PitchBlack } from './fx/PitchBlack';
 import { Handshake } from './fx/Handshake';
 import { Thermonuclear } from './fx/Thermonuclear';
 import { Wopr } from './fx/Wopr';
+import { EmLeak } from './fx/EmLeak';
 import {
   Arsenal,
   ClockSpin,
-  EmLeak,
   FogLift,
   GridTilt,
   NoExit,
