@@ -1053,6 +1053,13 @@ export const useGameStore = create<GameState>((set, get) => ({
     BrokerMarket.reset();
     // The relay log is ephemeral per identity too.
     useIrcStore.getState().reset();
+    // The hooks are per identity — a fresh gateway starts unmarked with an
+    // empty board, exactly like the trophy case beside it.
+    useCheatStore.getState().reset();
+    // And the built-file shelves go with them: the hint layer reads what the
+    // player has yet to find, so a new run must re-roll its notes rather than
+    // inherit the outgoing agent's.
+    FileSystemEngine.clearCache();
     set({
       clock: { tick: 0, speed: 1, paused: false },
       credits: 5000,

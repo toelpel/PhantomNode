@@ -48,6 +48,33 @@ export const KONAMI_SEQUENCE: readonly string[] = [
 /** Catalog id the sequence lands on. Shared by both input paths. */
 export const KONAMI_HOOK_ID = 'konami';
 
+/**
+ * Which hooks the player has yet to find, as a module-level snapshot.
+ *
+ * The hint layer needs this so it never nudges toward something already
+ * collected, and it is published rather than imported for one reason: the file
+ * system would otherwise have to reach into `cheatStore`, which reaches into
+ * `gameStore`, which already reaches back into the file system. Same pattern
+ * `settings.ts` uses for reduced-motion and default speed — a snapshot the
+ * store pushes, so consumers read a plain value.
+ *
+ * Defaults to "all of them", which is the correct answer for a fresh run and a
+ * harmless one anywhere else.
+ */
+let undiscoveredHooksSnapshot: readonly string[] | null = null;
+
+export function setUndiscoveredHooks(ids: readonly string[]): void {
+  undiscoveredHooksSnapshot = [...ids];
+}
+
+export function getUndiscoveredHooks(allIds: readonly string[]): readonly string[] {
+  if (undiscoveredHooksSnapshot === null) return allIds;
+  // If the player has found everything, fall back to the full set rather than
+  // going silent — a world with no hints in it reads as a broken world, and a
+  // nudge toward something you already own is only a wink.
+  return undiscoveredHooksSnapshot.length > 0 ? undiscoveredHooksSnapshot : allIds;
+}
+
 const MARK_LABEL: Record<SaveMark, string | null> = {
   clean: null,
   assisted: '◇ ASSISTED',

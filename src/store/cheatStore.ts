@@ -15,7 +15,8 @@
 
 import { create } from 'zustand';
 import type { CheatDef, CheatOutcome, SaveMark } from '../types/cheat';
-import { CheatEngine } from '../engine/CheatEngine';
+import { CheatEngine, setUndiscoveredHooks } from '../engine/CheatEngine';
+import { CHEATS } from '../data/cheats';
 import { SOFTWARE_CATALOG } from '../data/software';
 import { useGameStore } from './gameStore';
 import { useNemesisStore } from './nemesisStore';
@@ -88,6 +89,16 @@ interface CheatState {
   hasUsed: (id: string) => boolean;
 
   reset: () => void;
+}
+
+/**
+ * Keep the hint layer's snapshot aligned with what the player still has to
+ * find. Subscribed rather than called from `applyCheat`, so a save load — which
+ * writes the store directly — updates it too.
+ */
+function publishUndiscovered(usedCodeIds: readonly string[]): void {
+  const used = new Set(usedCodeIds);
+  setUndiscoveredHooks(CHEATS.filter((c) => !used.has(c.id)).map((c) => c.id));
 }
 
 export const useCheatStore = create<CheatState>((set, get) => ({
@@ -260,3 +271,7 @@ function dispatch(def: CheatDef): CheatOutcome {
     }
   }
 }
+
+// Publish the initial snapshot, then keep it current for the life of the app.
+publishUndiscovered(useCheatStore.getState().usedCodeIds);
+useCheatStore.subscribe((s) => publishUndiscovered(s.usedCodeIds));
