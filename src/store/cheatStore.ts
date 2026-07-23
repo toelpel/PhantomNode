@@ -1,0 +1,97 @@
+/**
+ * The debug hooks the previous owner left in the gateway.
+ *
+ * Own store, own domain (House Rules). This is the **single place** a
+ * `CheatEffect` descriptor becomes a mutation — `CheatEngine` resolves and
+ * answers questions, and everything that actually changes the world happens
+ * here. That split is what keeps `src/engine` free of store writes and makes
+ * the whole matching layer testable without a shell or a store.
+ *
+ * The store reaches into `gameStore` from inside its actions. That is a cycle
+ * on paper, and the accepted pattern in this codebase — `networkStore` and
+ * `gameStore` have imported each other since Phase 2. It holds because nothing
+ * is dereferenced at module load, only inside action bodies.
+ */
+
+import { create } from 'zustand';
+import type { CheatDef, CheatOutcome, SaveMark } from '../types/cheat';
+import { CheatEngine } from '../engine/CheatEngine';
+import { useGameStore } from './gameStore';
+import { useUIStore } from './uiStore';
+
+interface CheatState {
+  /** Hooks the player has landed, in discovery order. Persisted. */
+  usedCodeIds: string[];
+  /**
+   * The PHANTOM DEBUG BOARD is installed. Gates the collection tab and nothing
+   * else — the hooks themselves work whether or not the board is in.
+   */
+  boardInstalled: boolean;
+  /** Soft honesty mark. Escalates only. Persisted. */
+  mark: SaveMark;
+
+  /**
+   * Fire a hook. Idempotent in cost but not in effect: re-typing a code you
+   * already own re-applies it and re-marks nothing, because the price is paid
+   * once and the collection records discovery rather than a consumable.
+   */
+  applyCheat: (def: CheatDef) => CheatOutcome;
+
+  /** Opening the board mail installs it. */
+  installBoard: () => void;
+
+  hasUsed: (id: string) => boolean;
+
+  reset: () => void;
+}
+
+export const useCheatStore = create<CheatState>((set, get) => ({
+  usedCodeIds: [],
+  boardInstalled: false,
+  mark: 'clean',
+
+  applyCheat: (def) => {
+    const firstUse = !get().usedCodeIds.includes(def.id);
+    const outcome = dispatch(def);
+
+    if (firstUse) {
+      set((s) => ({
+        usedCodeIds: [...s.usedCodeIds, def.id],
+        mark: CheatEngine.escalateMark(s.mark, CheatEngine.markFor(def.class)),
+      }));
+    }
+
+    useUIStore.getState().pushToast({
+      kind: 'event',
+      title: `HOOK — ${def.code.toUpperCase()}`,
+      body: outcome.note ?? def.title,
+      ttl: 6000,
+    });
+
+    return outcome;
+  },
+
+  installBoard: () => set({ boardInstalled: true }),
+
+  hasUsed: (id) => get().usedCodeIds.includes(id),
+
+  reset: () => set({ usedCodeIds: [], boardInstalled: false, mark: 'clean' }),
+}));
+
+/**
+ * Descriptor → mutation. The exhaustive switch is deliberate: adding an effect
+ * kind to the union without teaching this function about it is a type error,
+ * which is the guarantee behind "no catalog entry has an effect the store
+ * cannot dispatch".
+ */
+function dispatch(def: CheatDef): CheatOutcome {
+  const effect = def.effect;
+  switch (effect.kind) {
+    case 'cosmetic':
+      return { applied: true };
+
+    case 'credits':
+      useGameStore.getState().addCredits(effect.amount);
+      return { applied: true, note: `¢${effect.amount.toLocaleString()} credited` };
+  }
+}

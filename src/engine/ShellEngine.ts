@@ -1,9 +1,12 @@
 import type { WorldServer } from '../types/network';
 import type { ServerFile } from '../types/filesystem';
+import type { CheatDef, CheatOutcome } from '../types/cheat';
 import { FileSystemEngine } from './FileSystemEngine';
+import { CheatEngine } from './CheatEngine';
 import { useGameStore } from '../store/gameStore';
 import { usePlayerStore } from '../store/playerStore';
 import { useNetworkStore } from '../store/networkStore';
+import { useCheatStore } from '../store/cheatStore';
 
 export type ShellTone =
   | 'default'
@@ -346,14 +349,21 @@ function runRemote(cmd: string, args: string[], server: WorldServer): ShellResul
 
 // The commands each mode offers to Tab-completion. Kept beside the switch
 // statements above — add a command there, add its name here.
-const GATEWAY_COMMANDS = [
+//
+// Debug hooks are deliberately ABSENT and must stay absent. Completion reads
+// these arrays and nothing else, so "Tab can never leak a code" holds by
+// construction rather than by rule — a player who could Tab-complete the
+// catalog would have it all inside thirty seconds, and the whole feature is
+// the guessing. A test asserts it, and also asserts no hook shadows a command
+// listed here.
+export const GATEWAY_COMMANDS = [
   'help', 'ls', 'cat', 'less', 'more', 'whoami', 'hostname', 'id', 'pwd',
   'status', 'rep', 'wallet', 'cash', 'balance', 'tools', 'software', 'ps',
   'ifconfig', 'ip', 'scan', 'nmap', 'targets', 'neofetch', 'motd', 'echo',
   'date', 'clock', 'uptime', 'clear', 'cls', 'sudo', 'rm', 'hack', 'matrix',
   'ping', 'konami', 'exit', 'logout', 'quit', 'man',
 ];
-const REMOTE_COMMANDS = [
+export const REMOTE_COMMANDS = [
   'help', 'ls', 'dir', 'cat', 'less', 'more', 'download', 'get', 'cp', 'scp',
   'logs', 'last', 'whoami', 'hostname', 'pwd', 'id', 'clear', 'cls',
   'disconnect', 'exit', 'logout', 'sudo', 'rm', 'echo',
@@ -442,8 +452,43 @@ function factionLabel(f: string): string {
   return 'independent';
 }
 
+// ── the previous owner's debug hooks ────────────────────────────────────────
+
+/**
+ * Render a landed hook as shell output.
+ *
+ * Deliberately in-voice: this is the previous owner's debug output, not a UI
+ * message. The moment a hook fires is the moment the player is paying the most
+ * attention, so it is the worst possible place for the fiction to drop.
+ */
+function cheatLines(def: CheatDef, outcome: CheatOutcome): ShellLine[] {
+  const out: ShellLine[] = [
+    line(`[phantom-dbg] hook '${def.code}' — ${def.title}`, 'egg'),
+    line(RULE, 'muted'),
+    ...def.response.map((t) => line(t, 'muted')),
+  ];
+  if (outcome.note) out.push(line('', 'muted'), line(`  → ${outcome.note}`, 'primary'));
+  return out;
+}
+
 export const ShellEngine = {
   run(input: string, ctx: ShellContext): ShellResult {
+    // Hooks resolve against the WHOLE line, before tokenising — `impulse 101`
+    // and `show me the money` are codes with spaces in them, and a tokenising
+    // resolver would read the first as the command `impulse`. Gateway only: a
+    // remote shell is someone else's box, and he only wired his own.
+    //
+    // A miss returns null and falls straight through to the switch below, so an
+    // unrecognised code is answered with the ordinary `command not found` and
+    // cannot be told apart from nonsense.
+    if (ctx.mode !== 'remote') {
+      const hook = CheatEngine.resolve(input);
+      if (hook) {
+        const outcome = useCheatStore.getState().applyCheat(hook);
+        return { lines: cheatLines(hook, outcome) };
+      }
+    }
+
     const tokens = input.trim().split(/\s+/);
     const cmd = (tokens[0] ?? '').toLowerCase();
     const args = tokens.slice(1);

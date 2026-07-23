@@ -1,0 +1,83 @@
+/**
+ * Resolution for the previous owner's debug hooks.
+ *
+ * Pure by design and by rule: this module matches an input line to a catalog
+ * entry and answers questions about durations. It applies nothing. Turning a
+ * `CheatEffect` descriptor into a mutation happens in `cheatStore`, which is
+ * the single place a hook touches the world.
+ *
+ * The one structural decision worth stating: resolution runs against the
+ * **whole normalised line**, before the shell tokenises it. `impulse 101`,
+ * `power overwhelming` and `show me the money` are codes with spaces in them,
+ * and a tokenising resolver would read the first as the command `impulse` with
+ * the argument `101` and never find it. This is why the hook sits at the top of
+ * `ShellEngine.run` rather than inside its switch.
+ */
+
+import type { CheatClass, CheatDef, SaveMark } from '../types/cheat';
+import { CHEATS } from '../data/cheats';
+
+/** Marks in escalation order. A save only ever moves right along this. */
+const MARK_ORDER: readonly SaveMark[] = ['clean', 'assisted', 'compromised'];
+
+const MARK_FOR_CLASS: Record<CheatClass, SaveMark> = {
+  cosmetic: 'clean',
+  comfort: 'assisted',
+  god: 'compromised',
+};
+
+export const CheatEngine = {
+  /**
+   * Lower-case, trim, collapse internal runs of whitespace. `IDDQD`,
+   * `  iddqd  ` and `show   me  the money` all have to land — a player
+   * half-remembering a code from 1998 should not also have to get the spacing
+   * right.
+   */
+  normalise(input: string): string {
+    return input.trim().toLowerCase().replace(/\s+/g, ' ');
+  },
+
+  /**
+   * Match a raw input line to a hook, or null.
+   *
+   * Null is the important return value: it is what lets the shell fall through
+   * to its ordinary `command not found`, so a near-miss is indistinguishable
+   * from nonsense and the guessing stays honest.
+   */
+  resolve(input: string, catalog: readonly CheatDef[] = CHEATS): CheatDef | null {
+    const line = this.normalise(input);
+    if (!line) return null;
+    return catalog.find((c) => this.normalise(c.code) === line) ?? null;
+  },
+
+  /** The mark a class earns. Cosmetic hooks earn none. */
+  markFor(cls: CheatClass): SaveMark {
+    return MARK_FOR_CLASS[cls];
+  },
+
+  /**
+   * Escalate a mark, never regress. `compromised` is terminal: a player who
+   * takes the god hooks and then only ever takes comfort ones stays
+   * compromised, because the run already happened.
+   */
+  escalateMark(current: SaveMark, next: SaveMark): SaveMark {
+    return MARK_ORDER.indexOf(next) > MARK_ORDER.indexOf(current) ? next : current;
+  },
+
+  /**
+   * Is a timed effect still running?
+   *
+   * Absolute `untilTick` compared directly — never a modulo schedule. The clock
+   * advances by `speed`, not by 1, so `tick % N === 0` silently drops events at
+   * anything above 1× (CLAUDE.md, Known gaps). A comparison has no such hole.
+   */
+  isEffectLive(untilTick: number | null, tick: number): boolean {
+    return untilTick !== null && tick < untilTick;
+  },
+
+  /** Ticks left on a live effect; 0 once it has lapsed. */
+  remainingTicks(untilTick: number | null, tick: number): number {
+    if (!this.isEffectLive(untilTick, tick)) return 0;
+    return Math.max(0, (untilTick as number) - tick);
+  },
+};

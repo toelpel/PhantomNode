@@ -3,6 +3,8 @@ import { useNetworkStore } from '../store/networkStore';
 import { usePlayerStore } from '../store/playerStore';
 import { useUIStore } from '../store/uiStore';
 import { useNemesisStore } from '../store/nemesisStore';
+import { useCheatStore } from '../store/cheatStore';
+import type { SaveMark } from '../types/cheat';
 import { defaultStorage, type StorageLike } from './storage';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -100,6 +102,16 @@ interface SaveBlob {
     counterStrike: ReturnType<typeof useNemesisStore.getState>['counterStrike'];
     pendingNextSessionTraceMult: number | null;
   };
+  /**
+   * The previous owner's debug hooks. Absent on pre-hook saves, which restore
+   * as an unmarked run with nothing used — an old save is not retroactively
+   * accused of something it never did.
+   */
+  cheats?: {
+    usedCodeIds: string[];
+    boardInstalled: boolean;
+    mark: SaveMark;
+  };
 }
 
 // A v1 blob is structurally identical to v2 apart from the version tag, so we
@@ -178,6 +190,14 @@ function snapshot(): SaveBlob {
         mockedFinale: n.mockedFinale,
         counterStrike: n.counterStrike,
         pendingNextSessionTraceMult: n.pendingNextSessionTraceMult,
+      };
+    })(),
+    cheats: (() => {
+      const c = useCheatStore.getState();
+      return {
+        usedCodeIds: c.usedCodeIds,
+        boardInstalled: c.boardInstalled,
+        mark: c.mark,
       };
     })(),
   };
@@ -296,6 +316,16 @@ function restore(blob: AnyBlob): void {
           pendingNextSessionTraceMult: null,
         },
   );
+
+  // A save from before the hooks existed restores clean: nothing used, no
+  // board, unmarked. The mark accuses a run of something it did, so it must
+  // never be inherited or invented.
+  const c = blob.cheats;
+  useCheatStore.setState({
+    usedCodeIds: c?.usedCodeIds ?? [],
+    boardInstalled: !!c?.boardInstalled,
+    mark: c?.mark ?? 'clean',
+  });
 
   // Restore unlocked achievements BEFORE the next tick's checkAchievements()
   // runs — otherwise every earned trophy re-fires as a fresh toast on load.
