@@ -1260,6 +1260,14 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
       // A banked life is spent instead of the gateway. It buys a second chance,
       // not safety: the trace is shaken and the run continues, and the next
       // seizure costs the box unless another life is banked.
+      //
+      // Deliberately does NOT call recordTraceEscape(), and not because a cheat
+      // was involved — the mark is soft and a compromised run still earns every
+      // other trophy. The rule is that an achievement fires when its condition
+      // is genuinely met however the state got there: `motherlode` unlocks
+      // "Liquid" because the wallet really does hold ¢50k. "Ghosted" is
+      // *escaped a trace*, and this is not that. The trace reached 100%; the
+      // consequence was voided. Nobody escaped anything.
       if (useCheatStore.getState().consumeExtraLife()) {
         set({ trace: { ...trace, progress: 0, active: false } });
         useUIStore.getState().pushToast({
