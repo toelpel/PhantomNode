@@ -188,3 +188,25 @@ describe('CheatEngine — how a mark is written', () => {
     expect(CheatEngine.markLabel('compromised')).toMatch(/COMPROMISED/);
   });
 });
+
+describe('CheatEngine — how a hook is described in the collection', () => {
+  it('describes every effect in the catalogue', () => {
+    // A blank cell in the museum is worse than no museum. The exhaustive
+    // switch makes this a compile-time guarantee; this pins it at runtime.
+    for (const c of CHEATS) {
+      const summary = CheatEngine.effectSummary(c.effect);
+      expect(summary, c.id).toBeTruthy();
+      expect(summary.length, c.id).toBeGreaterThan(4);
+    }
+  });
+
+  it('quotes the actual numbers rather than a vague promise', () => {
+    const money = CHEATS.find(
+      (c): c is CheatDef & { effect: { kind: 'credits'; amount: number } } =>
+        c.effect.kind === 'credits',
+    )!;
+    expect(CheatEngine.effectSummary(money.effect)).toContain(
+      money.effect.amount.toLocaleString(),
+    );
+  });
+});

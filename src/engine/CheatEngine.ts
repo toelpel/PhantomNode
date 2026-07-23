@@ -14,7 +14,7 @@
  * `ShellEngine.run` rather than inside its switch.
  */
 
-import type { CheatClass, CheatDef, SaveMark } from '../types/cheat';
+import type { CheatClass, CheatDef, CheatEffect, SaveMark } from '../types/cheat';
 import { CHEATS } from '../data/cheats';
 
 /** Marks in escalation order. A save only ever moves right along this. */
@@ -81,6 +81,36 @@ export const CheatEngine = {
    */
   escalateMark(current: SaveMark, next: SaveMark): SaveMark {
     return MARK_ORDER.indexOf(next) > MARK_ORDER.indexOf(current) ? next : current;
+  },
+
+  /**
+   * One line describing what a hook does, for the collection.
+   *
+   * Pure and exhaustive, so a new effect kind cannot ship as a blank cell in
+   * the museum — the same guarantee the store's dispatcher gives on the
+   * mutation side.
+   */
+  effectSummary(effect: CheatEffect): string {
+    switch (effect.kind) {
+      case 'cosmetic':
+        return 'nothing. that is the joke.';
+      case 'credits':
+        return `¢${effect.amount.toLocaleString()}, on the spot`;
+      case 'heat_wipe':
+        return `heat to zero, plus ¢${effect.amount.toLocaleString()}`;
+      case 'reveal_map':
+        return 'every host on the wire, scanner or no scanner';
+      case 'clock_speed':
+        return `the clock runs at ${effect.speed}×`;
+      case 'full_loadout':
+        return 'every tool in the catalogue, installed';
+      case 'trace_immunity':
+        return `the trace stops climbing for ${effect.ticks} ticks`;
+      case 'skip_layer':
+        return 'one security layer off the next breach';
+      case 'extra_life':
+        return 'survive one gateway seizure';
+    }
   },
 
   /**
