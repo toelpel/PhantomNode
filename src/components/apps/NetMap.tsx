@@ -11,6 +11,7 @@ import * as AgentEngine from '../../engine/AgentEngine';
 import * as SensorEngine from '../../engine/SensorEngine';
 import { ArchetypeEngine } from '../../engine/ArchetypeEngine';
 import { PhishingEngine } from '../../engine/PhishingEngine';
+import { ColdEngine } from '../../engine/ColdEngine';
 import { LoadoutPicker } from '../hacking/LoadoutPicker';
 import { useLoadoutBudget } from '../hacking/useLoadoutBudget';
 import { SECTOR_META } from '../../types/sector';
@@ -176,6 +177,7 @@ export function NetMap() {
   const activeMission = useGameStore((s) => s.activeMission);
   const openOrFocusApp = useGameStore((s) => s.openOrFocusApp);
   const openPhishing = useUIStore((s) => s.openPhishing);
+  const openCold = useUIStore((s) => s.openCold);
   const discovered = useNetworkStore((s) => s.discoveredServerIds);
   const probe = useNetworkStore((s) => s.probe);
   // Read the live clock tick directly from gameStore — it's the source of
@@ -1648,6 +1650,10 @@ export function NetMap() {
               SoundEngine.uiClick();
               openPhishing(targetServer.id);
             }}
+            onCold={() => {
+              SoundEngine.uiClick();
+              openCold(targetServer.id);
+            }}
             knownAgents={knownAgents}
           />
         ) : route.length === 1 ? (
@@ -1922,6 +1928,7 @@ function RouteSummary({
   canConnect,
   onConnect,
   onPhish,
+  onCold,
   knownAgents,
 }: {
   target: WorldServer;
@@ -1929,6 +1936,7 @@ function RouteSummary({
   canConnect: boolean;
   onConnect: () => void;
   onPhish: () => void;
+  onCold: () => void;
   /** Operators the traffic monitor resolves well enough to plan around. */
   knownAgents: NpcAgent[];
 }) {
@@ -1937,6 +1945,10 @@ function RouteSummary({
   // Phished intel is the sharpest but perishable — it rotates on a T-minus.
   const scannerLevel = usePlayerStore((s) => s.hardware.scanner);
   const currentTick = useNetworkStore((s) => s.currentTick);
+  const coldEnabled = useUIStore((s) => s.coldApproach);
+  const coldHeld = usePlayerStore((s) =>
+    s.coldImages.find((i) => i.serverId === target.id),
+  );
   const cred = usePlayerStore((s) =>
     s.credentials.find((c) => c.serverId === target.id),
   );
@@ -2044,6 +2056,27 @@ function RouteSummary({
         >
           [ PHISH ]
         </button>
+        {/* The expert path. Opt-in, and absent entirely when it is switched
+            off — a control you cannot use is worse than no control. */}
+        {coldEnabled && ColdEngine.hasImage(target) && (
+          <button
+            type="button"
+            onClick={onCold}
+            title={
+              coldHeld
+                ? `Resume the offline image — ${coldHeld.found.length} flaw${coldHeld.found.length === 1 ? '' : 's'} logged, noise ${coldHeld.noise}`
+                : 'Pull an offline image of this host and enumerate it by hand. No trace runs; loud enumeration costs heat.'
+            }
+            className={[
+              'px-3 py-1 text-[11px] tracking-[0.3em] uppercase border',
+              coldHeld
+                ? 'border-primary text-primary hover:bg-primary hover:text-background'
+                : 'border-accent/70 text-accent hover:bg-accent hover:text-background',
+            ].join(' ')}
+          >
+            [ ENUM{coldHeld ? ` ${coldHeld.found.length}` : ''} ]
+          </button>
+        )}
         <button
           type="button"
           onClick={onConnect}

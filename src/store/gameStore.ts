@@ -326,6 +326,18 @@ export const useGameStore = create<GameState>((set, get) => ({
         ttl: 5000,
       });
     }
+    // A captured system image stops matching the live host after a while. It
+    // goes quietly: the whole point of the cold approach is that nothing is
+    // hurrying you, so this is a shelf life rather than a deadline.
+    const aged = player.pruneStaleColdImages(nextTick);
+    if (aged.length > 0) {
+      ui.pushToast({
+        kind: 'info',
+        title: 'CAPTURE AGED OUT',
+        body: `An offline image no longer matches the live host. Pull a fresh one when you want it.`,
+        ttl: 5000,
+      });
+    }
     net.tickProbe(nextTick);
     // Deferred access-log fallout — admins notice unscrubbed footprints.
     net.tickLogNotices(nextTick);

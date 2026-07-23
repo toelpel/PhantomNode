@@ -18,8 +18,17 @@ describe('settings serialization', () => {
       defaultSpeed: 4,
       hapticsEnabled: false,
       screenEffects: false,
+      coldApproach: true,
     };
     expect(parseSettings(serializeSettings(s))).toEqual(s);
+  });
+
+  it('leaves the cold approach off for a settings blob that predates it', () => {
+    // Unlike screen effects, this one defaults OFF: it is a whole extra way to
+    // play, and switching it on for someone who never asked is a surprise.
+    const legacy = JSON.stringify({ crtEnabled: true, reducedMotion: false });
+    expect(parseSettings(legacy).coldApproach).toBe(false);
+    expect(defaultSettings().coldApproach).toBe(false);
   });
 
   it('defaults screen effects on for a save that predates the setting', () => {

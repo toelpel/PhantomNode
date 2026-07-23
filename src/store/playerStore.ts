@@ -10,6 +10,8 @@ import { LoadoutEngine } from '../engine/LoadoutEngine';
 import type { Faction, StockTicker } from '../types/game';
 import type { StolenAsset } from '../types/loot';
 import type { Credential, PhishPretext } from '../types/phishing';
+import type { ColdImage } from '../types/cold';
+import { ColdEngine, IMAGE_PULL_HEAT, NOISE_BURN_HEAT } from '../engine/ColdEngine';
 import { SOFTWARE_CATALOG, STARTER_SOFTWARE_IDS, getSoftwareById } from '../data/software';
 import {
   STOCK_TICKERS,
@@ -153,6 +155,32 @@ interface PlayerState {
   consumeCredential: (serverId: string) => Credential | undefined;
   /** Rotate out aged credentials; returns the server ids that just went cold. */
   pruneStaleCredentials: (currentTick: number) => string[];
+  /**
+   * Captured system images the player is enumerating offline (the Cold
+   * Approach). Only the player's *standing* against an image is kept — the
+   * image itself is regenerated from (server id, world seed) on demand, per
+   * §10 "save the seed, not the output". Persisted.
+   */
+  coldImages: ColdImage[];
+  /** Pull an image of a target. Costs heat, never trace. Idempotent per host. */
+  pullColdImage: (serverId: string, currentTick: number) => ColdImage;
+  coldImageFor: (serverId: string) => ColdImage | undefined;
+  /**
+   * Charge enumeration noise. Applies any threshold heat, and burns the image
+   * (discarding it) at the ceiling. Returns what happened so the caller can
+   * say so on screen — the cost of a sweep must never be silent.
+   */
+  addColdNoise: (
+    serverId: string,
+    amount: number,
+    wasRead?: boolean,
+  ) => { noise: number; heat: number; burned: boolean };
+  /** Record that a chain link's evidence has been read. */
+  bankColdLink: (serverId: string, linkId: string) => void;
+  /** Discard an image (exploit built, burned, or abandoned). */
+  discardColdImage: (serverId: string) => void;
+  /** Drop images the host has since moved on from; returns the ids dropped. */
+  pruneStaleColdImages: (currentTick: number) => string[];
   /** Set the tool kit for the next hack (picker), or null to fall back to default. */
   setPendingLoadout: (loadout: LoadoutEntry[] | null) => void;
   /** Best-affordable default kit for the current software + hardware. */
@@ -273,6 +301,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
   exfiltratedFiles: [],
   unlockedTrackIds: [],
   pretextFlags: [],
+  coldImages: [],
 
   gainMastery: (category, targetSecurity, perfect) => {
     const prev = get().mastery[category];
@@ -590,6 +619,69 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
     return stale.map((c) => c.serverId);
   },
 
+  // ── Cold Approach ────────────────────────────────────────────────────────
+
+  pullColdImage: (serverId, currentTick) => {
+    const held = get().coldImages.find((i) => i.serverId === serverId);
+    // Re-opening a target you are already enumerating must not cost again, and
+    // must not wipe the evidence you have banked against it.
+    if (held) return held;
+    const image: ColdImage = {
+      serverId, acquiredTick: currentTick, found: [], noise: 0, reads: 0,
+    };
+    set((s) => ({
+      coldImages: [...s.coldImages, image],
+      heat: Math.max(0, Math.min(100, s.heat + IMAGE_PULL_HEAT)),
+    }));
+    return image;
+  },
+
+  coldImageFor: (serverId) => get().coldImages.find((i) => i.serverId === serverId),
+
+  addColdNoise: (serverId, amount, wasRead = false) => {
+    const held = get().coldImages.find((i) => i.serverId === serverId);
+    if (!held) return { noise: 0, heat: 0, burned: false };
+
+    const noise = held.noise + amount;
+    const heat = ColdEngine.noiseHeat(held.noise, noise);
+    const burned = ColdEngine.isBurned(noise);
+    const reads = (held.reads ?? 0) + (wasRead ? 1 : 0);
+
+    set((s) => ({
+      coldImages: burned
+        ? s.coldImages.filter((i) => i.serverId !== serverId)
+        : s.coldImages.map((i) =>
+            i.serverId === serverId ? { ...i, noise, reads } : i,
+          ),
+      heat: Math.max(
+        0,
+        Math.min(100, s.heat + heat + (burned ? NOISE_BURN_HEAT : 0)),
+      ),
+    }));
+    return { noise, heat, burned };
+  },
+
+  bankColdLink: (serverId, linkId) =>
+    set((s) => ({
+      coldImages: s.coldImages.map((i) =>
+        i.serverId === serverId && !i.found.includes(linkId)
+          ? { ...i, found: [...i.found, linkId] }
+          : i,
+      ),
+    })),
+
+  discardColdImage: (serverId) =>
+    set((s) => ({ coldImages: s.coldImages.filter((i) => i.serverId !== serverId) })),
+
+  pruneStaleColdImages: (currentTick) => {
+    const stale = get().coldImages.filter((i) => ColdEngine.isStale(i, currentTick));
+    if (stale.length === 0) return [];
+    set((s) => ({
+      coldImages: s.coldImages.filter((i) => !ColdEngine.isStale(i, currentTick)),
+    }));
+    return stale.map((i) => i.serverId);
+  },
+
   setPendingLoadout: (loadout) => set({ pendingLoadout: loadout }),
 
   defaultLoadout: () =>
@@ -662,5 +754,6 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
       // and so did the collection — consistent with every other hardware axis.
       unlockedTrackIds: [],
       pretextFlags: [],
+      coldImages: [],
     }),
 }));

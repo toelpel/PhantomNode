@@ -39,6 +39,8 @@ interface UIState {
   hapticsEnabled: boolean;
   /** The shell's easter-egg cues may draw. Independent of reduced motion. */
   screenEffects: boolean;
+  /** The expert path onto a target is available. Opt-in, never required. */
+  coldApproach: boolean;
 
   // Shared open flag — the pause-menu slice (#17) reuses this same contract to
   // surface the single global SettingsPanel.
@@ -46,6 +48,9 @@ interface UIState {
 
   /** Server id whose phishing overlay is open (null = closed). */
   phishingTargetId: string | null;
+
+  /** Server id whose cold-approach image is open (null = closed). */
+  coldTargetId: string | null;
 
   pushToast: (t: Omit<Toast, 'id' | 'ttl'> & { ttl?: number }) => void;
   removeToast: (id: string) => void;
@@ -62,12 +67,16 @@ interface UIState {
   setDefaultSpeed: (v: GameSpeed) => void;
   setHapticsEnabled: (v: boolean) => void;
   setScreenEffects: (v: boolean) => void;
+  setColdApproach: (v: boolean) => void;
 
   openSettings: () => void;
   closeSettings: () => void;
 
   openPhishing: (serverId: string) => void;
   closePhishing: () => void;
+
+  openCold: (serverId: string) => void;
+  closeCold: () => void;
 
   /** Apply the persisted settings to the audio engine + reduced-motion snapshot. */
   applySettings: () => void;
@@ -100,6 +109,7 @@ export const useUIStore = create<UIState>((set, get) => {
       defaultSpeed: s.defaultSpeed,
       hapticsEnabled: s.hapticsEnabled,
       screenEffects: s.screenEffects,
+      coldApproach: s.coldApproach,
     });
   };
 
@@ -117,8 +127,10 @@ export const useUIStore = create<UIState>((set, get) => {
     defaultSpeed: INITIAL.defaultSpeed,
     hapticsEnabled: INITIAL.hapticsEnabled,
     screenEffects: INITIAL.screenEffects,
+    coldApproach: INITIAL.coldApproach,
     settingsOpen: false,
     phishingTargetId: null,
+    coldTargetId: null,
 
     pushToast: (t) => {
       const id = `toast-${++SEQ}`;
@@ -210,11 +222,32 @@ export const useUIStore = create<UIState>((set, get) => {
       persist();
     },
 
+    setColdApproach: (v) => {
+      set({ coldApproach: v });
+      // Turning it off closes anything already open, so the toggle is a real
+      // off switch rather than a promise about the next target.
+      if (!v) set({ coldTargetId: null });
+      // A setting that silently adds one button to a panel three clicks away is
+      // a setting nobody finds. Say where it turned up.
+      if (v) {
+        get().pushToast({
+          kind: 'info',
+          title: 'COLD APPROACH ARMED',
+          body: 'Pick a target on the NetMap — [ ENUM ] sits next to [ PHISH ]. No trace runs while you read.',
+          ttl: 8000,
+        });
+      }
+      persist();
+    },
+
     openSettings: () => set({ settingsOpen: true }),
     closeSettings: () => set({ settingsOpen: false }),
 
     openPhishing: (serverId) => set({ phishingTargetId: serverId }),
     closePhishing: () => set({ phishingTargetId: null }),
+
+    openCold: (serverId) => set({ coldTargetId: serverId }),
+    closeCold: () => set({ coldTargetId: null }),
 
     applySettings: () => {
       const s = get();
@@ -235,6 +268,7 @@ export const useUIStore = create<UIState>((set, get) => {
         showHotkeys: false,
         settingsOpen: false,
         phishingTargetId: null,
+        coldTargetId: null,
         // Keep every accessibility/preference setting across identity resets —
         // these are user preferences, not game state.
         crtEnabled: s.crtEnabled,
@@ -246,6 +280,7 @@ export const useUIStore = create<UIState>((set, get) => {
         defaultSpeed: s.defaultSpeed,
         hapticsEnabled: s.hapticsEnabled,
         screenEffects: s.screenEffects,
+        coldApproach: s.coldApproach,
       })),
   };
 });

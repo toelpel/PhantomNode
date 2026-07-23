@@ -68,4 +68,8 @@ export interface Credential {
   /** Set when this credential was banked from a stolen credential-file asset
    *  (LootForge.unlockFor 'credential') rather than phished. */
   assetSourceId?: string;
+  /** Set when this credential came out of a Cold Approach — an exploit built
+   *  from a chain of flaws found in the target's system image. The three
+   *  provenances stay distinguishable; the credential itself does not differ. */
+  coldSourceId?: string;
 }

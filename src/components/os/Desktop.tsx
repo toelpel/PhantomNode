@@ -33,6 +33,7 @@ import { MusicPlayer } from '../apps/MusicPlayer';
 import { MusicController } from './MusicController';
 import { HackSession } from '../hacking/HackSession';
 import { Phishing } from '../hacking/Phishing';
+import { ColdApproach } from '../hacking/ColdApproach';
 import type { AppType } from '../../types/game';
 
 const APP_REGISTRY: Record<AppType, () => ReactElement> = {
@@ -60,6 +61,7 @@ export function Desktop() {
   const traceProgress = useNetworkStore((s) => s.trace.progress);
   const crtEnabled = useUIStore((s) => s.crtEnabled);
   const phishingTargetId = useUIStore((s) => s.phishingTargetId);
+  const coldTargetId = useUIStore((s) => s.coldTargetId);
   const setAppScreen = useGameStore((s) => s.setAppScreen);
   const hackActive =
     !!sessionPhase &&
@@ -96,6 +98,8 @@ export function Desktop() {
       if (hackActive) return;
       // The phishing overlay owns Esc while open (it closes itself).
       if (useUIStore.getState().phishingTargetId) return;
+      // Same for the cold-approach window — Esc closes the image, not the game.
+      if (useUIStore.getState().coldTargetId) return;
       e.preventDefault();
       if (pauseMenuOpen) closePauseMenu();
       else openPauseMenu();
@@ -173,6 +177,8 @@ export function Desktop() {
       {hackActive && <HackSession />}
       {/* Keyed by target so each open starts with a fresh lure. */}
       <Phishing key={phishingTargetId ?? 'closed'} />
+      {/* Keyed by target so each image opens on its own scrollback. */}
+      <ColdApproach key={coldTargetId ?? 'cold-closed'} />
       {traceActive && <TraceEscalationOverlay />}
       <HotkeysOverlay />
       <WindowSwitcher />

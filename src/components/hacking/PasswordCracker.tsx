@@ -31,6 +31,20 @@ const MISS_LIMIT = 4; // misses on a single slot before the lock hardens
  *
  * No auto-tick. Real skill. Higher cracker = bigger margin.
  */
+
+/**
+ * Where a held credential came from, for the readout. Three approaches now bank
+ * one: social engineering, a stolen credential file, and a Cold Approach exploit
+ * chained out of a captured image. The credential itself is identical by design
+ * — only the label distinguishes them, so the player is told which of their own
+ * choices is paying off here.
+ */
+function credSourceLabel(cred?: { coldSourceId?: string; assetSourceId?: string }): string {
+  if (cred?.coldSourceId) return 'cold-approach exploit';
+  if (cred?.assetSourceId) return 'stolen credentials';
+  return 'phished creds';
+}
+
 export function PasswordCracker() {
   const session = useNetworkStore((s) => s.session);
   const setPhase = useNetworkStore((s) => s.setPhase);
@@ -273,7 +287,11 @@ export function PasswordCracker() {
           {credPreSolved > 0 && (
             <span className="text-accent">
               {' '}
-              · phished creds pre-solved {credPreSolved}/{slotCount}
+              {/* Name the work that earned this. A credential now has three
+                  provenances and calling them all "phished" tells a player who
+                  spent ten minutes enumerating an image that they were doing
+                  something else. */}
+              · {credSourceLabel(cred)} pre-solved {credPreSolved}/{slotCount}
             </span>
           )}
         </>

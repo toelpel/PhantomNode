@@ -86,6 +86,8 @@ interface SaveBlob {
     /** Collected soundtrack. Absent on pre-soundcard saves. */
     unlockedTrackIds?: string[];
     pretextFlags?: ReturnType<typeof usePlayerStore.getState>['pretextFlags'];
+    /** Cold-approach progress. Absent on pre-Cold-Approach saves. */
+    coldImages?: ReturnType<typeof usePlayerStore.getState>['coldImages'];
   };
   network: {
     servers: ReturnType<typeof useNetworkStore.getState>['servers'];
@@ -206,6 +208,7 @@ function snapshot(): SaveBlob {
       exfiltratedFiles: player.exfiltratedFiles,
       unlockedTrackIds: player.unlockedTrackIds,
       pretextFlags: player.pretextFlags,
+      coldImages: player.coldImages,
     },
     network: {
       servers: network.servers,
@@ -307,6 +310,7 @@ function restore(blob: AnyBlob): void {
     exfiltratedFiles: blob.player.exfiltratedFiles ?? [],
     unlockedTrackIds: blob.player.unlockedTrackIds ?? [],
     pretextFlags: blob.player.pretextFlags ?? [],
+    coldImages: blob.player.coldImages ?? [],
   });
   useNetworkStore.setState({
     servers: blob.network.servers,

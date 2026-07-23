@@ -106,6 +106,8 @@ function PreferencesTab() {
 
   const hapticsEnabled = useUIStore((s) => s.hapticsEnabled);
   const screenEffects = useUIStore((s) => s.screenEffects);
+  const coldApproach = useUIStore((s) => s.coldApproach);
+  const setColdApproach = useUIStore((s) => s.setColdApproach);
 
   const toggleCrt = useUIStore((s) => s.toggleCrt);
   const setReducedMotion = useUIStore((s) => s.setReducedMotion);
@@ -150,6 +152,24 @@ function PreferencesTab() {
             onChange={() => {
               SoundEngine.uiClick();
               setScreenEffects(!screenEffects);
+            }}
+          />
+        </Row>
+
+        {/* The expert path. Off by default: it adds a whole extra way to work
+            a target, and switching that on for somebody who never asked for it
+            is a surprise, not a feature. Nothing about the default game
+            changes when it is on — it puts one more button on the target
+            panel. */}
+        <Row
+          label="COLD APPROACH"
+          hint="expert path · enumerate a captured image by hand, no trace"
+        >
+          <Toggle
+            on={coldApproach}
+            onChange={() => {
+              SoundEngine.uiClick();
+              setColdApproach(!coldApproach);
             }}
           />
         </Row>

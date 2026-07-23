@@ -304,6 +304,37 @@ describe('save/load round-trip fidelity', () => {
     expect(usePlayerStore.getState().hardware.soundcard).toBe(0);
     expect(usePlayerStore.getState().unlockedTrackIds).toEqual([]);
   });
+
+  it('carries an unfinished cold approach — evidence and noise both', () => {
+    // An image is regenerated from (server id, world seed), so only the
+    // player's standing against it is written. Losing it on reload would throw
+    // away an afternoon of enumeration.
+    usePlayerStore.setState({
+      coldImages: [
+        { serverId: 'corp-vantage', acquiredTick: 120, found: ['l0', 'l1'], noise: 27 },
+      ],
+    });
+    const id = Persistence.createSlot('Mid-enumeration');
+
+    usePlayerStore.setState({ coldImages: [] });
+    expect(Persistence.load(id)).toBe(true);
+    expect(usePlayerStore.getState().coldImages).toEqual([
+      { serverId: 'corp-vantage', acquiredTick: 120, found: ['l0', 'l1'], noise: 27 },
+    ]);
+  });
+
+  it('loads a pre-cold-approach save with no images held', () => {
+    const id = Persistence.createSlot('Old save');
+    const raw = JSON.parse(storage.getItem(`phantomnode_slot_v2_${id}`)!);
+    delete raw.player.coldImages;
+    storage.setItem(`phantomnode_slot_v2_${id}`, JSON.stringify(raw));
+
+    usePlayerStore.setState({
+      coldImages: [{ serverId: 'stale', acquiredTick: 0, found: [], noise: 0 }],
+    });
+    expect(Persistence.load(id)).toBe(true);
+    expect(usePlayerStore.getState().coldImages).toEqual([]);
+  });
 });
 
 // ── active-slot targeting ────────────────────────────────────────────────────
