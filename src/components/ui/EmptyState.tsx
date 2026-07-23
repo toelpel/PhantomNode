@@ -16,7 +16,13 @@ import type { AppType } from '../../types/game';
  * button that takes you to wherever the emptiness gets solved.
  */
 
-export type EmptyGlyph = 'vault' | 'trophy' | 'logs' | 'leads' | 'inbox';
+export type EmptyGlyph =
+  | 'vault'
+  | 'trophy'
+  | 'logs'
+  | 'leads'
+  | 'inbox'
+  | 'terminal';
 
 /**
  * Hairline schematics on a 64×64 grid. Same 45°/orthogonal grammar and square
@@ -66,6 +72,16 @@ const GLYPHS: Record<EmptyGlyph, ReactNode> = {
       <path d="M8 16 H56 V50 H8 Z" />
       <path d="M8 16 L32 36 L56 16" strokeOpacity="0.45" />
       <path d="M8 50 L26 32 M56 50 L38 32" strokeOpacity="0.25" />
+    </>
+  ),
+  // A prompt with a cursor and nothing typed after it.
+  terminal: (
+    <>
+      <path d="M8 12 H56 V52 H8 Z" />
+      <path d="M8 20 H56" strokeOpacity="0.45" />
+      <path d="M16 30 L23 36 L16 42" strokeOpacity="0.6" />
+      <path d="M28 42 H34" strokeOpacity="0.6" />
+      <path d="M40 30 H48 M40 30 V42 M40 42 H48" strokeOpacity="0.18" strokeDasharray="2 3" />
     </>
   ),
 };

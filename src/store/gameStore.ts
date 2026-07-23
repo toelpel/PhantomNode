@@ -156,6 +156,10 @@ interface GameState {
    * install flag, so a reload cannot re-deliver it.
    */
   deliverCheatBoardMail: () => void;
+  /** `sudo` files the incident. Root writes back, once. */
+  deliverSudoReport: () => void;
+  /** The third `sudo`. Root does not answer; somebody else does. */
+  deliverSudoEscalation: () => void;
 
   /** internal — bridges networkStore completion into mission system */
   completeMissionFromHack: (c: {
@@ -323,6 +327,8 @@ export const useGameStore = create<GameState>((set, get) => ({
     net.tickProbe(nextTick);
     // Deferred access-log fallout — admins notice unscrubbed footprints.
     net.tickLogNotices(nextTick);
+    // The `ping` egg's ttl=0 reply goes quiet again on its own.
+    net.tickGhostEcho(nextTick);
 
     // Drift stock prices slightly every 30 ticks.
     if (crossed(30)) {
@@ -965,6 +971,43 @@ export const useGameStore = create<GameState>((set, get) => ({
       body: 'Someone who is not around any more sent you hardware. Open it.',
       ttl: 6000,
     });
+  },
+
+  /**
+   * `sudo` said the incident would be reported. It is.
+   *
+   * Idempotent on the inbox rather than on a counter: the presence of the mail
+   * IS the record that it fired, exactly as the board mail's install flag is,
+   * so no second save field is needed and a reload cannot double it.
+   */
+  deliverSudoReport: () => {
+    if (get().mail.some((m) => m.subject === 'incident report')) return;
+    get().addMail({
+      from: 'root@localhost',
+      subject: 'incident report',
+      body: 'reported.',
+      read: false,
+      faction: 'neutral',
+    });
+  },
+
+  /**
+   * The third attempt. Root does not answer, because root has not been able to
+   * for some time — she took the mail spool off this box years ago, and this is
+   * her saying so. Deliberately routed through `provoke`, which moves how she
+   * feels without touching the hack count her story ladder keys on: she gets
+   * louder, no beat is skipped.
+   */
+  deliverSudoEscalation: () => {
+    if (get().mail.some((m) => m.subject === 're: incident report')) return;
+    get().addMail({
+      from: 'GHOST_7',
+      subject: 're: incident report',
+      body: "there is no administrator. there has not been one on this box since before it was yours.\n\nthe auth log writes to a spool i removed in the first week. every incident you have ever filed went into a directory that is not mounted.\n\nkeep trying though. i like watching. — G_7",
+      read: false,
+      faction: 'neutral',
+    });
+    useNemesisStore.getState().provoke(4);
   },
 
   markMailRead: (id) => {

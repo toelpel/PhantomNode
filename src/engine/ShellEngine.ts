@@ -1,12 +1,17 @@
 import type { WorldServer } from '../types/network';
 import type { ServerFile } from '../types/filesystem';
 import type { CheatDef, CheatOutcome } from '../types/cheat';
+import type { FxCueId } from '../types/fx';
+import type { ShellEggDef } from '../types/shellEgg';
 import { FileSystemEngine } from './FileSystemEngine';
 import { CheatEngine } from './CheatEngine';
+import { EggEngine } from './EggEngine';
+import { FORTUNES, cowsay } from '../data/shellEggs';
 import { useGameStore } from '../store/gameStore';
 import { usePlayerStore } from '../store/playerStore';
 import { useNetworkStore } from '../store/networkStore';
 import { useCheatStore } from '../store/cheatStore';
+import { useEggStore } from '../store/eggStore';
 
 export type ShellTone =
   | 'default'
@@ -29,6 +34,12 @@ export interface ShellResult {
   download?: ServerFile;
   /** Remote mode: player typed `disconnect`. */
   disconnect?: boolean;
+  /**
+   * A visual cue to play. The shell resolves it and hands it over; deciding
+   * whether it may draw is `FxEngine`'s job and rendering it is the FX layer's,
+   * so this module still writes to nothing but its own return value.
+   */
+  fx?: FxCueId;
 }
 
 export type ShellMode = 'gateway' | 'remote';
@@ -41,6 +52,26 @@ export interface ShellContext {
 
 const line = (text: string, tone?: ShellTone): ShellLine => ({ text, tone });
 const RULE = '─'.repeat(52);
+
+/**
+ * Land an egg the command switch answers: record the discovery, apply whatever
+ * consequence it carries, and hand back its cue plus any note worth printing.
+ *
+ * The switch keeps its own lines — this catalog contributes the cue and the
+ * collection record, not the prose. Eggs whose trigger is *not* already a
+ * command are answered by the catalog instead; see `runEgg`.
+ */
+function land(id: string): { fx?: FxCueId; note?: string } {
+  const def = EggEngine.byId(id);
+  if (!def) return {};
+  const outcome = useEggStore.getState().land(def);
+  return { fx: def.cue, note: outcome.note };
+}
+
+/** A landed note, rendered as the shell's own aside. */
+function noteLines(note: string | undefined): ShellLine[] {
+  return note ? [line('', 'muted'), line(`  → ${note}`, 'primary')] : [];
+}
 
 // ── shared command implementations ──────────────────────────────────────────
 
@@ -62,6 +93,147 @@ function lsFiles(files: ServerFile[], showHidden: boolean): ShellLine[] {
       f.isEasterEgg && showHidden ? 'egg' : 'default',
     ),
   );
+}
+
+/**
+ * The tick past which `uptime` stops answering about your session.
+ *
+ * ~2500 ticks is deep enough into a run that a player asking has been here a
+ * while, and the line lands as a thing they noticed rather than a thing they
+ * were shown.
+ */
+const UPTIME_EGG_TICK = 2500;
+
+// ── /dev/ ───────────────────────────────────────────────────────────────────
+
+function devListing(): ShellLine[] {
+  return [
+    line('/dev:', 'muted'),
+    line('  null                              0 KB'),
+    line('  urandom                           ∞ KB'),
+    line('  phantom                           ? KB', 'egg'),
+  ];
+}
+
+/** Garbage that looks like a terminal being handed bytes it should not render. */
+function urandomFlood(seed: number): ShellLine[] {
+  const glyphs = '▓▒░█▄▀■◆◇◈☰☱☲☳╬╫╪┼┴┬├┤·˙¨°ªº¬½¼¡«»‡†•¶§±÷×øþðæßµ¢£¥€@#$%&*<>?/\\|~^';
+  const out: ShellLine[] = [];
+  let x = seed || 1;
+  for (let r = 0; r < 14; r++) {
+    let s = '';
+    for (let c = 0; c < 72; c++) {
+      // xorshift — deterministic per seed, so the same frame renders the same
+      // wall twice and a test can assert on it.
+      x ^= x << 13;
+      x ^= x >>> 17;
+      x ^= x << 5;
+      s += glyphs[Math.abs(x) % glyphs.length];
+    }
+    out.push(line(s, r % 3 === 0 ? 'danger' : 'muted'));
+  }
+  return out;
+}
+
+/** `cat /dev/<thing>`. Returns null for anything that is not one of the three. */
+function devFile(arg: string | undefined): ShellResult | null {
+  if (!arg) return null;
+  const name = arg.toLowerCase();
+  if (name === '/dev/null') {
+    return { lines: [line('', 'muted')] };
+  }
+  if (name === '/dev/urandom' || name === '/dev/random') {
+    const def = EggEngine.byId('dev-urandom');
+    if (def) useEggStore.getState().land(def);
+    return {
+      fx: 'urandom',
+      lines: [
+        ...urandomFlood(useGameStore.getState().clock.tick + 7),
+        line('', 'muted'),
+        line('^C', 'danger'),
+        line('your terminal will render any byte you hand it, including the', 'muted'),
+        line('ones that reprogram your terminal.', 'muted'),
+      ],
+    };
+  }
+  if (name === '/dev/phantom') {
+    return {
+      lines: [
+        line('cat: /dev/phantom: Device or resource busy', 'danger'),
+        line('', 'muted'),
+        line('something else has it open.', 'egg'),
+      ],
+    };
+  }
+  return null;
+}
+
+// ── catalog-answered eggs ───────────────────────────────────────────────────
+
+/**
+ * Eggs whose trigger is not already a shell command. The catalog owns their
+ * prose; the few that need live state (a process table, a fortune, a cow) build
+ * their lines here instead of carrying a static `response`.
+ */
+function runEgg(def: ShellEggDef, raw: string): ShellResult {
+  const outcome = useEggStore.getState().land(def);
+  const tail = noteLines(outcome.note);
+
+  switch (def.id) {
+    case 'top':
+      return { fx: def.cue, lines: [...processTable(), ...tail] };
+    case 'cowsay':
+      return { lines: cowsay(EggEngine.argOf(def, raw)).map((t) => line(t, 'egg')) };
+    case 'fortune': {
+      const tick = useGameStore.getState().clock.tick;
+      return {
+        lines: [
+          line(FORTUNES[tick % FORTUNES.length]!, 'egg'),
+          line('', 'muted'),
+          line('  — /usr/share/fortune/phantom', 'muted'),
+        ],
+      };
+    }
+    case 'whois-phantom':
+      // The lines come back normally; the `typewriter` cue is what makes the
+      // Terminal render them one character at a time instead of dumping them.
+      // If the cue is refused (reduced motion, screen effects off), the record
+      // simply prints — the content is never the thing that degrades.
+      return { fx: def.cue, lines: whoisPhantomLines() };
+    default:
+      return {
+        fx: def.cue,
+        lines: [...(def.response ?? []).map((t) => line(t, 'egg')), ...tail],
+      };
+  }
+}
+
+/**
+ * The process table `top` prints.
+ *
+ * The last row is the whole Phantom Node arc, stated inside an ordinary system
+ * tool with no exposition and no mail. `.phantom` has been claiming PHANTOM is
+ * still running since Phase 2; this is the first place the machine agrees.
+ */
+function processTable(): ShellLine[] {
+  const p = usePlayerStore.getState();
+  const g = useGameStore.getState();
+  const load = (0.4 + (g.clock.tick % 17) / 20).toFixed(2);
+  return [
+    line(`top - tick ${g.clock.tick}, load average: ${load}`, 'muted'),
+    line(`Tasks: 5 total, 1 running, 4 sleeping`, 'muted'),
+    line(`Mem: ${p.hardware.ramGb}G total`, 'muted'),
+    line(RULE, 'muted'),
+    line('  PID  USER      %CPU  %MEM  COMMAND', 'accent'),
+    line('    1  root       0.0   0.1  /sbin/phantom-init'),
+    line('   42  phantom    2.4   6.8  gateway.exe'),
+    line('  128  root       0.7   1.1  trace-monitor --passive'),
+    line('  256  phantom    1.1   2.0  bounce-daemon'),
+    line('  ???  ?????      0.0   ?.?  [PHANTOM]', 'egg'),
+    line(RULE, 'muted'),
+    line('  the last one has no owner and no memory figure.', 'muted'),
+    line('  `kill` works. it does not help.', 'muted'),
+  ];
 }
 
 // ── gateway commands ────────────────────────────────────────────────────────
@@ -99,11 +271,18 @@ function runGateway(cmd: string, args: string[]): ShellResult {
       };
 
     case 'ls':
+      // `/dev/` exists so `cat /dev/urandom` is reachable by exploring rather
+      // than by already knowing the answer — and so the third entry is found
+      // by somebody who was only looking for the second.
+      if (arg && /^\/dev\/?$/.test(arg)) return { lines: devListing() };
       return { lines: lsFiles(files, args.includes('-a')) };
     case 'cat':
     case 'less':
-    case 'more':
+    case 'more': {
+      const dev = devFile(arg);
+      if (dev) return dev;
       return { lines: catFile(files, arg) };
+    }
 
     case 'whoami':
       return { lines: [line('phantom', 'primary')] };
@@ -174,6 +353,24 @@ function runGateway(cmd: string, args: string[]): ShellResult {
         ],
       };
 
+    case 'kill': {
+      // The one process worth killing comes straight back with a new PID. No
+      // mail, no toast, no story beat — just a machine declining to explain
+      // itself, which says more than a paragraph would.
+      const pid = (useGameStore.getState().clock.tick * 37) % 9000 + 1000;
+      if (!arg) return { lines: [line('kill: usage: kill <pid>', 'danger')] };
+      if (/^(1|42|128|256)$/.test(arg))
+        return { lines: [line(`kill: (${arg}): Operation not permitted`, 'danger')] };
+      return {
+        lines: [
+          line(`kill: sending SIGKILL to ${arg}…`, 'muted'),
+          line('', 'muted'),
+          line(`  [PHANTOM] terminated.`, 'muted'),
+          line(`  [PHANTOM] respawned as ${pid}.`, 'egg'),
+        ],
+      };
+    }
+
     case 'ifconfig':
     case 'ip': {
       const route = net.selectedRoute ?? [];
@@ -204,6 +401,7 @@ function runGateway(cmd: string, args: string[]): ShellResult {
 
     case 'neofetch':
       return {
+        fx: land('neofetch').fx,
         lines: [
           line('        ▄▄▄▄▄        phantom@gw-0001', 'primary'),
           line('     ▄█████████▄     ─────────────────', 'primary'),
@@ -228,49 +426,162 @@ function runGateway(cmd: string, args: string[]): ShellResult {
 
     case 'date':
     case 'clock':
-    case 'uptime':
       return { lines: [line(`tick ${g.clock.tick} · ${g.clock.paused ? 'PAUSED' : 'running'} · speed ${g.clock.speed}×`, 'muted')] };
+
+    case 'uptime': {
+      const clockLine = line(
+        `tick ${g.clock.tick} · ${g.clock.paused ? 'PAUSED' : 'running'} · speed ${g.clock.speed}×`,
+        'muted',
+      );
+      // Long uptime used to be a boast and then became an embarrassment. Ask
+      // late enough into a run and the number stops being about your session.
+      if (g.clock.tick < UPTIME_EGG_TICK) return { lines: [clockLine] };
+      land('uptime');
+      return {
+        lines: [
+          clockLine,
+          line('', 'muted'),
+          line('  up 4 years, 118 days,  1 user,  load average: 0.00 0.00 0.00', 'egg'),
+          line('', 'muted'),
+          line('  this box has been running since before you owned it.', 'egg'),
+          line('  nobody rebooted it. nobody dared.', 'muted'),
+        ],
+      };
+    }
 
     case 'clear':
     case 'cls':
       return { lines: [], clear: true };
 
     // ── easter-egg commands ──
-    case 'sudo':
+    // These keep their prose here and take only a cue + a collection record
+    // from the catalog. The eggs whose trigger is NOT already a command live
+    // entirely in the catalog and never reach this switch.
+    case 'sudo': {
+      // The threat has been empty since 1980. Here it is not: the incident is
+      // filed, root writes back, and the third attempt is answered by somebody
+      // who is not root.
+      const attempts = useEggStore.getState().bumpSudo();
+      const { fx } = land('sudo');
+      if (attempts >= 3) {
+        useGameStore.getState().deliverSudoEscalation();
+        return {
+          lines: [
+            line(`[sudo] password for phantom: `, 'muted'),
+            line('phantom is not in the sudoers file.', 'danger'),
+            line('', 'muted'),
+            line('> this incident will not be reported.', 'egg'),
+            line('> i took the mail spool off this box years ago.', 'egg'),
+            line('>                                        — G_7', 'egg'),
+          ],
+          fx,
+        };
+      }
+      useGameStore.getState().deliverSudoReport();
       return {
         lines: [
           line(`[sudo] password for phantom: `, 'muted'),
           line('phantom is not in the sudoers file. This incident will be reported.', 'danger'),
+          line('', 'muted'),
+          line('  ✎ /var/log/auth.log — incident filed', 'muted'),
         ],
+        fx,
       };
-    case 'rm':
+    }
+    case 'rm': {
+      const target = args.join(' ');
+      if (/^-[rf]{2,}\s*\/\*?$/.test(target) || target === '-rf /' || target === '-fr /') {
+        const { fx } = land('rm-rf');
+        return {
+          lines: [
+            line('rm: descending into /', 'danger'),
+            line('rm: removing /boot /etc /home /root /var …', 'danger'),
+          ],
+          fx,
+        };
+      }
       if (args.includes('-rf') || args.includes('/'))
         return { lines: [line('rm: refusing to remove the only box you have. nice try.', 'danger')] };
       return { lines: [line(`rm: cannot remove '${arg ?? ''}': Operation not permitted`, 'danger')] };
-    case 'hack':
-      return {
-        lines: args.join(' ').includes('planet')
-          ? [line('HACK THE PLANET!', 'egg'), line('  — Zero Cool', 'muted')]
-          : [line('the mouse hacks. drag your software onto the target. this is just a shell.', 'muted')],
-      };
-    case 'matrix':
-      return { lines: [line('Wake up, Neo...', 'egg'), line('The Matrix has you.', 'egg'), line('Follow the white rabbit.', 'egg')] };
-    case 'ping':
+    }
+    case 'hack': {
+      if (!args.join(' ').includes('planet')) {
+        return {
+          lines: [line('the mouse hacks. drag your software onto the target. this is just a shell.', 'muted')],
+        };
+      }
+      const { fx } = land('hack-the-planet');
       return {
         lines: [
-          line(`PING ${arg ?? 'localhost'} — 56 bytes`, 'muted'),
-          line(`64 bytes: icmp_seq=1 ttl=64 time=0.${Math.max(1, (arg?.length ?? 4))}ms`, 'muted'),
-          line('(this ping is cosmetic. so is most of the internet.)', 'muted'),
+          line('HACK THE PLANET!', 'egg'),
+          line('  — Zero Cool', 'muted'),
+          line('', 'muted'),
+          line('  ▓ palette: 1995. it will wear off.', 'muted'),
+        ],
+        fx,
+      };
+    }
+    case 'matrix': {
+      const { fx, note } = land('matrix');
+      return {
+        lines: [
+          line('Wake up, Neo...', 'egg'),
+          line('The Matrix has you.', 'egg'),
+          line('Follow the white rabbit.', 'egg'),
+          ...noteLines(note),
+        ],
+        fx,
+      };
+    }
+    case 'ping': {
+      const host = arg ?? 'localhost';
+      const { note } = land('ping');
+      const echo = net.ghostEcho;
+      return {
+        lines: [
+          line(`PING ${host} — 56 bytes`, 'muted'),
+          line(`64 bytes from 10.0.0.1: icmp_seq=1 ttl=64  time=0.4ms`, 'muted'),
+          line(`64 bytes from 10.0.0.1: icmp_seq=2 ttl=64  time=1.9ms`, 'muted'),
+          line(`64 bytes from 10.0.0.1: icmp_seq=3 ttl=64  time=17.2ms`, 'muted'),
+          line(`64 bytes from 10.0.0.1: icmp_seq=4 ttl=64  time=308.6ms`, 'muted'),
+          line(
+            `64 bytes from ${echo?.ip ?? '???.???.???.???'}: icmp_seq=5 ttl=0   time=0.0ms`,
+            'egg',
+          ),
+          line('', 'muted'),
+          line('a hop count of zero means it never travelled.', 'egg'),
+          line('it was already here.', 'egg'),
+          ...noteLines(note),
         ],
       };
-    case 'konami':
-      return { lines: [line('↑ ↑ ↓ ↓ ← → ← → B A', 'egg'), line('30 lives granted. you have 1.', 'muted')] };
+    }
+    case 'konami': {
+      const { fx } = land('konami-word');
+      return {
+        lines: [
+          line('↑ ↑ ↓ ↓ ← → ← → B A', 'egg'),
+          line('30 lives granted. you have 1.', 'muted'),
+          line('', 'muted'),
+          line('  the word is not the code. it never was.', 'muted'),
+        ],
+        fx,
+      };
+    }
     case 'exit':
     case 'logout':
-    case 'quit':
-      return { lines: [line('there is no logout. the node logged you.', 'egg')] };
-    case 'man':
-      return { lines: [line(`man: no manual entry for ${arg ?? ''}. read the source. become the source.`, 'muted')] };
+    case 'quit': {
+      const { fx } = land('exit');
+      return { lines: [line('there is no logout. the node logged you.', 'egg')], fx };
+    }
+    case 'man': {
+      const { fx } = land('man');
+      return {
+        lines: [
+          line(`man: no manual entry for ${arg ?? ''}. read the source. become the source.`, 'muted'),
+        ],
+        fx,
+      };
+    }
 
     case '':
       return { lines: [] };
@@ -372,6 +683,13 @@ export const GATEWAY_COMMANDS = [
   'ifconfig', 'ip', 'scan', 'nmap', 'targets', 'neofetch', 'motd', 'echo',
   'date', 'clock', 'uptime', 'clear', 'cls', 'sudo', 'rm', 'hack', 'matrix',
   'ping', 'konami', 'exit', 'logout', 'quit', 'man',
+  // Eggs that are ordinary commands and are meant to be Tab-findable. The
+  // secret ones (`hunter2`, `elbereth`, `plugh`, `tempest`, `tron`, `nuke`,
+  // `atdt`, `whois phantom`) are deliberately absent, and a test asserts it —
+  // a player who could Tab-complete the catalog would have it inside a minute,
+  // and the guessing is the whole feature.
+  'kill', 'top', 'htop', 'degauss', 'sl', 'defrag', 'cowsay', 'coffee',
+  'fortune',
 ];
 export const REMOTE_COMMANDS = [
   'help', 'ls', 'dir', 'cat', 'less', 'more', 'download', 'get', 'cp', 'scp',
@@ -481,6 +799,33 @@ function cheatLines(def: CheatDef, outcome: CheatOutcome): ShellLine[] {
   return out;
 }
 
+/**
+ * The whois record. Built here rather than carried as catalog prose because it
+ * reads the live run — the point of the egg is that the machine is answering
+ * about *this* gateway, and it knows more about it than you do.
+ */
+export function whoisPhantomLines(): ShellLine[] {
+  const p = usePlayerStore.getState();
+  const g = useGameStore.getState();
+  return [
+    line('% PHANTOM NODE registry — record 0001', 'muted'),
+    line(RULE, 'muted'),
+    line('handle:        phantom'),
+    line('gateway:       gw-0001  (10.0.0.1)'),
+    line('registered:    unknown'),
+    line('registrant:    [record sealed]', 'muted'),
+    line(`rating:        ${p.rating}`),
+    line(`sessions:      ${p.totalHacks}`),
+    line(`last seen:     tick ${g.clock.tick}`),
+    line('', 'muted'),
+    line('% this record was not opened by you.', 'egg'),
+    line('% the previous registrant never closed his session.', 'egg'),
+    line('% he is listed as the current one.', 'egg'),
+    line('', 'muted'),
+    line('% you are the second name on a record that has one line for it.', 'muted'),
+  ];
+}
+
 export const ShellEngine = {
   run(input: string, ctx: ShellContext): ShellResult {
     // Hooks resolve against the WHOLE line, before tokenising — `impulse 101`
@@ -495,8 +840,15 @@ export const ShellEngine = {
       const hook = CheatEngine.resolve(input);
       if (hook) {
         const outcome = useCheatStore.getState().applyCheat(hook);
-        return { lines: cheatLines(hook, outcome) };
+        return { lines: cheatLines(hook, outcome), fx: hook.fx };
       }
+
+      // Then the shell's own eggs — but only the ones the catalog answers.
+      // Eggs whose trigger IS a command (`matrix`, `sudo`, `ping`, …) keep
+      // their prose in the switch below and are landed from there, so this
+      // never shadows a real command.
+      const egg = EggEngine.resolve(input);
+      if (egg && EggEngine.answersItself(egg)) return runEgg(egg, input);
     }
 
     const tokens = input.trim().split(/\s+/);

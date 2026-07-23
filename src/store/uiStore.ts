@@ -9,6 +9,7 @@ import {
   setDefaultSpeedSnapshot,
   setHapticsSnapshot,
   setReducedMotionSnapshot,
+  setScreenEffectsSnapshot,
 } from './settings';
 
 export type ToastKind = 'info' | 'success' | 'warning' | 'achievement' | 'event';
@@ -36,6 +37,8 @@ interface UIState {
   musicMuted: boolean;
   defaultSpeed: GameSpeed;
   hapticsEnabled: boolean;
+  /** The shell's easter-egg cues may draw. Independent of reduced motion. */
+  screenEffects: boolean;
 
   // Shared open flag — the pause-menu slice (#17) reuses this same contract to
   // surface the single global SettingsPanel.
@@ -58,6 +61,7 @@ interface UIState {
   setMusicMuted: (v: boolean) => void;
   setDefaultSpeed: (v: GameSpeed) => void;
   setHapticsEnabled: (v: boolean) => void;
+  setScreenEffects: (v: boolean) => void;
 
   openSettings: () => void;
   closeSettings: () => void;
@@ -81,6 +85,7 @@ const INITIAL: Settings = loadSettings();
 setReducedMotionSnapshot(INITIAL.reducedMotion);
 setDefaultSpeedSnapshot(INITIAL.defaultSpeed);
 setHapticsSnapshot(INITIAL.hapticsEnabled);
+setScreenEffectsSnapshot(INITIAL.screenEffects);
 
 export const useUIStore = create<UIState>((set, get) => {
   const persist = () => {
@@ -94,6 +99,7 @@ export const useUIStore = create<UIState>((set, get) => {
       musicMuted: s.musicMuted,
       defaultSpeed: s.defaultSpeed,
       hapticsEnabled: s.hapticsEnabled,
+      screenEffects: s.screenEffects,
     });
   };
 
@@ -110,6 +116,7 @@ export const useUIStore = create<UIState>((set, get) => {
     musicMuted: INITIAL.musicMuted,
     defaultSpeed: INITIAL.defaultSpeed,
     hapticsEnabled: INITIAL.hapticsEnabled,
+    screenEffects: INITIAL.screenEffects,
     settingsOpen: false,
     phishingTargetId: null,
 
@@ -197,6 +204,12 @@ export const useUIStore = create<UIState>((set, get) => {
       persist();
     },
 
+    setScreenEffects: (v) => {
+      set({ screenEffects: v });
+      setScreenEffectsSnapshot(v);
+      persist();
+    },
+
     openSettings: () => set({ settingsOpen: true }),
     closeSettings: () => set({ settingsOpen: false }),
 
@@ -212,6 +225,7 @@ export const useUIStore = create<UIState>((set, get) => {
       setReducedMotionSnapshot(s.reducedMotion);
       setDefaultSpeedSnapshot(s.defaultSpeed);
       setHapticsSnapshot(s.hapticsEnabled);
+      setScreenEffectsSnapshot(s.screenEffects);
     },
 
     resetUI: () =>
@@ -231,6 +245,7 @@ export const useUIStore = create<UIState>((set, get) => {
         musicMuted: s.musicMuted,
         defaultSpeed: s.defaultSpeed,
         hapticsEnabled: s.hapticsEnabled,
+        screenEffects: s.screenEffects,
       })),
   };
 });

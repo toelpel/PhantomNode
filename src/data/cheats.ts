@@ -25,6 +25,7 @@ import type { CheatDef } from '../types/cheat';
 export const CHEATS: readonly CheatDef[] = [
   {
     id: 'xyzzy',
+    fx: 'one_pixel',
     code: 'xyzzy',
     class: 'cosmetic',
     title: 'the magic word',
@@ -68,6 +69,7 @@ export const CHEATS: readonly CheatDef[] = [
   },
   {
     id: 'motherlode',
+    fx: 'payday',
     code: 'motherlode',
     class: 'god',
     title: 'the blunt instrument',
@@ -90,6 +92,7 @@ export const CHEATS: readonly CheatDef[] = [
   },
   {
     id: 'joshua',
+    fx: 'wopr',
     code: 'joshua',
     class: 'cosmetic',
     title: 'shall we play a game',
@@ -178,6 +181,7 @@ export const CHEATS: readonly CheatDef[] = [
   },
   {
     id: 'idkfa',
+    fx: 'arsenal',
     code: 'idkfa',
     class: 'god',
     title: 'keys, full ammo',
@@ -245,6 +249,7 @@ export const CHEATS: readonly CheatDef[] = [
   },
   {
     id: 'black-sheep-wall',
+    fx: 'fog_lift',
     code: 'black sheep wall',
     class: 'comfort',
     title: 'the fog comes off',
@@ -268,6 +273,7 @@ export const CHEATS: readonly CheatDef[] = [
   },
   {
     id: 'operation-cwal',
+    fx: 'clock_spin',
     code: 'operation cwal',
     class: 'comfort',
     title: 'cannot wait any longer',
@@ -312,6 +318,7 @@ export const CHEATS: readonly CheatDef[] = [
   },
   {
     id: 'iddqd',
+    fx: 'trace_freeze',
     code: 'iddqd',
     class: 'god',
     title: 'degreelessness mode',
@@ -339,6 +346,7 @@ export const CHEATS: readonly CheatDef[] = [
   },
   {
     id: 'power-overwhelming',
+    fx: 'trace_freeze',
     code: 'power overwhelming',
     class: 'god',
     title: 'invulnerable',
@@ -385,6 +393,7 @@ export const CHEATS: readonly CheatDef[] = [
   },
   {
     id: 'konami',
+    fx: 'one_up',
     // Typed form of the sequence, for the mobile shell — the desktop listens
     // for the actual arrow keys. One hook, two ways in.
     code: 'uuddlrlrba',

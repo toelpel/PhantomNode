@@ -38,6 +38,19 @@ interface NemesisState {
   pendingNextSessionTraceMult: number | null;
 
   /**
+   * A ward is engraved on the gateway floor — the shell's `elbereth` egg. The
+   * next intrusion turns around, once.
+   *
+   * Deliberately does NOT touch `observedHacks` or any ladder flag: she gets to
+   * skip a visit, not a beat. Skipping story would make a joke into a way of
+   * missing content, which is the opposite of the point.
+   */
+  wardActive: boolean;
+  raiseWard: () => void;
+  /** Spend the ward. Returns true when one was there to spend. */
+  consumeWard: () => boolean;
+
+  /**
    * Record a completed run. `maskedHops` ran under another operator's cover
    * traffic — the wire still shows the leg, but the FSB fingerprinted THEIR
    * session, so those hops take no wear. See engine/AgentEngine.
@@ -159,6 +172,15 @@ export const useNemesisStore = create<NemesisState>((set, get) => ({
   mockedFinale: false,
   counterStrike: { ...INITIAL_COUNTER },
   pendingNextSessionTraceMult: null,
+  wardActive: false,
+
+  raiseWard: () => set({ wardActive: true }),
+
+  consumeWard: () => {
+    if (!get().wardActive) return false;
+    set({ wardActive: false });
+    return true;
+  },
 
   observeHack: (route, maskedHops = []) =>
     set((s) => {
@@ -239,5 +261,6 @@ export const useNemesisStore = create<NemesisState>((set, get) => ({
       mockedFinale: false,
       counterStrike: { ...INITIAL_COUNTER },
       pendingNextSessionTraceMult: null,
+      wardActive: false,
     }),
 }));

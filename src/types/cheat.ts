@@ -8,6 +8,10 @@
  * player there are hooks in the machine since Phase 2; this is them.
  */
 
+// One FX bus, two catalogs. Hooks and shell eggs stay visually distinct by
+// which cues they reach for, not by having separate machinery.
+import type { FxCueId } from './fx';
+
 /**
  * What a hook costs.
  *
@@ -92,6 +96,14 @@ export interface CheatDef {
    * the answer would delete it. Enforced by test over the whole catalog.
    */
   hints: string[];
+  /**
+   * A visual cue to play when the hook lands.
+   *
+   * The one field the FX bus added to this type. Everything else about a hook —
+   * the class, the mark, the provocation, the board mail — is untouched: a hook
+   * with a picture costs exactly what it cost without one.
+   */
+  fx?: FxCueId;
 }
 
 /** What the store did with a landed hook, so the shell can report honestly. */

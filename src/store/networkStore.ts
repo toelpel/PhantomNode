@@ -36,6 +36,7 @@ import { usePlayerStore } from './playerStore';
 import { useUIStore } from './uiStore';
 import { useGameStore } from './gameStore';
 import { useCheatStore } from './cheatStore';
+import { useFxStore } from './fxStore';
 
 const MAX_ROUTE_LENGTH = 8;
 
@@ -170,6 +171,19 @@ interface NetworkState {
   } | null;
   /** A contract a rival reached before the player — consumed by gameStore.tick. */
   scoopedMissionId: string | null;
+
+  /**
+   * The `ttl=0` reply the shell's `ping` egg turns up: an address that answered
+   * when nothing should have. Purely a marker — it reveals nothing and unlocks
+   * nothing, it just sits on the map being wrong for a while. Deliberately not
+   * persisted: it is a moment, and a moment restored from disk is a haunting.
+   */
+  ghostEcho: { ip: string; serverId: string | null; untilTick: number } | null;
+  setGhostEcho: (
+    echo: { ip: string; serverId: string | null; untilTick: number } | null,
+  ) => void;
+  /** Retire the echo once its window closes. Called from the game tick. */
+  tickGhostEcho: (currentTick: number) => void;
 
   hoverServer: (id: string | null) => void;
   selectServer: (id: string) => void;
@@ -330,6 +344,7 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
   activeMissionTarget: null,
   npcAgents: initialNpcs(),
   scoopedMissionId: null,
+  ghostEcho: null,
   warnedAt40: false,
   warnedAt70: false,
   warnedBail: false,
@@ -780,6 +795,12 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
     const targetId = route[route.length - 1]!;
     const target = get().servers.find((s) => s.id === targetId);
     if (!target) return;
+
+    // A shell easter egg cannot be on screen while a breach starts. The FX
+    // engine already refuses to *fire* one mid-hack; this covers the case where
+    // a cue was already running when the player hit CONNECT, and it ignores
+    // every uninterruptible flag — the exception protects a joke, never the run.
+    useFxStore.getState().cancel();
 
     // Connecting = claiming: any rival racing to this target stands down.
     get().cancelRivalFor(targetId);
@@ -1353,6 +1374,13 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
       }),
     }));
     if (scooped) set({ scoopedMissionId: scooped });
+  },
+
+  setGhostEcho: (echo) => set({ ghostEcho: echo }),
+
+  tickGhostEcho: (currentTick) => {
+    const echo = get().ghostEcho;
+    if (echo && currentTick >= echo.untilTick) set({ ghostEcho: null });
   },
 
   tickLogNotices: (currentTick) => {

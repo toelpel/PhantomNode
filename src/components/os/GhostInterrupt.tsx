@@ -132,6 +132,22 @@ export function GhostInterrupt() {
     // 4% chance per check (and we check once per render cycle which is
     // throttled by Zustand store updates, so this fires sparingly).
     if (Math.random() > 0.04) return;
+
+    // A ward is engraved on the floor — the shell's `elbereth` egg. She turns
+    // around, once. The cooldown is still spent, so this costs her a visit and
+    // not a beat: nothing on her story ladder is skipped or reordered, because
+    // the ladder keys off `observedHacks` and this touches none of it.
+    if (useNemesisStore.getState().consumeWard()) {
+      setLastFiredTick(tick);
+      useUIStore.getState().pushToast({
+        kind: 'event',
+        title: 'ELBERETH',
+        body: 'something came to the door and read the floor. it did not come in.',
+        ttl: 6000,
+      });
+      return;
+    }
+
     setActive({ variant: pickVariant(), spawnedAt: tick });
     setLastFiredTick(tick);
     SoundEngine.traceWarning();

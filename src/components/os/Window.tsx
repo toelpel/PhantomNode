@@ -330,6 +330,7 @@ export function Window({
                 SoundEngine.uiClick();
                 minimizeWindow(windowState.id);
               }}
+              data-window-control="minimize"
               className="w-5 h-5 flex items-center justify-center type-micro text-muted hover:text-warn hover:bg-surface-raised leading-none"
               aria-label="Minimize"
               title="Minimize"
@@ -344,6 +345,7 @@ export function Window({
                 SoundEngine.uiClick();
                 onClose();
               }}
+              data-window-control="close"
               className="w-5 h-5 flex items-center justify-center type-micro text-muted hover:text-danger hover:bg-danger/15 leading-none"
               aria-label="Close"
               title="Close"

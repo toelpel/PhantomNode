@@ -389,6 +389,59 @@ export class SoundEngine {
     osc.stop(now + 1.5);
   }
 
+  // ── shell easter eggs ─────────────────────────────────────────────────────
+  // Still procedural, still no asset files (§10). Each of these is one gesture:
+  // a coil, a blip, a wobble.
+
+  /**
+   * The degauss thunk.
+   *
+   * A real degauss is a mains-frequency burst through a copper loop, damping
+   * over about a third of a second — so this is 50Hz amplitude-modulated noise
+   * with an exponential decay, not a beep. It is the most physically satisfying
+   * sound any computer ever made and it deserves to be modelled rather than
+   * approximated with a sine.
+   */
+  static degauss() {
+    Haptics.heavy();
+    if (!this.enabled) return;
+    this.init();
+    const ctx = this.ctx;
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const dur = 0.42;
+
+    const buffer = ctx.createBuffer(1, Math.floor(ctx.sampleRate * dur), ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < data.length; i++) {
+      const t = i / ctx.sampleRate;
+      // 50Hz hum modulating broadband noise, both decaying together.
+      const decay = Math.exp(-t * 9);
+      const hum = Math.sin(2 * Math.PI * 50 * t);
+      data[i] = (Math.random() * 2 - 1) * 0.5 * hum * decay;
+    }
+    const src = ctx.createBufferSource();
+    src.buffer = buffer;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.value = 900;
+    const g = ctx.createGain();
+    g.gain.value = 0.16;
+    src.connect(filter).connect(g).connect(this.bus()!);
+    src.start(now);
+
+    // The mechanical clunk of the relay that puts the coil across the mains.
+    this.beep(70, 0.09, 'square', 0.06);
+  }
+
+  /** 1985. Square wave, no envelope worth mentioning, straight up the scale. */
+  static arcadeBlip() {
+    this.beep(523, 0.05, 'square', 0.05);
+    setTimeout(() => this.beep(784, 0.05, 'square', 0.05), 60);
+    setTimeout(() => this.beep(1047, 0.05, 'square', 0.05), 120);
+    setTimeout(() => this.beep(1568, 0.16, 'square', 0.05), 180);
+  }
+
   static startAmbient() {
     if (!this.enabled) return;
     this.init();
