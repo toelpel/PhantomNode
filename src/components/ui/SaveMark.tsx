@@ -13,7 +13,7 @@ import { CheatEngine } from '../../engine/CheatEngine';
 const TONE: Record<SaveMark, string> = {
   clean: '',
   assisted: 'text-accent',
-  compromised: 'text-[#e0a020]',
+  compromised: 'text-vance',
 };
 
 const TITLE: Record<SaveMark, string> = {

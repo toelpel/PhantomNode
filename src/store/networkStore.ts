@@ -802,7 +802,15 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
     // A banked layer skip is spent at connect, not at the proxy screen — the
     // player commits to this breach, and bailing before the front door still
     // costs the skip. Consuming here also keeps ProxyBreaker a pure reader.
-    const proxyLayersSkipped = useCheatStore.getState().consumeLayerSkip();
+    //
+    // But only when there is a front door to thin. A live foothold sends
+    // Connecting straight to `access`, so ProxyBreaker never mounts; a host
+    // with no proxies has nothing to take off. Charging in either case would
+    // burn a code the player never got to use.
+    const proxyLayersSkipped =
+      !skipBypass && target.proxies > 0
+        ? useCheatStore.getState().consumeLayerSkip()
+        : 0;
 
     // This target's personality — decides Sentinel presence / start heat here,
     // and (in later slices) the LAN gate and phishing wariness.

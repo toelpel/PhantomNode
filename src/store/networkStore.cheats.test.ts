@@ -132,3 +132,51 @@ describe('debug hooks — layer skip', () => {
     expect(useNetworkStore.getState().session?.proxyLayersSkipped).toBe(0);
   });
 });
+
+describe('debug hooks — a layer skip is never burnt for nothing', () => {
+  beforeEach(() => {
+    useCheatStore.getState().reset();
+    useGameStore.setState({ clock: { tick: 100, speed: 1, paused: false } });
+  });
+
+  const proxied = () =>
+    useNetworkStore.getState().servers.find((s) => s.id !== 'gateway' && s.proxies > 0)!;
+
+  it('is not spent on a host with no front door to thin', () => {
+    // Every host in the shipped world is proxied, so this case is constructed
+    // rather than found. An `if (!bare) return` here would have been a test
+    // that always passes without asserting anything.
+    const bare = { ...proxied(), id: 'bare-host', proxies: 0 };
+    useNetworkStore.setState({
+      servers: [...useNetworkStore.getState().servers, bare],
+      selectedRoute: ['gateway', bare.id],
+    });
+    useCheatStore.setState({ pendingLayerSkips: 1 });
+
+    useNetworkStore.getState().startHack(null, 100);
+
+    expect(useNetworkStore.getState().session?.targetServerId).toBe('bare-host');
+    expect(useCheatStore.getState().pendingLayerSkips).toBe(1);
+    expect(useNetworkStore.getState().session?.proxyLayersSkipped).toBe(0);
+  });
+
+  it('is not spent when a foothold skips the front door entirely', () => {
+    // Connecting jumps straight to `access`, so ProxyBreaker never mounts.
+    // Charging here would burn a code the player never got to use.
+    const target = proxied();
+    useNetworkStore.setState({
+      selectedRoute: ['gateway', target.id],
+      servers: useNetworkStore.getState().servers.map((s) =>
+        s.id === target.id
+          ? { ...s, backdoor: { plantedTick: 100, expiresTick: 600 } }
+          : s,
+      ),
+    });
+    useCheatStore.setState({ pendingLayerSkips: 1 });
+
+    useNetworkStore.getState().startHack(null, 100);
+
+    expect(useNetworkStore.getState().session?.skipBypass).toBe(true);
+    expect(useCheatStore.getState().pendingLayerSkips).toBe(1);
+  });
+});

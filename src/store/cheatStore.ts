@@ -138,6 +138,17 @@ export const useCheatStore = create<CheatState>((set, get) => ({
       }));
     }
 
+    // The hook's own toast goes FIRST. Everything below is a reaction to it —
+    // she answers it, the mail arrives because of it — and toasts stack in the
+    // order they are pushed, so anything else going first reads as the world
+    // responding to something the player has not been told happened yet.
+    useUIStore.getState().pushToast({
+      kind: 'event',
+      title: `HOOK — ${def.code.toUpperCase()}`,
+      body: outcome.note ?? def.title,
+      ttl: 6000,
+    });
+
     // The gateway was hers first, and GHOST_7.manifesto already says every door
     // you open, she opened years ago and left open for you. Reaching for the
     // god-class hooks is walking around inside her old work, and she notices.
@@ -162,13 +173,6 @@ export const useCheatStore = create<CheatState>((set, get) => ({
     // was. Delivery is idempotent on the far side, so this is safe to call on
     // every hook rather than only on the first.
     useGameStore.getState().deliverCheatBoardMail();
-
-    useUIStore.getState().pushToast({
-      kind: 'event',
-      title: `HOOK — ${def.code.toUpperCase()}`,
-      body: outcome.note ?? def.title,
-      ttl: 6000,
-    });
 
     return outcome;
   },
