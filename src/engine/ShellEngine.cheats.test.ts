@@ -99,3 +99,21 @@ describe('ShellEngine — hooks stay out of Tab completion', () => {
     expect(GATEWAY_COMMANDS.filter((cmd) => codes.has(cmd))).toEqual([]);
   });
 });
+
+describe('the konami shell egg is now a hint, not a casualty', () => {
+  it('still prints its own output', () => {
+    // It has been in the shell since Phase 2. The hook is the arrow sequence,
+    // so the word stays free to keep being the nudge that points at it.
+    const out = text(ShellEngine.run('konami', { mode: 'gateway' }));
+    expect(out).toContain('↑ ↑ ↓ ↓ ← → ← → B A');
+  });
+
+  it('its punchline is finally true', () => {
+    // "30 lives granted. you have 1." was a dead-end joke until the extra-life
+    // effect existed. Now the sequence it prints actually banks one.
+    const out = text(ShellEngine.run('konami', { mode: 'gateway' }));
+    expect(out).toContain('lives granted');
+    const hook = CHEATS.find((c) => c.id === 'konami')!;
+    expect(hook.effect.kind).toBe('extra_life');
+  });
+});

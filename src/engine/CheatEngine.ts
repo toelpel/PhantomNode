@@ -26,6 +26,28 @@ const MARK_FOR_CLASS: Record<CheatClass, SaveMark> = {
   god: 'compromised',
 };
 
+/**
+ * The one hook that is a sequence rather than a word, in `KeyboardEvent.key`
+ * form. The desktop listens for these; the mobile shell takes the typed form
+ * from the catalog, since a touch device has no arrow keys. One hook, two ways
+ * in, and both land on the same catalog entry.
+ */
+export const KONAMI_SEQUENCE: readonly string[] = [
+  'arrowup',
+  'arrowup',
+  'arrowdown',
+  'arrowdown',
+  'arrowleft',
+  'arrowright',
+  'arrowleft',
+  'arrowright',
+  'b',
+  'a',
+];
+
+/** Catalog id the sequence lands on. Shared by both input paths. */
+export const KONAMI_HOOK_ID = 'konami';
+
 const MARK_LABEL: Record<SaveMark, string | null> = {
   clean: null,
   assisted: '◇ ASSISTED',
@@ -128,5 +150,25 @@ export const CheatEngine = {
   remainingTicks(untilTick: number | null, tick: number): number {
     if (!this.isEffectLive(untilTick, tick)) return 0;
     return Math.max(0, (untilTick as number) - tick);
+  },
+
+  /**
+   * Roll a key into the sequence buffer.
+   *
+   * A rolling window rather than an index that resets on mismatch. The classic
+   * implementation fails on `↑↑↑↓↓←→←→ba` — one nervous extra press and you
+   * have to start over — where a window simply shifts the stray key out. It is
+   * the same match, and it forgives the way the input is actually performed.
+   */
+  pushSequenceKey(buffer: readonly string[], key: string): string[] {
+    return [...buffer, key.toLowerCase()].slice(-KONAMI_SEQUENCE.length);
+  },
+
+  /** Has the buffer landed on the sequence? */
+  isKonami(buffer: readonly string[]): boolean {
+    return (
+      buffer.length === KONAMI_SEQUENCE.length &&
+      KONAMI_SEQUENCE.every((k, i) => buffer[i] === k)
+    );
   },
 };

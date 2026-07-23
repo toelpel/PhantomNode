@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { CheatEngine } from './CheatEngine';
+import { CheatEngine, KONAMI_SEQUENCE, KONAMI_HOOK_ID } from './CheatEngine';
 import { GATEWAY_COMMANDS, REMOTE_COMMANDS } from './ShellEngine';
 import { CHEATS, cheatById } from '../data/cheats';
 import type { CheatDef } from '../types/cheat';
@@ -208,5 +208,62 @@ describe('CheatEngine — how a hook is described in the collection', () => {
     expect(CheatEngine.effectSummary(money.effect)).toContain(
       money.effect.amount.toLocaleString(),
     );
+  });
+});
+
+describe('CheatEngine — the Konami sequence', () => {
+  const enter = (keys: string[]) =>
+    keys.reduce<string[]>((buf, k) => CheatEngine.pushSequenceKey(buf, k), []);
+
+  const FULL = [
+    'ArrowUp', 'ArrowUp', 'ArrowDown', 'ArrowDown',
+    'ArrowLeft', 'ArrowRight', 'ArrowLeft', 'ArrowRight', 'b', 'a',
+  ];
+
+  it('lands on the sequence', () => {
+    expect(CheatEngine.isKonami(enter(FULL))).toBe(true);
+  });
+
+  it('is case-insensitive on the letters', () => {
+    expect(CheatEngine.isKonami(enter([...FULL.slice(0, 8), 'B', 'A']))).toBe(true);
+  });
+
+  it('does nothing on a partial sequence', () => {
+    expect(CheatEngine.isKonami(enter(FULL.slice(0, 9)))).toBe(false);
+    expect(CheatEngine.isKonami([])).toBe(false);
+  });
+
+  it('does nothing on a wrong sequence', () => {
+    expect(CheatEngine.isKonami(enter([...FULL.slice(0, 8), 'a', 'b']))).toBe(false);
+  });
+
+  it('forgives a stray key before the run — the window shifts it out', () => {
+    // The classic reset-on-mismatch matcher fails here: one nervous extra
+    // press and the player has to start over. Same match, kinder input.
+    expect(CheatEngine.isKonami(enter(['x', 'Enter', ...FULL]))).toBe(true);
+    expect(CheatEngine.isKonami(enter(['ArrowUp', ...FULL]))).toBe(true);
+  });
+
+  it('an interruption mid-run breaks it, and a clean re-run still lands', () => {
+    const broken = enter([...FULL.slice(0, 5), 'Escape', ...FULL.slice(5)]);
+    expect(CheatEngine.isKonami(broken)).toBe(false);
+
+    const recovered = FULL.reduce(
+      (buf, k) => CheatEngine.pushSequenceKey(buf, k),
+      broken,
+    );
+    expect(CheatEngine.isKonami(recovered)).toBe(true);
+  });
+
+  it('the buffer never grows past the sequence length', () => {
+    const long = enter(Array.from({ length: 200 }, () => 'ArrowUp'));
+    expect(long).toHaveLength(KONAMI_SEQUENCE.length);
+  });
+
+  it('the sequence has a catalogue entry, reachable by its typed form too', () => {
+    // One hook, two ways in — the mobile shell has no arrow keys.
+    const hook = cheatById(KONAMI_HOOK_ID);
+    expect(hook).toBeDefined();
+    expect(CheatEngine.resolve(hook!.code)?.id).toBe(KONAMI_HOOK_ID);
   });
 });
