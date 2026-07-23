@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { useEggStore, GHOST_ECHO_TICKS } from './eggStore';
+import { useEggStore, MAP_MARK_TICKS } from './eggStore';
 import { useCheatStore } from './cheatStore';
 import { useGameStore } from './gameStore';
 import { useNemesisStore } from './nemesisStore';
@@ -21,7 +21,7 @@ beforeEach(() => {
   useEggStore.getState().reset();
   useCheatStore.getState().reset();
   useNemesisStore.getState().reset();
-  useNetworkStore.setState({ ghostEcho: null });
+  useNetworkStore.setState({ mapMark: null });
   useGameStore.setState((s) => ({ clock: { ...s.clock, tick: 100 } }));
 });
 
@@ -105,17 +105,17 @@ describe('the three that change something', () => {
 
   it('ping marks an address for a bounded window', () => {
     useEggStore.getState().land(egg('ping'));
-    const echo = useNetworkStore.getState().ghostEcho;
+    const echo = useNetworkStore.getState().mapMark;
     expect(echo).not.toBeNull();
-    expect(echo!.untilTick).toBe(100 + GHOST_ECHO_TICKS);
+    expect(echo!.untilTick).toBe(100 + MAP_MARK_TICKS);
   });
 
   it('the ghost echo retires itself on schedule', () => {
     useEggStore.getState().land(egg('ping'));
-    useNetworkStore.getState().tickGhostEcho(100 + GHOST_ECHO_TICKS - 1);
-    expect(useNetworkStore.getState().ghostEcho).not.toBeNull();
-    useNetworkStore.getState().tickGhostEcho(100 + GHOST_ECHO_TICKS);
-    expect(useNetworkStore.getState().ghostEcho).toBeNull();
+    useNetworkStore.getState().tickMapMark(100 + MAP_MARK_TICKS - 1);
+    expect(useNetworkStore.getState().mapMark).not.toBeNull();
+    useNetworkStore.getState().tickMapMark(100 + MAP_MARK_TICKS);
+    expect(useNetworkStore.getState().mapMark).toBeNull();
   });
 
   it('elbereth raises exactly one ward and it is spent once', () => {

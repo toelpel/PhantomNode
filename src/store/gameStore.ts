@@ -327,8 +327,8 @@ export const useGameStore = create<GameState>((set, get) => ({
     net.tickProbe(nextTick);
     // Deferred access-log fallout — admins notice unscrubbed footprints.
     net.tickLogNotices(nextTick);
-    // The `ping` egg's ttl=0 reply goes quiet again on its own.
-    net.tickGhostEcho(nextTick);
+    // Shell-egg map markers retire on their own.
+    net.tickMapMark(nextTick);
 
     // Drift stock prices slightly every 30 ticks.
     if (crossed(30)) {

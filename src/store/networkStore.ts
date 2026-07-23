@@ -173,17 +173,33 @@ interface NetworkState {
   scoopedMissionId: string | null;
 
   /**
-   * The `ttl=0` reply the shell's `ping` egg turns up: an address that answered
-   * when nothing should have. Purely a marker — it reveals nothing and unlocks
-   * nothing, it just sits on the map being wrong for a while. Deliberately not
-   * persisted: it is a moment, and a moment restored from disk is a haunting.
+   * A transient marker the NetMap draws on a node — the shell eggs' way of
+   * pointing at something.
+   *
+   * It has to OUTLIVE the cue that created it, and that is the whole reason it
+   * exists rather than the eggs just relying on their own animation. `matrix`
+   * covers the entire screen for six seconds and surfaces a host on the first
+   * frame; by the time the rain clears, the arrival is six seconds old and the
+   * map looks exactly as it did before. The mark is what is still there when
+   * the player can see again.
+   *
+   * `rabbit` — the host the rain surfaced. `echo` — the address that answered
+   * `ping` with a hop count of zero, which reveals nothing and unlocks nothing;
+   * it just sits on the map being wrong for a while.
+   *
+   * Deliberately not persisted: it is a moment, and a moment restored from disk
+   * is a haunting.
    */
-  ghostEcho: { ip: string; serverId: string | null; untilTick: number } | null;
-  setGhostEcho: (
-    echo: { ip: string; serverId: string | null; untilTick: number } | null,
+  mapMark:
+    | { ip: string; serverId: string | null; kind: 'rabbit' | 'echo'; untilTick: number }
+    | null;
+  setMapMark: (
+    mark:
+      | { ip: string; serverId: string | null; kind: 'rabbit' | 'echo'; untilTick: number }
+      | null,
   ) => void;
-  /** Retire the echo once its window closes. Called from the game tick. */
-  tickGhostEcho: (currentTick: number) => void;
+  /** Retire the mark once its window closes. Called from the game tick. */
+  tickMapMark: (currentTick: number) => void;
 
   hoverServer: (id: string | null) => void;
   selectServer: (id: string) => void;
@@ -344,7 +360,7 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
   activeMissionTarget: null,
   npcAgents: initialNpcs(),
   scoopedMissionId: null,
-  ghostEcho: null,
+  mapMark: null,
   warnedAt40: false,
   warnedAt70: false,
   warnedBail: false,
@@ -1376,11 +1392,11 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
     if (scooped) set({ scoopedMissionId: scooped });
   },
 
-  setGhostEcho: (echo) => set({ ghostEcho: echo }),
+  setMapMark: (mark) => set({ mapMark: mark }),
 
-  tickGhostEcho: (currentTick) => {
-    const echo = get().ghostEcho;
-    if (echo && currentTick >= echo.untilTick) set({ ghostEcho: null });
+  tickMapMark: (currentTick) => {
+    const mark = get().mapMark;
+    if (mark && currentTick >= mark.untilTick) set({ mapMark: null });
   },
 
   tickLogNotices: (currentTick) => {

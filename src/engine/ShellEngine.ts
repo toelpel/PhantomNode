@@ -536,7 +536,7 @@ function runGateway(cmd: string, args: string[]): ShellResult {
     case 'ping': {
       const host = arg ?? 'localhost';
       const { note } = land('ping');
-      const echo = net.ghostEcho;
+      const echo = net.mapMark;
       return {
         lines: [
           line(`PING ${host} — 56 bytes`, 'muted'),

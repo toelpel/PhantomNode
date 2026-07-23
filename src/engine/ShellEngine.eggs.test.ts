@@ -24,7 +24,7 @@ const text = (line: string) =>
 beforeEach(() => {
   useEggStore.getState().reset();
   useNemesisStore.setState({ wardActive: false });
-  useNetworkStore.setState({ ghostEcho: null });
+  useNetworkStore.setState({ mapMark: null });
   useGameStore.setState((s) => ({ mail: [], clock: { ...s.clock, tick: 0 } }));
 });
 
@@ -147,12 +147,25 @@ describe('world consequences', () => {
     expect(after).toBeGreaterThan(before);
     // Announced in the shell as well as drawn, so an interrupted cue never
     // swallows the mechanic.
-    expect(res.lines.some((l) => l.text.includes('on your map now'))).toBe(true);
+    expect(res.lines.some((l) => l.text.includes('flagged on your map'))).toBe(true);
+  });
+
+  it('leaves a map marker that outlives the rain', () => {
+    // The reveal lands on the cue's first frame, and the rain then covers the
+    // screen for six seconds — so without a marker the arrival would happen
+    // entirely behind the animation and the map would look unchanged when it
+    // cleared. The marker is the part the player actually sees.
+    gateway('matrix');
+    const mark = useNetworkStore.getState().mapMark;
+    expect(mark?.kind).toBe('rabbit');
+    expect(mark!.serverId).toBeTruthy();
+    // Comfortably longer than the 6s cue that created it.
+    expect(mark!.untilTick - useGameStore.getState().clock.tick).toBeGreaterThan(100);
   });
 
   it('ping marks a ttl=0 address on the map with a bounded window', () => {
     gateway('ping');
-    const echo = useNetworkStore.getState().ghostEcho;
+    const echo = useNetworkStore.getState().mapMark;
     expect(echo).not.toBeNull();
     expect(echo!.untilTick).toBeGreaterThan(useGameStore.getState().clock.tick);
     expect(text('ping')).toContain('ttl=0');

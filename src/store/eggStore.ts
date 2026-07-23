@@ -26,8 +26,16 @@ import { useNemesisStore } from './nemesisStore';
 import { useNetworkStore } from './networkStore';
 import { useUIStore } from './uiStore';
 
-/** How long a ghost echo sits on the map before the address goes quiet again. */
-export const GHOST_ECHO_TICKS = 90;
+/**
+ * How long an egg's map marker stays up.
+ *
+ * Deliberately far longer than any cue: `matrix` blacks the screen out for six
+ * seconds and surfaces its host on the first frame, so a marker that expired
+ * with the rain would have spent its whole life behind the rain. 150 ticks is
+ * over a minute at 1x — long enough that the player finds it after the screen
+ * comes back, whenever they get round to looking.
+ */
+export const MAP_MARK_TICKS = 150;
 
 /** What landing an egg did, so the shell can report honestly. */
 export interface EggOutcome {
@@ -126,15 +134,26 @@ function followTheWhiteRabbit(): EggOutcome {
   // Seeded off the tick rather than Math.random so the same frame of a run
   // resolves the same way — the rest of the world is seeded, and a reload that
   // hands you a different host would read as a bug.
-  const pick = hidden[useGameStore.getState().clock.tick % hidden.length]!;
+  const tick = useGameStore.getState().clock.tick;
+  const pick = hidden[tick % hidden.length]!;
   net.discoverServer(pick.id);
+  // The discovery lands NOW — an interrupted cue must never swallow it — but
+  // the rain is about to cover the screen for six seconds, so the arrival needs
+  // something that is still on the map when the player can see again.
+  net.setMapMark({
+    ip: pick.ip,
+    serverId: pick.id,
+    kind: 'rabbit',
+    untilTick: tick + MAP_MARK_TICKS,
+  });
   useUIStore.getState().pushToast({
     kind: 'event',
     title: 'follow_the_white_rabbit',
-    body: `${pick.name} · ${pick.ip} — surfaced out of the rain`,
-    ttl: 7000,
+    // Outlives the rain by a wide margin for the same reason the mark does.
+    body: `${pick.name} · ${pick.ip} — surfaced out of the rain. it is flagged on your map.`,
+    ttl: 14000,
   });
-  return { note: `${pick.name} (${pick.ip}) is on your map now` };
+  return { note: `${pick.name} (${pick.ip}) is flagged on your map` };
 }
 
 /** The `ttl=0` reply. A real address, on the map, for a while. */
@@ -146,18 +165,19 @@ function ghostEcho(): EggOutcome {
   );
   const host = candidates.length > 0 ? candidates[tick % candidates.length]! : null;
   const ip = host ? host.ip : `10.${tick % 254}.${(tick * 7) % 254}.0`;
-  net.setGhostEcho({
+  net.setMapMark({
     ip,
     serverId: host?.id ?? null,
-    untilTick: tick + GHOST_ECHO_TICKS,
+    kind: 'echo',
+    untilTick: tick + MAP_MARK_TICKS,
   });
   useUIStore.getState().pushToast({
     kind: 'warning',
     title: `echo from ${ip}`,
-    body: `ttl=0 — it is on the map for ${GHOST_ECHO_TICKS} ticks. it should not be.`,
-    ttl: 7000,
+    body: `ttl=0 — it is on your map for ${MAP_MARK_TICKS} ticks. it should not be.`,
+    ttl: 9000,
   });
-  return { note: `${ip} marked on the map · ${GHOST_ECHO_TICKS}t` };
+  return { note: `${ip} marked on the map · ${MAP_MARK_TICKS}t` };
 }
 
 /** One skipped intrusion. Does not stack, and moves no beat of her ladder. */

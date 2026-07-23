@@ -167,6 +167,10 @@ export function NetMap() {
   const clearRoute = useNetworkStore((s) => s.clearRoute);
   const startHack = useNetworkStore((s) => s.startHack);
   const npcs = useNetworkStore((s) => s.npcAgents);
+  // A shell egg pointed at something. Drawn here rather than by the egg's own
+  // cue because the cue is over long before the player can look — see
+  // `networkStore.mapMark`.
+  const mapMark = useNetworkStore((s) => s.mapMark);
   const rivalEtaFor = useNetworkStore((s) => s.rivalEtaFor);
   const sensorLevel = usePlayerStore((s) => s.hardware.sensor);
   const activeMission = useGameStore((s) => s.activeMission);
@@ -413,6 +417,36 @@ export function NetMap() {
     return () => window.cancelAnimationFrame(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [placedServers.length, worldBounds]);
+
+  /**
+   * A shell egg flagged a node — go and look at it.
+   *
+   * Without this the mark was technically correct and practically useless: the
+   * rain surfaces a host anywhere on the wire, the toast says it is flagged on
+   * your map, and then the camera is still framing wherever it was, which on a
+   * fresh run is usually nowhere near the new node. Being told to look at
+   * something you cannot see is worse than not being told.
+   *
+   * Only pans on a *new* mark, so it cannot fight the player for the camera
+   * while they are reading, and only when the marked node is genuinely
+   * off-screen — a mark already in view needs no help and moving the map under
+   * someone who is looking at the right thing is its own small insult.
+   */
+  const lastMarkRef = useRef<string | null>(null);
+  useEffect(() => {
+    const id = mapMark?.serverId ?? null;
+    if (id === lastMarkRef.current) return;
+    lastMarkRef.current = id;
+    if (!id) return;
+    const node = placedServers.find((s) => s.id === id);
+    if (!node) return;
+    const onScreen =
+      node.x > cam.x + CARD_W && node.x < cam.x + cam.w - CARD_W &&
+      node.y > cam.y + CARD_H && node.y < cam.y + cam.h - CARD_H;
+    if (onScreen) return;
+    setCam((c) => ({ ...c, x: node.x - c.w / 2, y: node.y - c.h / 2 }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mapMark?.serverId, placedServers]);
 
   const wheelEventHandler = (e: WheelEvent) => {
     if (!svgRef.current) return;
@@ -973,6 +1007,23 @@ export function NetMap() {
                 });
               }
             }
+            // Goes on FIRST so it reads before the wear/foothold chips — the
+            // player just asked a question and this is the answer to it.
+            if (mapMark && mapMark.serverId === s.id) {
+              chips.push(
+                mapMark.kind === 'rabbit'
+                  ? {
+                      label: '◈ WHITE RABBIT',
+                      color: '#33ff99',
+                      title: `The rain surfaced this host. It was in the fog until you typed the word — it is yours now, the flag is just so you can find it.`,
+                    }
+                  : {
+                      label: '⌁ ttl=0',
+                      color: '#ff3355',
+                      title: `${mapMark.ip} answered a ping with a hop count of zero. That means it never travelled. It reveals nothing and unlocks nothing — it is simply here, and it should not be.`,
+                    },
+              );
+            }
             if (monitored) {
               chips.push({
                 label: `◉ WATCHED +${Math.round(hopTracePenalty(s.id, hopHistogram) * 100)}%`,
@@ -1031,6 +1082,64 @@ export function NetMap() {
                 onPointerCancel={handleNodePointerUp}
                 onClick={handleClick}
               >
+                {/* A shell egg pointed here. Two expanding rings so the node
+                    catches the eye from across the map — the chip says WHAT,
+                    but the player has to find the card before they can read
+                    it, and by the time this draws the cue that created it is
+                    long gone. */}
+                {mapMark && mapMark.serverId === s.id && (
+                  <g pointerEvents="none">
+                    {[0, 1].map((i) => (
+                      <rect
+                        key={i}
+                        x={CARD_X - 6}
+                        y={CARD_Y - 6}
+                        width={CARD_W + 12}
+                        height={CARD_H + 12}
+                        fill="none"
+                        stroke={mapMark.kind === 'rabbit' ? '#33ff99' : '#ff3355'}
+                        strokeWidth={1.2}
+                      >
+                        <animate
+                          attributeName="opacity"
+                          values="0.9;0"
+                          dur="2.2s"
+                          begin={`${i * 1.1}s`}
+                          repeatCount="indefinite"
+                        />
+                        <animate
+                          attributeName="x"
+                          values={`${CARD_X - 6};${CARD_X - 26}`}
+                          dur="2.2s"
+                          begin={`${i * 1.1}s`}
+                          repeatCount="indefinite"
+                        />
+                        <animate
+                          attributeName="y"
+                          values={`${CARD_Y - 6};${CARD_Y - 26}`}
+                          dur="2.2s"
+                          begin={`${i * 1.1}s`}
+                          repeatCount="indefinite"
+                        />
+                        <animate
+                          attributeName="width"
+                          values={`${CARD_W + 12};${CARD_W + 52}`}
+                          dur="2.2s"
+                          begin={`${i * 1.1}s`}
+                          repeatCount="indefinite"
+                        />
+                        <animate
+                          attributeName="height"
+                          values={`${CARD_H + 12};${CARD_H + 52}`}
+                          dur="2.2s"
+                          begin={`${i * 1.1}s`}
+                          repeatCount="indefinite"
+                        />
+                      </rect>
+                    ))}
+                  </g>
+                )}
+
                 {/* Wear heat — offset frames that warm up with reuse and go
                     red + pulsing once the hop is fingerprinted. */}
                 {wear > 0 && (
