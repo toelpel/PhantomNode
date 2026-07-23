@@ -47,7 +47,7 @@ export function Defrag({ durationMs }: { durationMs: number }) {
 
   useEffect(() => {
     const steps = 90;
-    const every = (durationMs * 0.86) / steps;
+    const every = (durationMs * 0.72) / steps;
     let step = 0;
     const id = window.setInterval(() => {
       step++;
@@ -115,10 +115,13 @@ export function Defrag({ durationMs }: { durationMs: number }) {
         </div>
 
         {done && (
-          <div className="mt-3 pt-2 border-t border-border text-[10px] text-muted leading-relaxed fade-in">
-            0% fragmented. you do not have a spinning disk and you never did.
-            <br />
-            it was worth watching anyway. it always was.
+          <div className="mt-3 pt-3 border-t border-primary/40 text-[11px] leading-relaxed fade-in">
+            <span className="text-primary tracking-widest">DEFRAGMENTATION COMPLETE</span>
+            <div className="text-muted mt-1">
+              0% fragmented. you do not have a spinning disk and you never did.
+              <br />
+              it was worth watching anyway. it always was.
+            </div>
           </div>
         )}
       </div>

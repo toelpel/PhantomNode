@@ -814,7 +814,12 @@ function buildPhantomCarrier(c: Composer): void {
 function buildHexBloom(c: Composer): void {
   c.setChannel(CH.LEAD, GM.SQUARE_LEAD, { vol: 80, pan: 60, reverb: 70 });
   c.setChannel(CH.ARP, GM.MARIMBA, { vol: 62, pan: 50, reverb: 76 });
-  c.setChannel(CH.BASS, GM.SYNTH_BASS_1, { vol: 96, pan: 64, reverb: 18 });
+  // The bass used to lead this mix: the bright, buzzy SYNTH_BASS_1 at vol 96,
+  // driving eighths in the sub-octave, on top of an otherwise thin marimba/clav
+  // arrangement — so it read as the loudest, punchiest, lowest thing in the
+  // room. Warmer patch, pulled back in level, a touch more space to sit under
+  // rather than in front. It still drives; it no longer dominates.
+  c.setChannel(CH.BASS, GM.SYNTH_BASS_2, { vol: 82, pan: 64, reverb: 26 });
   c.setChannel(CH.KEYS, GM.CLAV, { vol: 60, pan: 78, reverb: 66 });
   c.setChannel(CH.PAD, GM.POLYSYNTH_PAD, { vol: 58, pan: 64, reverb: 96 });
   c.setChannel(CH.BELL, GM.CELESTA, { vol: 52, pan: 88, reverb: 100 });
@@ -838,7 +843,7 @@ function buildHexBloom(c: Composer): void {
 
   c.section('A', t);
   arpRun(c, CH.ARP, t, A, 16, 54, 8);
-  pulsingBass(c, CH.BASS, t, A, 16, -24, 90);
+  pulsingBass(c, CH.BASS, t, A, 16, -24, 80);
   fourOnFloor(c, t, 16, { kick: 96, snare: 76, hat: 40 });
   offbeatStabs(c, CH.KEYS, t, A, 16, 46, 2);
   c.phrase(CH.LEAD, t + 4 * bar, hook, 78);
@@ -847,7 +852,7 @@ function buildHexBloom(c: Composer): void {
 
   c.section('B', t);
   sustainChords(c, CH.PAD, t, B, 8, 60);
-  bassRoots(c, CH.BASS, t, B, 8, -24, 86);
+  bassRoots(c, CH.BASS, t, B, 8, -24, 78);
   pulseKit(c, t, 8, { kick: 76 });
   for (let b = 0; b < 8; b++) {
     c.arp(CH.BELL, B[b % B.length]!.map((n) => n + 12), t + b * bar, bar, 44);
@@ -856,7 +861,7 @@ function buildHexBloom(c: Composer): void {
 
   c.section('A2', t);
   arpRun(c, CH.ARP, t, A, 16, 58);
-  pulsingBass(c, CH.BASS, t, A, 16, -24, 96);
+  pulsingBass(c, CH.BASS, t, A, 16, -24, 86);
   fourOnFloor(c, t, 16, { kick: 100, snare: 80, hat: 46 });
   offbeatStabs(c, CH.KEYS, t, A, 16, 52, 2);
   sustainChords(c, CH.PAD, t, A, 16, 44);

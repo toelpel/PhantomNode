@@ -95,3 +95,87 @@ describe('LoadoutEngine.defaultLoadout', () => {
     expect(kit).toHaveLength(3); // proxy + password + file
   });
 });
+
+describe('LoadoutEngine.bestRunnable', () => {
+  it('offers one tool per category — the newest, never an older copy', () => {
+    const owned = [
+      sw('proxy1', 'proxy_bypass', 1),
+      sw('proxy2', 'proxy_bypass', 2),
+      sw('proxy3', 'proxy_bypass', 3),
+      sw('pw1', 'password_cracker', 1),
+    ];
+    const best = LoadoutEngine.bestRunnable(owned, hw());
+    expect(best.map((s) => s.id)).toEqual(['proxy3', 'pw1']);
+  });
+
+  it('falls back to the newest version the gateway can actually RUN', () => {
+    const owned = [
+      sw('pw2', 'password_cracker', 2),
+      sw('pw4', 'password_cracker', 4, { gpuCost: 2 }), // needs a GPU
+    ];
+    expect(LoadoutEngine.bestRunnable(owned, hw({ gpu: 0 })).map((s) => s.id)).toEqual(['pw2']);
+    expect(LoadoutEngine.bestRunnable(owned, hw({ gpu: 2 })).map((s) => s.id)).toEqual(['pw4']);
+  });
+
+  it('is priority-ordered, so the picker reads the same every time', () => {
+    const owned = [
+      sw('lan1', 'lan', 1),
+      sw('file1', 'file_copier', 1),
+      sw('proxy1', 'proxy_bypass', 1),
+    ];
+    // Purchase order is lan → file → proxy; the picker shows front-door first.
+    expect(LoadoutEngine.bestRunnable(owned, hw()).map((s) => s.id)).toEqual([
+      'proxy1',
+      'file1',
+      'lan1',
+    ]);
+  });
+});
+
+describe('LoadoutEngine.normalize', () => {
+  const owned = [
+    sw('proxy1', 'proxy_bypass', 1),
+    sw('proxy2', 'proxy_bypass', 2),
+    sw('pw1', 'password_cracker', 1),
+  ];
+
+  it('upgrades a kit saved before the newer build was bought', () => {
+    const stale = [{ category: 'proxy_bypass' as SoftwareCategory, toolId: 'proxy1' }];
+    expect(LoadoutEngine.normalize(stale, owned, hw())).toEqual([
+      { category: 'proxy_bypass', toolId: 'proxy2' },
+    ]);
+  });
+
+  it('collapses two versions of one tool into a single slot', () => {
+    // Carrying both is a dead slot: usableSoftware only reaches for the newest.
+    const doubled = [
+      { category: 'proxy_bypass' as SoftwareCategory, toolId: 'proxy1' },
+      { category: 'proxy_bypass' as SoftwareCategory, toolId: 'proxy2' },
+      { category: 'password_cracker' as SoftwareCategory, toolId: 'pw1' },
+    ];
+    expect(LoadoutEngine.normalize(doubled, owned, hw())).toEqual([
+      { category: 'proxy_bypass', toolId: 'proxy2' },
+      { category: 'password_cracker', toolId: 'pw1' },
+    ]);
+  });
+
+  it('drops entries the gateway can no longer run, and is idempotent', () => {
+    const gpuOnly = [sw('ai2', 'ai_disrupter', 2, { gpuCost: 3 })];
+    const kit = [{ category: 'ai_disrupter' as SoftwareCategory, toolId: 'ai2' }];
+    expect(LoadoutEngine.normalize(kit, gpuOnly, hw({ gpu: 0 }))).toEqual([]);
+
+    const once = LoadoutEngine.normalize(kit, owned, hw());
+    expect(LoadoutEngine.normalize(once, owned, hw())).toEqual(once);
+  });
+
+  it('keeps the player’s own ordering of the categories they chose', () => {
+    const kit = [
+      { category: 'password_cracker' as SoftwareCategory, toolId: 'pw1' },
+      { category: 'proxy_bypass' as SoftwareCategory, toolId: 'proxy1' },
+    ];
+    expect(LoadoutEngine.normalize(kit, owned, hw()).map((l) => l.category)).toEqual([
+      'password_cracker',
+      'proxy_bypass',
+    ]);
+  });
+});

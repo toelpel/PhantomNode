@@ -35,7 +35,9 @@ import {
 import { useNemesisStore } from './nemesisStore';
 import { useIrcStore } from './ircStore';
 import {
+  cancelPending,
   crossed as crossedPeriod,
+  ircReact,
   tickIrc,
   trainerOnAccept,
   trainerOnComplete,
@@ -442,8 +444,16 @@ export const useGameStore = create<GameState>((set, get) => ({
     // Nemesis cooldown tick.
     tickNemesis(nextTick);
 
-    // Underground relay chatter (ambient banter, broker shifts, GHOST_7).
-    tickIrc(nextTick, prevTick);
+    // Underground relay chatter (conversations, broker shifts, presence,
+    // GHOST_7). The world context gates content on the player's actual run —
+    // passed in rather than imported, because playerStore reaches networkStore
+    // reaches this store, and reading it from the engine would close that ring.
+    tickIrc(nextTick, prevTick, {
+      rating: player.rating,
+      heat: player.heat,
+      hacks: player.totalHacks,
+      ghostContacted: useNemesisStore.getState().contacted,
+    });
 
     // Achievement checks every 10 ticks.
     if (crossed(10)) {
@@ -766,9 +776,21 @@ export const useGameStore = create<GameState>((set, get) => ({
       faction: mission.faction,
     });
 
+    // The relay notices. A room that comments on the job you just finished is
+    // a room you are in — no amount of ambient one-liners buys that. Staggered
+    // behind the payout toast so the chatter reads as a reaction to it.
+    const doneCount = usePlayerStore.getState().completedMissions.length;
+    const relayTick = get().clock.tick;
+    setTimeout(() => {
+      if (doneCount === 1) ircReact('first_job', relayTick);
+      else if (reward >= 8000) ircReact('big_score', relayTick, reward.toLocaleString());
+      else ircReact('job_done', relayTick);
+    }, 3200);
+
     // Story beats.
     const newRating = usePlayerStore.getState().rating;
     if (newRating >= 20 && newRating - mission.reputationGain < 20) {
+      setTimeout(() => ircReact('rating_up', relayTick), 9000);
       get().addMail({
         from: 'HELIX Industries',
         subject: 'A proposal',
@@ -1094,7 +1116,10 @@ export const useGameStore = create<GameState>((set, get) => ({
     useNemesisStore.getState().reset();
     // BrokerMarket spikes live in module state — same per-run guarantee.
     BrokerMarket.reset();
-    // The relay log is ephemeral per identity too.
+    // The relay log is ephemeral per identity too. Cancel first: a scheduled
+    // conversation from the outgoing run would otherwise land in the new
+    // identity's channels seconds after the reset wiped them.
+    cancelPending();
     useIrcStore.getState().reset();
     // The hooks are per identity — a fresh gateway starts unmarked with an
     // empty board, exactly like the trophy case beside it.

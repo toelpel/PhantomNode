@@ -74,24 +74,75 @@ export const LoadoutEngine = {
   },
 
   /**
-   * A sensible best-affordable kit: the best runnable tool per category, in
-   * priority order, filled up to the slot cap. Used when the player doesn't
-   * build a loadout by hand (and for save-compat).
+   * The one tool per category worth bringing: the highest-version RUNNABLE tool
+   * in each, in priority order. Versions are a strict upgrade ladder at a flat
+   * one-slot cost, and `playerStore.usableSoftware` only ever hands the session
+   * the newest loaded version of a category — so an older copy in the kit is a
+   * slot that does nothing. "Runnable" matters as much as "newest": when v4
+   * wants a GPU the gateway lacks, the best tool is the v2 it can actually run.
    */
-  defaultLoadout(software: Software[], hw: PlayerHardware): LoadoutEntry[] {
-    const cap = this.capFor(hw);
+  bestRunnable(software: Software[], hw: PlayerHardware): Software[] {
     const bestByCat = new Map<SoftwareCategory, Software>();
     for (const s of software) {
       if (!RequirementsEngine.canRun(s, hw)) continue;
       const cur = bestByCat.get(s.category);
       if (!cur || s.version > cur.version) bestByCat.set(s.category, s);
     }
-    const out: LoadoutEntry[] = [];
+    const out: Software[] = [];
     for (const cat of DEFAULT_PRIORITY) {
-      if (out.length >= cap) break;
       const t = bestByCat.get(cat);
-      if (t) out.push({ category: cat, toolId: t.id });
+      if (t) {
+        out.push(t);
+        bestByCat.delete(cat);
+      }
+    }
+    // Defensive: a category added to the type but not to DEFAULT_PRIORITY still
+    // belongs in the picker rather than vanishing from the game.
+    return [...out, ...bestByCat.values()];
+  },
+
+  /**
+   * Fold a kit onto what's actually worth carrying: one entry per category,
+   * always the best runnable version, entries whose category has nothing
+   * runnable dropped. Keeps a saved kit honest after a tool upgrade or a
+   * hardware change — without this, buying v2 leaves the v1 you picked last
+   * session silently occupying a slot it can no longer use.
+   */
+  normalize(
+    loadout: LoadoutEntry[],
+    software: Software[],
+    hw: PlayerHardware,
+  ): LoadoutEntry[] {
+    const best = new Map(
+      this.bestRunnable(software, hw).map((s) => [s.category, s]),
+    );
+    const out: LoadoutEntry[] = [];
+    const seen = new Set<SoftwareCategory>();
+    for (const entry of loadout) {
+      if (seen.has(entry.category)) continue;
+      const t = best.get(entry.category);
+      if (!t) continue;
+      seen.add(entry.category);
+      out.push({ category: t.category, toolId: t.id });
     }
     return out;
+  },
+
+  /** Do two kits hold the same tools in the same order? */
+  sameLoadout(a: LoadoutEntry[], b: LoadoutEntry[]): boolean {
+    return (
+      a.length === b.length && a.every((l, i) => l.toolId === b[i].toolId)
+    );
+  },
+
+  /**
+   * A sensible best-affordable kit: the best runnable tool per category, in
+   * priority order, filled up to the slot cap. Used when the player doesn't
+   * build a loadout by hand (and for save-compat).
+   */
+  defaultLoadout(software: Software[], hw: PlayerHardware): LoadoutEntry[] {
+    return this.bestRunnable(software, hw)
+      .slice(0, this.capFor(hw))
+      .map((t) => ({ category: t.category, toolId: t.id }));
   },
 };

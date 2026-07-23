@@ -815,15 +815,18 @@ html.mobile .crt-glass {
    the camera — one full cell per cycle, which loops seamlessly because the
    background is a repeating 48px tile. */
 @keyframes fx-grid-tilt {
-  0%   { opacity: 0; transform: perspective(900px) rotateX(0deg) translateY(0); }
-  14%  { opacity: 1; }
-  50%  { opacity: 1; transform: perspective(900px) rotateX(64deg) translateY(6%); }
-  86%  { opacity: 1; }
-  100% { opacity: 0; transform: perspective(900px) rotateX(0deg) translateY(0); }
+  /* Tilt into the floor AND fly forward along it. The tilt alone read as a
+     photograph of a grid; a low camera height plus a fast, seamless scroll (see
+     fx-grid-run) is what turns it into hurtling across the Tron floor. Ends
+     tilted rather than flat, so the last thing seen is the perspective, not its
+     removal. */
+  0%   { opacity: 0; transform: perspective(560px) rotateX(0deg) scale(1); }
+  12%  { opacity: 1; }
+  100% { opacity: 1; transform: perspective(560px) rotateX(74deg) scale(1.15); }
 }
 @keyframes fx-grid-run {
   from { background-position: 0 0; }
-  to   { background-position: 0 48px; }
+  to   { background-position: 0 96px; }
 }
 
 /* ── em_leak: the screen is a radio transmitter ───────────────────────────
@@ -875,8 +878,10 @@ html.mobile .crt-glass {
 
 /* ── source_wall: read the source, become the source ─────────────────────── */
 @keyframes fx-source-scroll {
-  from { transform: translateY(0); }
-  to   { transform: translateY(-50%); }
+  /* Starts fully below the fold and ends fully above it, so the wall climbs
+     the entire desktop bottom-to-top instead of appearing mid-screen. */
+  from { transform: translateY(100vh); }
+  to   { transform: translateY(-100%); }
 }
 
 /* ── locomotive ───────────────────────────────────────────────────────────

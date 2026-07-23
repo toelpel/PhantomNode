@@ -538,6 +538,10 @@ function runGateway(cmd: string, args: string[]): ShellResult {
       const { note } = land('ping');
       const echo = net.mapMark;
       return {
+        // Terminal-scoped: the lines arrive one at a time, which is the whole
+        // point of a ping. The rising latency is a build-up, and a build-up
+        // that arrives all at once is just a paragraph.
+        fx: 'ping_stream',
         lines: [
           line(`PING ${host} — 56 bytes`, 'muted'),
           line(`64 bytes from 10.0.0.1: icmp_seq=1 ttl=64  time=0.4ms`, 'muted'),

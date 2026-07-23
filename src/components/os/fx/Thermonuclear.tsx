@@ -99,7 +99,7 @@ export function Thermonuclear({ durationMs }: { durationMs: number }) {
     <div
       className="fixed inset-0 z-[26000] pointer-events-none font-mono"
       aria-hidden
-      style={{ background: 'rgba(4, 6, 10, 0.93)', animation: 'fade-in 0.3s ease forwards' }}
+      style={{ background: 'rgba(6, 3, 4, 0.86)', animation: 'fade-in 0.3s ease forwards' }}
     >
       {/* A 16:9 coordinate space, matching the viewport. `none` stretched it
           and turned every 2×2 marker into a 38×21 slab; a square box with
@@ -122,18 +122,51 @@ export function Thermonuclear({ durationMs }: { durationMs: number }) {
               d={d}
               fill="none"
               stroke="var(--color-danger)"
-              strokeWidth={0.22}
+              strokeWidth={0.55}
               vectorEffect="non-scaling-stroke"
               style={{
                 strokeDasharray: 220,
                 ['--arc-len' as string]: '220',
                 animation: `fx-arc-draw 900ms linear ${a.delay}ms forwards`,
                 strokeDashoffset: 220,
-                opacity: 0.75,
+                opacity: 0.95,
+                filter: 'drop-shadow(0 0 3px rgba(255,45,85,0.8))',
               }}
             />
           );
         })}
+        {/* Impact bloom. Arcs alone read as a wiring diagram; what makes this
+            a bombardment is that the ends of them go off. */}
+        {arcs.map((a) => (
+          <circle
+            key={`hit-${a.id}`}
+            cx={a.to.x}
+            cy={a.to.y}
+            r={0}
+            fill="none"
+            stroke="var(--color-danger)"
+            strokeWidth={0.8}
+            vectorEffect="non-scaling-stroke"
+            opacity={0}
+          >
+            <animate
+              attributeName="r"
+              values="0.5;7"
+              dur="700ms"
+              begin={`${a.delay + 900}ms`}
+              repeatCount="1"
+              fill="freeze"
+            />
+            <animate
+              attributeName="opacity"
+              values="1;0"
+              dur="700ms"
+              begin={`${a.delay + 900}ms`}
+              repeatCount="1"
+              fill="freeze"
+            />
+          </circle>
+        ))}
         {nodes.map((n) => (
           <g key={n.id}>
             {/* A silo, not a slab: a hairline ring plus a small centre, sized
@@ -141,13 +174,20 @@ export function Thermonuclear({ durationMs }: { durationMs: number }) {
             <circle
               cx={n.px}
               cy={n.py}
-              r={1.15}
+              r={1.5}
               fill="none"
               stroke="var(--color-trace-warm)"
-              strokeWidth={0.5}
+              strokeWidth={1.4}
               vectorEffect="non-scaling-stroke"
-            />
-            <circle cx={n.px} cy={n.py} r={0.35} fill="var(--color-trace-warm)" />
+            >
+              <animate
+                attributeName="opacity"
+                values="1;0.35;1"
+                dur="1.4s"
+                repeatCount="indefinite"
+              />
+            </circle>
+            <circle cx={n.px} cy={n.py} r={0.55} fill="var(--color-trace-warm)" />
             {/* Labels flip to the inside for nodes in the right third, so a
                 silo near the edge does not have its name run off the tube. */}
             <text
@@ -155,8 +195,8 @@ export function Thermonuclear({ durationMs }: { durationMs: number }) {
               y={n.py + 0.6}
               textAnchor={n.px > 112 ? 'end' : 'start'}
               fill="var(--color-trace-warm)"
-              fontSize={1.7}
-              opacity={0.75}
+              fontSize={2.1}
+              opacity={0.95}
               className="font-mono"
             >
               {n.name.toUpperCase().slice(0, 14)}
@@ -166,10 +206,13 @@ export function Thermonuclear({ durationMs }: { durationMs: number }) {
       </svg>
 
       <div className="absolute top-[8vh] left-1/2 -translate-x-1/2 text-center">
-        <div className="type-micro tracking-[0.5em] text-danger mb-1">
+        <div
+          className="type-display-l tracking-[0.35em] text-danger mb-2"
+          style={{ textShadow: '0 0 18px rgba(255,45,85,0.55)' }}
+        >
           GLOBAL THERMONUCLEAR WAR
         </div>
-        <div className="text-[10px] text-muted tracking-widest">
+        <div className="text-[11px] text-trace-warm tracking-[0.3em]">
           SIMULATION {String(round).padStart(3, '0')} / 012 · WINNER: NONE
         </div>
       </div>

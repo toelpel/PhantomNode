@@ -29,9 +29,21 @@ export function LoadoutPicker({ target }: { target: WorldServer }) {
   const currentTick = useNetworkStore((s) => s.currentTick);
 
   const skipBypass = BackdoorEngine.isLive(target.backdoor, currentTick);
+  // One tool per category — the newest runnable version. Older copies are never
+  // worth a slot: they cost the same one slot, and the session only ever reaches
+  // for the newest loaded version of a category (playerStore.usableSoftware).
   const usableTools = useMemo(
-    () => software.filter((sw) => RequirementsEngine.canRun(sw, hardware)),
+    () => LoadoutEngine.bestRunnable(software, hardware),
     [software, hardware],
+  );
+  const supersededCount = useMemo(
+    () =>
+      software.filter(
+        (sw) =>
+          RequirementsEngine.canRun(sw, hardware) &&
+          !usableTools.some((t) => t.id === sw.id),
+      ).length,
+    [software, hardware, usableTools],
   );
   const cap = LoadoutEngine.capFor(hardware);
 
@@ -41,11 +53,20 @@ export function LoadoutPicker({ target }: { target: WorldServer }) {
     return skipBypass ? base.filter((l) => !BYPASS.has(l.category)) : base;
   };
 
-  // Default the kit the first time the panel appears with none chosen.
+  // Default the kit the first time the panel appears with none chosen — and fold
+  // a kit saved before an upgrade onto the tools now on offer, so a superseded
+  // pick can't sit in a hidden slot the player can no longer see or drop.
   useEffect(() => {
-    if (pendingLoadout === null) setPendingLoadout(autoKit());
+    if (pendingLoadout === null) {
+      setPendingLoadout(autoKit());
+      return;
+    }
+    const folded = LoadoutEngine.normalize(pendingLoadout, software, hardware);
+    if (!LoadoutEngine.sameLoadout(folded, pendingLoadout)) {
+      setPendingLoadout(folded);
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pendingLoadout]);
+  }, [pendingLoadout, software, hardware]);
 
   if (usableTools.length === 0) return null;
 
@@ -126,6 +147,12 @@ export function LoadoutPicker({ target }: { target: WorldServer }) {
           );
         })}
       </div>
+      {supersededCount > 0 && (
+        <div className="text-muted mt-1">
+          {supersededCount} older {supersededCount === 1 ? 'build' : 'builds'} in
+          storage — a kit only ever runs the newest of a tool
+        </div>
+      )}
     </div>
   );
 }
