@@ -56,19 +56,41 @@ function CuePanel({
  * The shell has claimed "there is no logout" since Phase 2. The window controls
  * are real DOM, so this genuinely takes them away and gives them back rather
  * than drawing a picture of it — which is why it is desktop-only.
+ *
+ * The first cut only faded the controls, and at 5px in the corner of a title
+ * bar that was too quiet to register as anything. Now the controls go, a red
+ * frame snaps around every open window to say *you cannot close this*, and the
+ * cursor is X'd out — the point is felt, not just technically performed.
  */
 export function NoExit({ durationMs }: { durationMs: number }) {
+  const [frames, setFrames] = useState<Array<{ x: number; y: number; w: number; h: number }>>([]);
+
   useEffect(() => {
     const marks = document.querySelectorAll<HTMLElement>('[data-window-control]');
     marks.forEach((m) => {
       m.style.transition = 'opacity 180ms linear';
       m.style.opacity = '0';
     });
+    // A frame around every window that has controls — measured live so it lands
+    // exactly on the chrome, wherever the player has dragged it.
+    const wins = new Set<HTMLElement>();
+    marks.forEach((m) => {
+      const win = m.closest<HTMLElement>('[data-window-id], .window-open') ?? m.parentElement;
+      if (win) wins.add(win);
+    });
+    setFrames(
+      Array.from(wins).map((w) => {
+        const r = w.getBoundingClientRect();
+        return { x: r.left, y: r.top, w: r.width, h: r.height };
+      }),
+    );
+
     const back = window.setTimeout(() => {
       marks.forEach((m) => {
         m.style.opacity = '';
         m.style.transition = '';
       });
+      setFrames([]);
     }, durationMs * 0.7);
     return () => {
       clearTimeout(back);
@@ -80,9 +102,24 @@ export function NoExit({ durationMs }: { durationMs: number }) {
   }, [durationMs]);
 
   return (
-    <div className="fixed inset-0 z-[26000] pointer-events-none flex items-end justify-center pb-[14vh]" aria-hidden>
-      <div className="type-micro tracking-[0.45em] text-muted/70 fade-in">
-        THERE IS NO LOGOUT
+    <div className="fixed inset-0 z-[26000] pointer-events-none" aria-hidden>
+      {frames.map((f, i) => (
+        <div
+          key={i}
+          className="absolute border-2 border-danger"
+          style={{
+            left: f.x - 1,
+            top: f.y - 1,
+            width: f.w + 2,
+            height: f.h + 2,
+            animation: 'fx-wipe-flicker 0.6s steps(2, end) 3',
+          }}
+        />
+      ))}
+      <div className="absolute inset-0 flex items-center justify-center">
+        <div className="border-2 border-danger bg-background elev-pop px-6 py-3 fade-in">
+          <span className="type-micro tracking-[0.45em] text-danger">⛔ THERE IS NO LOGOUT</span>
+        </div>
       </div>
     </div>
   );
@@ -132,7 +169,7 @@ const SOURCE_LINES = [
 ];
 
 export function SourceWall({ durationMs }: { durationMs: number }) {
-  const block = useMemo(() => [...SOURCE_LINES, ...SOURCE_LINES, ...SOURCE_LINES], []);
+  const block = useMemo(() => Array.from({ length: 6 }, () => SOURCE_LINES).flat(), []);
   return (
     <div
       className="fixed inset-0 z-[25500] pointer-events-none overflow-hidden font-mono"
@@ -140,7 +177,7 @@ export function SourceWall({ durationMs }: { durationMs: number }) {
       style={{ background: 'rgba(7, 9, 12, 0.72)' }}
     >
       <div
-        className="absolute inset-x-0 top-0 text-[10px] leading-[1.55] text-primary-dim/50 px-6 whitespace-pre"
+        className="absolute inset-x-0 top-0 text-[11px] leading-[1.7] text-primary-dim/55 px-10 whitespace-pre"
         style={{ animation: `fx-source-scroll ${durationMs}ms linear forwards` }}
       >
         {block.map((l, i) => (
@@ -193,12 +230,13 @@ export function GridTilt({ durationMs }: { durationMs: number }) {
       <div
         className="absolute inset-0"
         style={{
-          animation: `fx-grid-tilt ${durationMs}ms cubic-bezier(0.4, 0, 0.2, 1) forwards, fx-grid-run 900ms linear infinite`,
-          transformOrigin: 'center 40%',
+          animation: `fx-grid-tilt ${durationMs}ms cubic-bezier(0.25, 0.1, 0.35, 1) forwards, fx-grid-run 620ms linear infinite`,
+          // Origin high on the screen = a low horizon = a floor you fly over.
+          transformOrigin: 'center 22%',
           backgroundImage:
-            'linear-gradient(rgba(0,200,255,0.42) 1px, transparent 1px), linear-gradient(90deg, rgba(0,200,255,0.42) 1px, transparent 1px)',
-          backgroundSize: '48px 48px',
-          maskImage: 'linear-gradient(180deg, transparent, #000 30%, #000 70%, transparent)',
+            'linear-gradient(rgba(0,220,255,0.65) 2px, transparent 2px), linear-gradient(90deg, rgba(0,220,255,0.55) 2px, transparent 2px)',
+          backgroundSize: '96px 96px',
+          maskImage: 'linear-gradient(180deg, transparent 8%, #000 42%, #000 100%)',
         }}
       />
       <div className="absolute bottom-[16vh] left-1/2 -translate-x-1/2 type-micro tracking-[0.5em] text-accent fade-in">

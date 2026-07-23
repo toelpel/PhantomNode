@@ -38,23 +38,31 @@ const CUES: Record<FxCueId, Omit<FxCue, 'id'>> = {
   digital_rain: { scope: 'screen', durationMs: 6000 },
   // Uninterruptible-by-cue: a wipe that another effect replaces halfway reads
   // as the renderer failing rather than as the shell eating itself.
-  wipe: { scope: 'screen', durationMs: 4200, uninterruptible: true },
-  no_exit: { scope: 'screen', durationMs: 1600, desktopOnly: true },
+  // Long, and deliberately so. The first cut ran 4.2s and the paths scrolled
+  // past faster than they could be read, which meant the bluff never had a
+  // moment to land — 'filesystem intact' arrived before anyone had time to
+  // wonder. The dread is the product here, and dread needs seconds.
+  wipe: { scope: 'screen', durationMs: 9500, uninterruptible: true },
+  no_exit: { scope: 'screen', durationMs: 4200, desktopOnly: true },
   planet: { scope: 'screen', durationMs: 6000 },
   em_leak: { scope: 'screen', durationMs: 8000 },
-  grid_tilt: { scope: 'screen', durationMs: 5000, desktopOnly: true },
+  grid_tilt: { scope: 'screen', durationMs: 8000, desktopOnly: true },
   scan_in: { scope: 'screen', durationMs: 1800 },
   one_up: { scope: 'screen', durationMs: 2200 },
   locomotive: { scope: 'screen', durationMs: 6500, desktopOnly: true },
-  defrag: { scope: 'screen', durationMs: 5200 },
-  pitch_black: { scope: 'screen', durationMs: 5000 },
-  source_wall: { scope: 'screen', durationMs: 3200 },
+  defrag: { scope: 'screen', durationMs: 9000 },
+  pitch_black: { scope: 'screen', durationMs: 6500 },
+  source_wall: { scope: 'screen', durationMs: 6500 },
   urandom: { scope: 'screen', durationMs: 3000 },
   handshake: { scope: 'screen', durationMs: 2600 },
-  thermonuclear: { scope: 'screen', durationMs: 7000 },
+  thermonuclear: { scope: 'screen', durationMs: 9500 },
 
   // ── terminal ──
   asterisks: { scope: 'terminal', durationMs: 10000 },
+  // `ping` prints its replies one line at a time, the way a real one does.
+  // Arriving all at once made the rising latency — the whole setup for the
+  // ttl=0 reply — something you read rather than something you watched.
+  ping_stream: { scope: 'terminal', durationMs: 5200 },
   procmon: { scope: 'terminal', durationMs: 9000 },
   // The one cue that takes the keyboard. Capped independently of its own
   // animation, so a stall in the typewriter can never become a lockout.

@@ -19,6 +19,8 @@ interface Entry {
   lines: ShellLine[];
   /** Render one character at a time — the `typewriter` cue. */
   typing?: boolean;
+  /** Reveal one line at a time — the `ping_stream` cue. */
+  streaming?: boolean;
 }
 
 const BANNER: Entry = {
@@ -54,6 +56,7 @@ export function Terminal() {
   // component's own render.
   const masked = cue?.id === 'asterisks';
   const typing = cue?.id === 'typewriter';
+  const streaming = cue?.id === 'ping_stream';
   const keyboardHeld = !!cue?.holdsKeyboard;
 
   useEffect(() => {
@@ -83,9 +86,15 @@ export function Terminal() {
     if (res.clear) {
       setEntries([]);
     } else {
+      const played = verdict === 'play';
       setEntries((e) => [
         ...e,
-        { prompt: raw, lines: res.lines, typing: verdict === 'play' && res.fx === 'typewriter' },
+        {
+          prompt: raw,
+          lines: res.lines,
+          typing: played && res.fx === 'typewriter',
+          streaming: played && res.fx === 'ping_stream',
+        },
       ]);
     }
     if (raw.trim()) setHistory((h) => [...h, raw]);
@@ -144,6 +153,8 @@ export function Terminal() {
             )}
             {entry.typing && typing ? (
               <Typewriter lines={entry.lines} nonce={cueNonce} />
+            ) : entry.streaming && streaming ? (
+              <LineFeed lines={entry.lines} nonce={cueNonce} />
             ) : (
               entry.lines.map((l, j) => (
                 <div key={j} className={TONE_CLASS[l.tone ?? 'default']}>
@@ -240,6 +251,49 @@ function Typewriter({ lines, nonce }: { lines: ShellLine[]; nonce: number }) {
           </div>
         );
       })}
+    </>
+  );
+}
+
+/**
+ * One line at a time, the way a ping actually reports.
+ *
+ * Not a typewriter: a ping does not type, it *replies*, and each reply lands
+ * whole after a wait. The gaps are what carry the rising latency — the numbers
+ * in the text say `0.4ms … 308ms`, and the pacing has to agree with them or the
+ * build-up to the `ttl=0` line is a claim rather than an experience.
+ */
+function LineFeed({ lines, nonce }: { lines: ShellLine[]; nonce: number }) {
+  const [shown, setShown] = useState(0);
+
+  useEffect(() => {
+    setShown(0);
+    const timers: number[] = [];
+    // Widening gaps, matching the latencies the lines themselves quote. The
+    // last reply — the one that never travelled — lands after the longest wait
+    // of all, and then answers instantly.
+    const gaps = [120, 420, 700, 980, 1300, 340, 180, 420, 380];
+    let at = 0;
+    lines.forEach((_, i) => {
+      at += gaps[Math.min(i, gaps.length - 1)]!;
+      timers.push(
+        window.setTimeout(() => {
+          setShown(i + 1);
+          if (i < 5) SoundEngine.keystroke();
+        }, at),
+      );
+    });
+    return () => timers.forEach(clearTimeout);
+  }, [lines, nonce]);
+
+  return (
+    <>
+      {lines.slice(0, shown).map((l, j) => (
+        <div key={j} className={TONE_CLASS[l.tone ?? 'default']}>
+          {l.text || ' '}
+        </div>
+      ))}
+      {shown < lines.length && <span className="text-muted cursor-blink">█</span>}
     </>
   );
 }

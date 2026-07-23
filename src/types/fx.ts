@@ -38,6 +38,7 @@ export type FxCueId =
   | 'thermonuclear'
   // ── shell eggs, terminal ──
   | 'asterisks'
+  | 'ping_stream'
   | 'procmon'
   | 'typewriter'
   // ── the previous owner's hooks, retrofitted ──

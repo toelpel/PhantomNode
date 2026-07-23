@@ -17,14 +17,24 @@ import { SoundEngine } from '../../../engine/SoundEngine';
 
 const PATHS = [
   '/boot/vmlinuz-6.6.6-stolen',
+  '/boot/initrd.img-6.6.6-stolen',
   '/etc/phantom/hooks.d',
+  '/etc/phantom/gateway.conf',
   '/etc/shadow',
+  '/etc/ssh/ssh_host_ed25519_key',
   '/home/phantom/.bounce_history',
+  '/home/phantom/.bash_history',
   '/home/phantom/contracts',
+  '/home/phantom/vault',
+  '/home/phantom/.identity',
   '/root/.phantom',
   '/usr/lib/phantom/trace-monitor',
+  '/usr/lib/phantom/bounce-daemon',
+  '/usr/share/phantom/software',
   '/var/log/auth.log',
+  '/var/log/trace.log',
   '/var/spool/mail/phantom',
+  '/var/lib/phantom/saves',
   '/dev/phantom',
 ];
 
@@ -46,8 +56,14 @@ export function Wipe({ durationMs }: { durationMs: number }) {
   const [removed, setRemoved] = useState<string[]>([]);
 
   useEffect(() => {
-    // Paths scroll past for the first 45% of the cue, then the tube goes.
-    const perPath = (durationMs * 0.42) / PATHS.length;
+    // Deliberately unhurried. The first cut ran the whole thing in 4.2s and the
+    // paths went past faster than they could be read, so the bluff never had a
+    // moment to work: the reprieve arrived before anybody had time to wonder.
+    //
+    // The shape now is read (55%) → collapse → **silence** (a fifth of the cue
+    // spent on a dead tube, which is the only part that actually frightens
+    // anyone) → reprieve. The silence is the effect; everything else is setup.
+    const perPath = (durationMs * 0.46) / PATHS.length;
     const timers: number[] = [];
     PATHS.forEach((p, i) => {
       timers.push(
@@ -61,9 +77,11 @@ export function Wipe({ durationMs }: { durationMs: number }) {
       window.setTimeout(() => {
         setStage('collapse');
         SoundEngine.gatewaySeized();
-      }, durationMs * 0.44),
+      }, durationMs * 0.5),
     );
-    timers.push(window.setTimeout(() => setStage('dark'), durationMs * 0.68));
+    timers.push(window.setTimeout(() => setStage('dark'), durationMs * 0.62));
+    // dark silence ~0.62→0.78 (~1.5s of a dead tube), then the reprieve holds
+    // for the final ~2.3s so it can actually be read as relief.
     timers.push(
       window.setTimeout(() => {
         setStage('recovery');
@@ -108,12 +126,17 @@ export function Wipe({ durationMs }: { durationMs: number }) {
       )}
 
       {stage === 'recovery' && (
-        <div className="absolute inset-0 p-6 text-[11px] leading-relaxed fade-in">
-          {RECOVERY.map((l, i) => (
-            <div key={i} className={i < 2 ? 'text-danger' : i === 3 ? 'text-primary' : 'text-muted'}>
-              {l || ' '}
-            </div>
-          ))}
+        <div className="absolute inset-0 flex items-center justify-center fade-in">
+          <div className="border-2 border-primary bg-background px-8 py-6 elev-pop text-[12px] leading-relaxed">
+            {RECOVERY.map((l, i) => (
+              <div
+                key={i}
+                className={i < 2 ? 'text-danger' : i === 3 ? 'text-primary' : 'text-muted'}
+              >
+                {l || ' '}
+              </div>
+            ))}
+          </div>
         </div>
       )}
     </div>

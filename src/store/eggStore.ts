@@ -75,8 +75,27 @@ export const useEggStore = create<EggState>((set, get) => ({
   sudoCount: 0,
 
   land: (def) => {
-    if (!get().foundEggIds.includes(def.id)) {
+    const firstFind = !get().foundEggIds.includes(def.id);
+    if (firstFind) {
       set((s) => ({ foundEggIds: [...s.foundEggIds, def.id] }));
+      // Acknowledge EVERY new discovery, not just the ones with a consequence.
+      // Previously only matrix/ping/elbereth toasted (about their effect), so a
+      // player who found a cosmetic egg got no confirmation it counted — and if
+      // their first find happened to be a consequence egg, it looked like only
+      // the first find was ever announced. A collection you cannot see fill up
+      // is not a collection.
+      //
+      // Pushed FIRST, so for the three consequence eggs it reads "found it →
+      // here's what it did" rather than the reverse. Deliberately terse and
+      // short-lived: it is a receipt, not an event.
+      const total = SHELL_EGGS.length;
+      const count = get().foundEggIds.length;
+      useUIStore.getState().pushToast({
+        kind: 'info',
+        title: `SHELL RESPONSE ▸ ${def.title}`,
+        body: `${count} / ${total} found · trophies › SHELL`,
+        ttl: 4000,
+      });
     }
     return dispatch(def);
   },

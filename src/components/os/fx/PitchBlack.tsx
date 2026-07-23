@@ -15,29 +15,41 @@ import { useUIStore } from '../../../store/uiStore';
  */
 export function PitchBlack({ durationMs }: { durationMs: number }) {
   const [eyes, setEyes] = useState(false);
+  // Where the grue is looking from. It moves between blinks — it is circling.
+  const [pos, setPos] = useState({ x: 50, y: 46 });
 
   useEffect(() => {
-    // One blink, once, somewhere in the middle. Twice would be a monster; once
-    // is a doubt.
-    const at = window.setTimeout(() => setEyes(true), durationMs * 0.46);
-    const off = window.setTimeout(() => setEyes(false), durationMs * 0.62);
+    // Several blinks from moving positions, spread across the dark. One blink
+    // read as a glitch; a thing that keeps opening its eyes somewhere new is a
+    // thing that is out there with you. Still never a whole monster — two eyes
+    // for a moment, gone, then two eyes elsewhere.
+    const spots = [
+      { x: 34, y: 40 },
+      { x: 68, y: 52 },
+      { x: 52, y: 38 },
+      { x: 24, y: 58 },
+      { x: 74, y: 42 },
+    ];
+    const timers: number[] = [];
+    spots.forEach((spot, i) => {
+      // Fit the blinks between the fade-in (16%) and fade-out (84%).
+      const on = durationMs * (0.22 + i * 0.13);
+      timers.push(window.setTimeout(() => { setPos(spot); setEyes(true); }, on));
+      timers.push(window.setTimeout(() => setEyes(false), on + durationMs * 0.07));
+    });
 
     // Typing into the dark is answered by the shell, not by this layer — but
     // the warning has to come from somewhere the player is looking, and in a
     // black room that is the toast rail.
-    const warn = window.setTimeout(() => {
+    timers.push(window.setTimeout(() => {
       useUIStore.getState().pushToast({
         kind: 'warning',
         title: 'It is pitch black.',
         body: 'You are likely to be eaten by a grue.',
         ttl: 3200,
       });
-    }, 400);
-    return () => {
-      clearTimeout(at);
-      clearTimeout(off);
-      clearTimeout(warn);
-    };
+    }, 400));
+    return () => timers.forEach(clearTimeout);
   }, [durationMs]);
 
   return (
@@ -55,11 +67,16 @@ export function PitchBlack({ durationMs }: { durationMs: number }) {
     >
       {eyes && (
         <div
-          className="absolute left-1/2 -translate-x-1/2 flex gap-6"
-          style={{ top: '46vh', animation: 'fx-grue-blink 1.4s steps(1, end) 1' }}
+          className="absolute flex gap-5"
+          style={{
+            left: `${pos.x}vw`,
+            top: `${pos.y}vh`,
+            transform: 'translate(-50%, -50%)',
+            animation: 'fx-grue-blink 0.9s steps(1, end) 1',
+          }}
         >
-          <span className="block w-3 h-1.5 bg-danger" />
-          <span className="block w-3 h-1.5 bg-danger" />
+          <span className="block w-3 h-1.5 bg-danger" style={{ boxShadow: '0 0 6px 1px rgba(255,45,85,0.7)' }} />
+          <span className="block w-3 h-1.5 bg-danger" style={{ boxShadow: '0 0 6px 1px rgba(255,45,85,0.7)' }} />
         </div>
       )}
       <div

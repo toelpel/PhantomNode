@@ -93,7 +93,8 @@ export const SHELL_EGGS: readonly ShellEggDef[] = [
     id: 'ping',
     trigger: 'ping',
     title: 'the reply from nowhere',
-    summary: 'Latency climbs, and then something answers that should not be able to.',
+    summary: 'Latency climbs line by line, and then something answers that should not be able to.',
+    cue: 'ping_stream',
     discoverable: true,
     origin: {
       game: 'ping',

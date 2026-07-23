@@ -253,6 +253,7 @@ export function Window({
 
       <div
         onMouseDown={onFocus}
+        data-window-id={windowState.id}
         style={{
           position: 'absolute',
           left: windowState.x,
