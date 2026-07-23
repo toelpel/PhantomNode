@@ -3,6 +3,8 @@ import type { ServerFile } from '../types/filesystem';
 import type { CheatDef, CheatOutcome } from '../types/cheat';
 import type { FxCueId } from '../types/fx';
 import type { ShellEggDef } from '../types/shellEgg';
+import type { SystemImage } from '../types/cold';
+import { ColdEngine } from './ColdEngine';
 import { FileSystemEngine } from './FileSystemEngine';
 import { CheatEngine } from './CheatEngine';
 import { EggEngine } from './EggEngine';
@@ -40,14 +42,35 @@ export interface ShellResult {
    * so this module still writes to nothing but its own return value.
    */
   fx?: FxCueId;
+  /**
+   * Cold-approach side effects. The shell stays pure — it reports what the
+   * command *was* and what it exposed, and the caller charges the noise, banks
+   * the evidence and moves the browser.
+   */
+  cold?: {
+    /** Enumeration noise this command made. */
+    noise?: number;
+    /** This command pulled a file, so the next read costs more. */
+    read?: boolean;
+    /** Chain link whose evidence this command just put in the player's hands. */
+    banked?: string;
+    /** The player asked to build the exploit from what they have. */
+    exploit?: boolean;
+    /** Where the working directory ended up (`cd`, and `ls <dir>`). */
+    cwd?: string;
+  };
 }
 
-export type ShellMode = 'gateway' | 'remote';
+export type ShellMode = 'gateway' | 'remote' | 'cold';
 
 export interface ShellContext {
   mode: ShellMode;
   /** Present in remote mode — the box you're logged into. */
   server?: WorldServer | null;
+  /** Present in cold mode — the captured image being enumerated offline. */
+  image?: SystemImage | null;
+  /** Present in cold mode — the player's standing against that image. */
+  cold?: { found: string[]; cwd: string; noise: number; reads?: number };
 }
 
 const line = (text: string, tone?: ShellTone): ShellLine => ({ text, tone });
@@ -670,6 +693,339 @@ function runRemote(cmd: string, args: string[], server: WorldServer): ShellResul
   }
 }
 
+// ── cold (offline system image) commands ────────────────────────────────────
+
+/** Collapse `.` / `..` and trailing slashes. Always returns an absolute path. */
+function normalisePath(raw: string): string {
+  const out: string[] = [];
+  for (const seg of raw.split('/')) {
+    if (!seg || seg === '.') continue;
+    if (seg === '..') out.pop();
+    else out.push(seg);
+  }
+  return '/' + out.join('/');
+}
+
+function resolveColdPath(cwd: string, arg?: string): string {
+  if (!arg) return cwd;
+  return normalisePath(arg.startsWith('/') ? arg : `${cwd}/${arg}`);
+}
+
+const pad = (s: string, n: number) => (s.length >= n ? s : s + ' '.repeat(n - s.length));
+const padL = (s: string, n: number) => (s.length >= n ? s : ' '.repeat(n - s.length) + s);
+
+/**
+ * The offline shell. Same tokeniser, same result shape, same completion as the
+ * other two modes — but no clock, and every command carries a noise price the
+ * caller charges. Debug hooks and shell eggs deliberately never resolve here:
+ * the gateway's jokes are the gateway's, and this is somebody else's machine.
+ */
+function runCold(
+  cmd: string,
+  args: string[],
+  image: SystemImage,
+  state: { found: string[]; cwd: string; noise: number; reads?: number },
+): ShellResult {
+  const { cwd, found } = state;
+  const reads = state.reads ?? 0;
+  const arg = args[0];
+
+  const lsLines = (path: string): ShellLine[] => {
+    const { dirs, files } = ColdEngine.listDir(image, path);
+    if (dirs.length === 0 && files.length === 0) {
+      return [line(`ls: ${path}: no such directory`, 'danger')];
+    }
+    return [
+      line(`${path}:`, 'muted'),
+      ...dirs.map((d) => line(`  drwxr-xr-x  ${pad('root', 12)}${padL('-', 6)}  ${d}/`, 'accent')),
+      ...files.map((f) =>
+        line(
+          `  -${f.mode}  ${pad(f.owner, 12)}${padL(`${f.sizeKb}K`, 6)}  ${f.path.slice(
+            f.path.lastIndexOf('/') + 1,
+          )}`,
+        ),
+      ),
+    ];
+  };
+
+  /** Read an artifact: show it, and log the flaw if this is the first look. */
+  const readOut = (path: string, viaStrings: boolean): ShellResult => {
+    const file = ColdEngine.readFile(image, path);
+    if (!file) return { lines: [line(`${cmd}: ${path}: No such file`, 'danger')] };
+
+    const noise = ColdEngine.readCost(viaStrings ? 'strings' : 'cat', reads);
+
+    if (file.binary && !viaStrings) {
+      // Junk on screen is not a read — you learned nothing and it costs the
+      // base rate without counting against your pull volume.
+      return {
+        lines: [
+          line(ColdEngine.binaryNoise(file), 'muted'),
+          line(`${path}: binary file — try \`strings ${path}\``, 'accent'),
+        ],
+        cold: { noise: ColdEngine.noiseCost('cat') },
+      };
+    }
+
+    const body = file.contents
+      .split('\n')
+      .map((l) => line(`  ${l}`, viaStrings ? 'muted' : undefined));
+    const header = [
+      line(`${path}  (${file.owner}, ${file.mode})`, 'muted'),
+      ...(viaStrings ? [line('  [readable strings only]', 'muted')] : []),
+    ];
+
+    // Any read that actually shows you the contents logs the flaw. `strings` on
+    // a text file is a pointless but harmless habit, and punishing it would be
+    // a trap: you are looking straight at the evidence either way. The only
+    // read that shows you nothing — `cat` on a binary — returned above.
+    const link = ColdEngine.linkAtPath(image.chain, path);
+
+    if (link && ColdEngine.canBank(found, link.id)) {
+      return {
+        lines: [
+          ...header,
+          ...body,
+          line(''),
+          line(`◈ FLAW LOGGED — ${link.label}`, 'primary'),
+          line(`  ${link.fact}`, 'primary'),
+          ...(link.yields
+            ? [line(`  lead: ${link.yields}  → try \`grep ${link.yields} /\``, 'accent')]
+            : [line('  that is the login. `exploit` to build it.', 'accent')]),
+        ],
+        cold: { noise, read: true, banked: link.id },
+      };
+    }
+
+    return { lines: [...header, ...body], cold: { noise, read: true } };
+  };
+
+  switch (cmd) {
+    case 'help':
+      return {
+        lines: [
+          line(`offline image — ${image.hostname} (${image.os})`, 'accent'),
+          line(RULE, 'muted'),
+          line('  NO TRACE RUNS HERE. Take as long as you like.', 'primary'),
+          line(''),
+          line('  ls [path] / cd <path> / pwd     look around            (free)'),
+          line('  cat <file>                      read a file            (noisy)'),
+          line('  strings <file>                  readable parts of a binary'),
+          line('  grep <term> [path]              search file CONTENTS'),
+          line('  find <term>                     search file NAMES'),
+          line('  ps / netstat / users            what is running, listening, logged in'),
+          line('  evidence                        the flaws you have logged   (free)'),
+          line('  exploit                         build a login from them'),
+          line('  exit                            leave (your evidence keeps)'),
+          line(''),
+          line('  Every read makes noise. A whole-tree `grep <term> /` is the', 'muted'),
+          line('  loudest thing you can do; a scoped `grep <term> /etc` is cheap.', 'muted'),
+          line('  Read the modes in `ls` — rwsr-xr-x and rwxrwxrwx are not normal.', 'muted'),
+        ],
+      };
+
+    case 'ls':
+    case 'dir': {
+      const path = resolveColdPath(cwd, arg);
+      return { lines: lsLines(path) };
+    }
+
+    case 'cd': {
+      if (!arg || arg === '~') return { lines: [], cold: { cwd: '/' } };
+      const path = resolveColdPath(cwd, arg);
+      const known = ColdEngine.allDirs(image).includes(path);
+      if (!known) return { lines: [line(`cd: ${path}: no such directory`, 'danger')] };
+      return { lines: [], cold: { cwd: path } };
+    }
+
+    case 'pwd':
+      return { lines: [line(cwd)] };
+
+    case 'cat':
+    case 'less':
+    case 'more': {
+      if (!arg) return { lines: [line('cat: which file? try `ls`', 'danger')] };
+      return readOut(resolveColdPath(cwd, arg), false);
+    }
+
+    case 'strings': {
+      if (!arg) return { lines: [line('strings: which file?', 'danger')] };
+      return readOut(resolveColdPath(cwd, arg), true);
+    }
+
+    case 'grep': {
+      if (!arg) return { lines: [line('grep: grep <term> [path]', 'danger')] };
+      const scopeArg = args[1];
+      const scope = scopeArg ? resolveColdPath(cwd, scopeArg) : cwd;
+      // The whole tree is the loud option — and the only one worth pricing.
+      const broad = scope === '/';
+      const hits = ColdEngine.grep(image, arg, broad ? undefined : scope);
+      const noise = ColdEngine.noiseCost('grep', broad);
+      if (hits.length === 0) {
+        return {
+          lines: [line(`grep: no match for "${arg}" under ${scope}`, 'muted')],
+          cold: { noise },
+        };
+      }
+      return {
+        lines: [
+          ...hits
+            .slice(0, 40)
+            .map((h) => line(`  ${h.path}: ${h.line}`)),
+          ...(hits.length > 40
+            ? [line(`  … ${hits.length - 40} more`, 'muted')]
+            : []),
+        ],
+        cold: { noise },
+      };
+    }
+
+    case 'find': {
+      if (!arg) return { lines: [line('find: find <name fragment>', 'danger')] };
+      const paths = ColdEngine.findPath(image, arg);
+      const noise = ColdEngine.noiseCost('find');
+      if (paths.length === 0) {
+        return { lines: [line(`find: nothing named like "${arg}"`, 'muted')], cold: { noise } };
+      }
+      return { lines: paths.map((p) => line(`  ${p}`)), cold: { noise } };
+    }
+
+    case 'ps':
+    case 'top':
+      return {
+        lines: [
+          line('  PID    USER          COMMAND', 'muted'),
+          ...image.procs.map((p) =>
+            line(`  ${pad(String(p.pid), 7)}${pad(p.user, 14)}${p.cmd}`),
+          ),
+        ],
+        cold: { noise: ColdEngine.noiseCost('ps') },
+      };
+
+    case 'netstat':
+    case 'ss':
+    case 'services':
+      return {
+        lines: [
+          line('  PORT     SERVICE        VERSION', 'muted'),
+          ...image.services
+            .slice()
+            .sort((a, b) => a.port - b.port)
+            .flatMap((s) => [
+              line(`  ${pad(`${s.port}/${s.proto}`, 9)}${pad(s.name, 15)}${s.version}`),
+              line(`           ${s.banner}`, 'muted'),
+            ]),
+        ],
+        cold: { noise: ColdEngine.noiseCost('netstat') },
+      };
+
+    case 'users':
+    case 'id':
+    case 'who':
+      return {
+        lines: [
+          line('  UID    USER            SHELL', 'muted'),
+          ...image.users.map((u) =>
+            line(
+              `  ${pad(String(u.uid), 7)}${pad(u.name, 16)}${u.shell}` +
+                (u.note ? `   # ${u.note}` : ''),
+              u.note ? 'accent' : undefined,
+            ),
+          ),
+        ],
+        cold: { noise: ColdEngine.noiseCost('users') },
+      };
+
+    case 'uname':
+      return { lines: [line(`Linux ${image.hostname} ${image.kernel} — ${image.os}`)] };
+    case 'hostname':
+      return { lines: [line(image.hostname)] };
+    case 'whoami':
+      return {
+        lines: [line('nobody. this is a copy — you are not on the box yet.', 'muted')],
+      };
+
+    case 'evidence':
+    case 'notes': {
+      const out = ColdEngine.outcomeFor(image.chain, found);
+      if (found.length === 0) {
+        return {
+          lines: [
+            line(`0 / ${out.total} flaws logged`, 'muted'),
+            line('Start where the host advertises itself: `netstat`, `ps`, then', 'muted'),
+            line('`ls` whatever they point at.', 'muted'),
+          ],
+        };
+      }
+      const lines: ShellLine[] = [line(`${out.found} / ${out.total} flaws logged`, 'accent')];
+      for (const l of image.chain) {
+        if (!found.includes(l.id)) continue;
+        lines.push(line(`  ◈ ${l.label}  (${l.path})`, 'primary'));
+        lines.push(line(`    ${l.fact}`, 'muted'));
+      }
+      // Open leads: a token in hand whose artifact you have not read yet.
+      const leads = image.chain.filter(
+        (l, i) =>
+          found.includes(l.id) &&
+          l.yields &&
+          image.chain[i + 1] &&
+          !found.includes(image.chain[i + 1]!.id),
+      );
+      if (leads.length > 0) {
+        lines.push(line(''));
+        for (const l of leads) lines.push(line(`  ▸ lead not followed: ${l.yields}`, 'accent'));
+      }
+      lines.push(line(''));
+      lines.push(
+        line(
+          out.tier === 'full'
+            ? '  chain complete — `exploit` to build the login.'
+            : `  \`exploit\` now would yield: ${out.tier.toUpperCase()}`,
+          out.tier === 'full' ? 'primary' : 'muted',
+        ),
+      );
+      return { lines };
+    }
+
+    case 'exploit':
+    case 'build': {
+      const out = ColdEngine.outcomeFor(image.chain, found);
+      if (out.tier === 'fail') {
+        return {
+          lines: [
+            line(`exploit: ${out.found} / ${out.total} flaws — not enough to chain.`, 'danger'),
+            line('You need at least half of them. `evidence` shows what you have.', 'muted'),
+          ],
+        };
+      }
+      return { lines: [], cold: { exploit: true } };
+    }
+
+    case 'clear':
+    case 'cls':
+      return { lines: [], clear: true };
+
+    case 'exit':
+    case 'quit':
+    case 'disconnect':
+    case 'logout':
+      return { lines: [line('closing the image…', 'muted')], disconnect: true };
+
+    case 'sudo':
+      return {
+        lines: [line('sudo: this is a disk image. there is nothing to escalate to.', 'muted')],
+      };
+    case 'rm':
+      return { lines: [line('rm: the image is read-only. it is a copy.', 'danger')] };
+    case 'echo':
+      return { lines: [line(args.join(' '))] };
+    case '':
+      return { lines: [] };
+    default:
+      return { lines: [line(`${cmd}: command not found — type 'help'`, 'danger')] };
+  }
+}
+
 // ── tab completion ──────────────────────────────────────────────────────────
 
 // The commands each mode offers to Tab-completion. Kept beside the switch
@@ -700,8 +1056,26 @@ export const REMOTE_COMMANDS = [
   'logs', 'last', 'whoami', 'hostname', 'pwd', 'id', 'clear', 'cls',
   'disconnect', 'exit', 'logout', 'sudo', 'rm', 'echo',
 ];
+/**
+ * The offline image's verbs. Separate from both other sets on purpose: this is
+ * somebody else's machine, so none of the gateway's conveniences — and none of
+ * the previous owner's debug hooks — are reachable from here. A test asserts
+ * that completion in this mode offers nothing from the other two lists.
+ */
+export const COLD_COMMANDS = [
+  'help', 'ls', 'dir', 'cd', 'pwd', 'cat', 'less', 'more', 'strings', 'grep',
+  'find', 'ps', 'top', 'netstat', 'ss', 'services', 'users', 'id', 'who',
+  'uname', 'hostname', 'whoami', 'evidence', 'notes', 'exploit', 'build',
+  'clear', 'cls', 'echo', 'sudo', 'rm', 'exit', 'quit', 'disconnect', 'logout',
+];
+
 // Commands whose argument is a filename — completed against the file table.
 const FILE_ARG_COMMANDS = new Set(['cat', 'less', 'more', 'download', 'get', 'cp', 'scp']);
+
+/** Cold-mode commands whose argument is a path in the image. */
+const COLD_PATH_COMMANDS = new Set([
+  'cat', 'less', 'more', 'strings', 'cd', 'ls', 'dir', 'find',
+]);
 
 export interface ShellCompletion {
   /** The input line after applying the best completion (unchanged if none). */
@@ -722,6 +1096,28 @@ function commonPrefix(items: string[]): string {
 }
 
 /**
+ * Path candidates inside an image. Absolute words complete against the whole
+ * tree; a bare word completes against the working directory, which is what a
+ * shell does and what muscle memory expects.
+ */
+function coldPathMatches(image: SystemImage, cwd: string, word: string): string[] {
+  const absolute = word.startsWith('/');
+  const all = [
+    ...ColdEngine.allDirs(image).filter((d) => d !== '/').map((d) => `${d}/`),
+    ...image.files.map((f) => f.path),
+  ];
+  if (absolute) return all.filter((p) => p.toLowerCase().startsWith(word.toLowerCase()));
+
+  const base = cwd === '/' ? '' : cwd;
+  return all
+    .filter((p) => p.startsWith(`${base}/`))
+    .map((p) => p.slice(base.length + 1))
+    // One level only — a listing, not the whole subtree.
+    .filter((rest) => !rest.slice(0, -1).includes('/'))
+    .filter((rest) => rest.toLowerCase().startsWith(word.toLowerCase()));
+}
+
+/**
  * The raw completion candidates for the word under the cursor, plus the
  * verbatim `head` of the line to prepend when applying one. This is the
  * primitive both `complete` (prefix-style) and the UI's Tab/Shift+Tab menu
@@ -732,7 +1128,8 @@ function candidatesFor(
   ctx: ShellContext,
 ): { head: string; word: string; matches: string[] } {
   const remote = ctx.mode === 'remote' && !!ctx.server;
-  const commands = remote ? REMOTE_COMMANDS : GATEWAY_COMMANDS;
+  const cold = ctx.mode === 'cold' && !!ctx.image;
+  const commands = cold ? COLD_COMMANDS : remote ? REMOTE_COMMANDS : GATEWAY_COMMANDS;
 
   // Split the line into the verbatim head and the word under the cursor.
   const word = input.match(/(\S*)$/)![1]!;
@@ -744,6 +1141,11 @@ function candidatesFor(
   let matches: string[];
   if (completingCommand) {
     matches = commands.filter((c) => c.startsWith(lower));
+  } else if (cold) {
+    // Paths, resolved against the working directory so `cat .e<Tab>` behaves.
+    matches = COLD_PATH_COMMANDS.has(firstToken.toLowerCase())
+      ? coldPathMatches(ctx.image!, ctx.cold?.cwd ?? '/', word)
+      : [];
   } else if (FILE_ARG_COMMANDS.has(firstToken.toLowerCase())) {
     const files = remote
       ? FileSystemEngine.filesFor(ctx.server!)
@@ -840,7 +1242,7 @@ export const ShellEngine = {
     // A miss returns null and falls straight through to the switch below, so an
     // unrecognised code is answered with the ordinary `command not found` and
     // cannot be told apart from nonsense.
-    if (ctx.mode !== 'remote') {
+    if (ctx.mode === 'gateway') {
       const hook = CheatEngine.resolve(input);
       if (hook) {
         const outcome = useCheatStore.getState().applyCheat(hook);
@@ -859,6 +1261,9 @@ export const ShellEngine = {
     const cmd = (tokens[0] ?? '').toLowerCase();
     const args = tokens.slice(1);
     if (ctx.mode === 'remote' && ctx.server) return runRemote(cmd, args, ctx.server);
+    if (ctx.mode === 'cold' && ctx.image && ctx.cold) {
+      return runCold(cmd, args, ctx.image, ctx.cold);
+    }
     return runGateway(cmd, args);
   },
 

@@ -37,6 +37,13 @@ export interface Settings {
    * and leaves every text response, and every consequence, exactly as it was.
    */
   screenEffects: boolean;
+  /**
+   * The Cold Approach — the expert path onto a target. Off by default and
+   * never required: it adds a door, it does not change the one that is already
+   * there. Its own axis rather than a difficulty setting, because wanting to
+   * enumerate a host by hand is a taste, not a skill bracket.
+   */
+  coldApproach: boolean;
 }
 
 /**
@@ -78,6 +85,9 @@ export function defaultSettings(): Settings {
     // Follows reduced motion on a fresh install, then diverges the moment the
     // player touches either one.
     screenEffects: !rm,
+    // Opt-in. A player who never turns it on plays exactly the game they
+    // already had.
+    coldApproach: false,
   };
 }
 
@@ -119,6 +129,10 @@ export function parseSettings(raw: string | null): Settings {
         typeof obj.screenEffects === 'boolean'
           ? obj.screenEffects
           : base.screenEffects,
+      coldApproach:
+        typeof obj.coldApproach === 'boolean'
+          ? obj.coldApproach
+          : base.coldApproach,
     };
   } catch {
     return base;
@@ -137,6 +151,7 @@ export function serializeSettings(s: Settings): string {
     defaultSpeed: s.defaultSpeed,
     hapticsEnabled: s.hapticsEnabled,
     screenEffects: s.screenEffects,
+    coldApproach: s.coldApproach,
   });
 }
 
