@@ -110,6 +110,11 @@ export const useCheatStore = create<CheatState>((set, get) => ({
       }));
     }
 
+    // The board arrives on the first hook the player ever lands, whatever it
+    // was. Delivery is idempotent on the far side, so this is safe to call on
+    // every hook rather than only on the first.
+    useGameStore.getState().deliverCheatBoardMail();
+
     useUIStore.getState().pushToast({
       kind: 'event',
       title: `HOOK — ${def.code.toUpperCase()}`,

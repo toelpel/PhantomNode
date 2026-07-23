@@ -156,6 +156,12 @@ export function MailView() {
               <span className="text-muted"> — saved to tracker.exe</span>
             </div>
           )}
+          {selected.attachmentBoard && (
+            <div className="text-[10px] text-[#e0a020] mt-1">
+              ⌂ hardware attached: PHANTOM DEBUG BOARD
+              <span className="text-muted"> — installed itself</span>
+            </div>
+          )}
         </div>
 
         <pre className="text-text whitespace-pre-wrap font-mono type-body leading-relaxed mb-4">

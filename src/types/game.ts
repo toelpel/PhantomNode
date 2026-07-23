@@ -149,6 +149,12 @@ export interface MailItem {
    * gets you the track, and the attachment line in the body is honest.
    */
   attachmentTrackId?: string;
+  /**
+   * The PHANTOM DEBUG BOARD rides along on this mail. Installed when the player
+   * OPENS it, never when it lands — the body says the hardware installs on
+   * open, so it had better.
+   */
+  attachmentBoard?: boolean;
   /** Set on the employer request mail once the correct payload was delivered. */
   delivered?: boolean;
 }
