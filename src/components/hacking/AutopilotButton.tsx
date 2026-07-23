@@ -28,15 +28,7 @@ export function AutopilotButton({ eligibility, onEngage }: AutopilotButtonProps)
     setEngaged(true);
     SoundEngine.autopilotEngage();
     if (eligibility.tracePenalty > 0) {
-      const s = useNetworkStore.getState().session;
-      if (s) {
-        useNetworkStore.setState({
-          session: {
-            ...s,
-            traceProgress: Math.min(100, s.traceProgress + eligibility.tracePenalty),
-          },
-        });
-      }
+      useNetworkStore.getState().bumpTrace(eligibility.tracePenalty);
     }
   }, [eligibility.mode, eligibility.tracePenalty, engaged]);
 

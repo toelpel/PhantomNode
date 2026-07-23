@@ -45,6 +45,13 @@ export function useKonamiSequence(enabled = true) {
     };
 
     window.addEventListener('keydown', handler);
-    return () => window.removeEventListener('keydown', handler);
+    return () => {
+      window.removeEventListener('keydown', handler);
+      // Drop a half-entered sequence when the listener goes away. Without this
+      // the buffer survives a hack overlay or an identity reset, and four
+      // presses from before the interruption would combine with six after it
+      // into a match — the same ten keys, but not the same gesture.
+      buffer.current = [];
+    };
   }, [enabled]);
 }

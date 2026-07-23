@@ -416,7 +416,15 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
     return RivalEngine.etaTicks(hops, npc.progress);
   },
 
-  bumpTrace: (n) =>
+  bumpTrace: (n) => {
+    // Every discrete trace penalty in the game funnels through here — fumbled
+    // proxy glyphs, timed-out layers, password misses, wrong AccessTerminal
+    // records, download and deed spikes, sentinel surges, LAN honeypots. So
+    // this is the one place the immunity hook has to hold, and freezing only
+    // the per-tick climb in `tickTrace` was not enough: a player watching
+    // "the trace stops climbing" saw it go 0 → 40% while the window was open,
+    // because none of those penalties are per-tick.
+    if (useCheatStore.getState().isTraceImmune(get().currentTick)) return;
     set((s) => {
       if (!s.session) return s;
       return {
@@ -425,7 +433,8 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
           traceProgress: Math.min(100, s.session.traceProgress + n),
         },
       };
-    }),
+    });
+  },
 
   feedSentinel: (tell) => {
     const s = get().session;
