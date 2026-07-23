@@ -1,8 +1,10 @@
 import { useUIStore } from '../../store/uiStore';
+import { useCheatStore } from '../../store/cheatStore';
 import { ACHIEVEMENTS } from '../../engine/Achievements';
 import { Icon } from '../ui/Icon';
 import { AppHeader, HeaderPill } from '../ui/AppHeader';
 import { BarMeter } from '../ui/Meter';
+import { SaveMarkBadge } from '../ui/SaveMark';
 
 /**
  * The trophy case. Renders the full achievement catalog against the player's
@@ -13,6 +15,7 @@ import { BarMeter } from '../ui/Meter';
  */
 export function Achievements() {
   const unlocked = useUIStore((s) => s.achievements);
+  const mark = useCheatStore((s) => s.mark);
   const unlockedSet = new Set(unlocked);
 
   const earnedCount = ACHIEVEMENTS.filter((a) => unlockedSet.has(a.id)).length;
@@ -109,8 +112,11 @@ export function Achievements() {
         })}
       </div>
 
-      <div className="border-t border-border pt-2 mt-2 text-[10px] text-muted tracking-widest">
-        Trophies are per identity — a fresh gateway starts the case empty.
+      <div className="border-t border-border pt-2 mt-2 text-[10px] text-muted tracking-widest flex items-center justify-between gap-3">
+        <span>Trophies are per identity — a fresh gateway starts the case empty.</span>
+        {/* The mark sits next to the trophies deliberately: they are still
+            unlocking, which is what "soft" means. */}
+        <SaveMarkBadge mark={mark} />
       </div>
     </div>
   );

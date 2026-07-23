@@ -245,3 +245,25 @@ describe('cheatStore — economy and world effects', () => {
     }
   });
 });
+
+describe('the mark is soft', () => {
+  beforeEach(() => {
+    useCheatStore.getState().reset();
+    useUIStore.setState({ achievements: [], toasts: [] });
+  });
+
+  it('trophies keep unlocking after a run is marked', async () => {
+    // "Soft" is the whole design. If cheating ever confiscated the things a
+    // player earned honestly beforehand, the mark would stop being bookkeeping
+    // and start being a punishment.
+    const { checkAchievements } = await import('../engine/Achievements');
+    useCheatStore.getState().applyCheat(god);
+    expect(useCheatStore.getState().mark).toBe('compromised');
+
+    usePlayerStore.setState({ totalHacks: 12 });
+    checkAchievements();
+
+    expect(useUIStore.getState().achievements).toContain('first_blood');
+    expect(useUIStore.getState().achievements).toContain('veteran');
+  });
+});

@@ -117,12 +117,22 @@ function runGateway(cmd: string, args: string[]): ShellResult {
     case 'status':
     case 'rep': {
       const tier = ratingTier(p.rating);
+      // The mark is stated here as well as in the load list and the trophy
+      // case. One screen is a place a player does not look, and `status` is
+      // where you ask the machine what state it is in.
+      const mark = CheatEngine.markLabel(useCheatStore.getState().mark);
       return {
         lines: [
           line(`identity   phantom`, 'muted'),
           line(`rating     ${p.rating}  (${tier})`, 'accent'),
           line(`faction    ${factionLabel(p.faction)}`),
           line(`hacks      ${p.totalHacks} · trace-escapes ${p.totalTraceEscapes}`, 'muted'),
+          ...(mark
+            ? [
+                line(`integrity  ${mark}`, 'egg'),
+                line(`           nothing is disabled. it is a record, not a penalty.`, 'muted'),
+              ]
+            : []),
         ],
       };
     }

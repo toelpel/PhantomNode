@@ -6,6 +6,7 @@ import { useUIStore } from '../../store/uiStore';
 import { Persistence, type SlotMeta } from '../../engine/Persistence';
 import { SoundEngine } from '../../engine/SoundEngine';
 import { getDefaultSpeed } from '../../store/settings';
+import { SaveMarkBadge } from '../ui/SaveMark';
 
 /**
  * Gateway power-on screen. Rendered when `appScreen === 'menu'`. All session
@@ -199,6 +200,7 @@ function SlotRow({
         <div className="type-data text-primary truncate">{slot.name}</div>
         <div className="type-micro text-muted tracking-wide">
           DAY {slot.dayCount} · ¢{slot.credits.toLocaleString()} · RTG {slot.rating}
+          <SaveMarkBadge mark={slot.mark} prefix=" · " />
         </div>
       </div>
       <span

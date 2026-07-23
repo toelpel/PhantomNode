@@ -39,6 +39,15 @@ export interface SlotMeta {
   credits: number;
   rating: number;
   faction: ReturnType<typeof usePlayerStore.getState>['faction'];
+  /**
+   * Whether this run used the previous owner's debug hooks.
+   *
+   * Carried on the metadata rather than read from the blob so the load list can
+   * badge a slot without parsing the payload — a player should be able to tell
+   * an honest run from a sandbox run BEFORE loading one. Absent on pre-hook
+   * slots, which read as clean.
+   */
+  mark?: SaveMark;
 }
 
 interface SlotManifest {
@@ -362,6 +371,7 @@ function metaFromBlob(
     credits: blob.game.credits,
     rating: blob.player.rating,
     faction: blob.player.faction,
+    mark: blob.cheats?.mark ?? 'clean',
   };
 }
 

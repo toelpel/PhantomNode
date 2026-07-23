@@ -504,3 +504,41 @@ describe('the previous owner\'s debug hooks', () => {
     expect(useCheatStore.getState().mark).toBe('clean');
   });
 });
+
+describe('the mark on the load list', () => {
+  it('rides on slot metadata, so the list can badge without parsing a blob', () => {
+    useCheatStore.setState({ mark: 'compromised', usedCodeIds: ['motherlode'] });
+    const id = Persistence.createSlot('Sandbox');
+
+    const meta = Persistence.listSlots().find((s) => s.id === id)!;
+    expect(meta.mark).toBe('compromised');
+  });
+
+  it('reads clean for a run that never touched a hook', () => {
+    useCheatStore.getState().reset();
+    const id = Persistence.createSlot('Honest');
+    expect(Persistence.listSlots().find((s) => s.id === id)!.mark).toBe('clean');
+  });
+
+  it('a pre-hook slot lists as clean rather than undefined-looking', () => {
+    useCheatStore.getState().reset();
+    const id = Persistence.createSlot('Old');
+    const raw = JSON.parse(Persistence.exportSlot(id));
+    delete raw.cheats;
+    const imported = Persistence.importSlot(JSON.stringify(raw), 'Old');
+    expect(Persistence.listSlots().find((s) => s.id === imported)!.mark).toBe('clean');
+  });
+
+  it('the mark is permanent for a save — playing on cannot launder it', () => {
+    useCheatStore.getState().reset();
+    useCheatStore.setState({ mark: 'compromised' });
+    const id = Persistence.createSlot('Run');
+
+    // Play on honestly, save again over the same slot.
+    Persistence.save(id);
+
+    expect(Persistence.listSlots().find((s) => s.id === id)!.mark).toBe('compromised');
+    expect(Persistence.load(id)).toBe(true);
+    expect(useCheatStore.getState().mark).toBe('compromised');
+  });
+});

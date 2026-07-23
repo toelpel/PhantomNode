@@ -26,6 +26,12 @@ const MARK_FOR_CLASS: Record<CheatClass, SaveMark> = {
   god: 'compromised',
 };
 
+const MARK_LABEL: Record<SaveMark, string | null> = {
+  clean: null,
+  assisted: '◇ ASSISTED',
+  compromised: '◆ COMPROMISED',
+};
+
 export const CheatEngine = {
   /**
    * Lower-case, trim, collapse internal runs of whitespace. `IDDQD`,
@@ -53,6 +59,19 @@ export const CheatEngine = {
   /** The mark a class earns. Cosmetic hooks earn none. */
   markFor(cls: CheatClass): SaveMark {
     return MARK_FOR_CLASS[cls];
+  },
+
+  /**
+   * How a mark is written, wherever it is stated. Lives here rather than in a
+   * component so the load list, the trophy case and the shell cannot drift
+   * apart in wording — and so the shell can read it without pulling a `.tsx`
+   * into the engine's module graph.
+   *
+   * A clean run returns null and renders nothing. The absence IS the honest
+   * state; badging it "CLEAN" would turn a quiet default into a boast.
+   */
+  markLabel(mark: SaveMark | undefined): string | null {
+    return MARK_LABEL[mark ?? 'clean'];
   },
 
   /**

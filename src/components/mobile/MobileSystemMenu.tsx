@@ -6,6 +6,7 @@ import { useMobileStore } from '../../store/mobileStore';
 import { SoundEngine } from '../../engine/SoundEngine';
 import { Persistence, type SlotMeta } from '../../engine/Persistence';
 import { NodeTransferPanel } from '../os/NodeTransferPanel';
+import { SaveMarkBadge } from '../ui/SaveMark';
 
 const SPEEDS = [1, 2, 4] as const;
 
@@ -151,6 +152,7 @@ export function MobileSystemMenu() {
                       </span>
                       <span className="type-micro text-muted tracking-wide">
                         DAY {s.dayCount} · ¢{s.credits.toLocaleString()} · RTG {s.rating}
+                        <SaveMarkBadge mark={s.mark} prefix=" · " />
                       </span>
                     </span>
                     <span className="type-micro text-accent tracking-widest ml-2 shrink-0">

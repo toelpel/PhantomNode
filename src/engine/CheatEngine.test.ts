@@ -174,3 +174,17 @@ describe('cheat catalog — integrity', () => {
     expect(cheatById('no-such-hook')).toBeUndefined();
   });
 });
+
+describe('CheatEngine — how a mark is written', () => {
+  it('says nothing at all for a clean run', () => {
+    // The absence IS the honest state. Badging it "CLEAN" would turn a quiet
+    // default into a boast.
+    expect(CheatEngine.markLabel('clean')).toBeNull();
+    expect(CheatEngine.markLabel(undefined)).toBeNull();
+  });
+
+  it('names the two marks that were earned', () => {
+    expect(CheatEngine.markLabel('assisted')).toMatch(/ASSISTED/);
+    expect(CheatEngine.markLabel('compromised')).toMatch(/COMPROMISED/);
+  });
+});
