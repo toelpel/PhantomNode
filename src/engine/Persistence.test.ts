@@ -6,6 +6,7 @@ import { usePlayerStore } from '../store/playerStore';
 import { useNetworkStore } from '../store/networkStore';
 import { useUIStore } from '../store/uiStore';
 import { useNemesisStore } from '../store/nemesisStore';
+import { useCheatStore } from '../store/cheatStore';
 
 // ── Deterministic fixtures ───────────────────────────────────────────────────
 
@@ -451,5 +452,93 @@ describe('back-compat methods', () => {
     Persistence.createSlot('X');
     Persistence.clear();
     expect(Persistence.hasSave()).toBe(false);
+  });
+});
+
+// ── debug hooks ──────────────────────────────────────────────────────────────
+
+describe('the previous owner\'s debug hooks', () => {
+  it('round-trips used hooks, board state and the mark', () => {
+    useCheatStore.setState({
+      usedCodeIds: ['xyzzy', 'motherlode'],
+      boardInstalled: true,
+      mark: 'compromised',
+    });
+    const id = Persistence.createSlot('Sandbox');
+
+    useCheatStore.getState().reset();
+    expect(Persistence.load(id)).toBe(true);
+
+    expect(useCheatStore.getState().usedCodeIds).toEqual(['xyzzy', 'motherlode']);
+    expect(useCheatStore.getState().boardInstalled).toBe(true);
+    expect(useCheatStore.getState().mark).toBe('compromised');
+  });
+
+  it('restores a pre-hook save as an unmarked run with nothing used', () => {
+    // An old save is not retroactively accused of something it never did.
+    useCheatStore.getState().reset();
+    const id = Persistence.createSlot('Old');
+    const raw = JSON.parse(Persistence.exportSlot(id));
+    delete raw.cheats;
+
+    // Dirty the live store, then load the hook-less blob over it.
+    useCheatStore.setState({
+      usedCodeIds: ['motherlode'],
+      boardInstalled: true,
+      mark: 'compromised',
+    });
+    const imported = Persistence.importSlot(JSON.stringify(raw), 'Old (no hooks)');
+    expect(Persistence.load(imported)).toBe(true);
+
+    expect(useCheatStore.getState().usedCodeIds).toEqual([]);
+    expect(useCheatStore.getState().boardInstalled).toBe(false);
+    expect(useCheatStore.getState().mark).toBe('clean');
+  });
+
+  it('does not inherit the outgoing run\'s mark across a load', () => {
+    useCheatStore.getState().reset();
+    const clean = Persistence.createSlot('Honest');
+
+    useCheatStore.setState({ mark: 'compromised', usedCodeIds: ['motherlode'] });
+    expect(Persistence.load(clean)).toBe(true);
+    expect(useCheatStore.getState().mark).toBe('clean');
+  });
+});
+
+describe('the mark on the load list', () => {
+  it('rides on slot metadata, so the list can badge without parsing a blob', () => {
+    useCheatStore.setState({ mark: 'compromised', usedCodeIds: ['motherlode'] });
+    const id = Persistence.createSlot('Sandbox');
+
+    const meta = Persistence.listSlots().find((s) => s.id === id)!;
+    expect(meta.mark).toBe('compromised');
+  });
+
+  it('reads clean for a run that never touched a hook', () => {
+    useCheatStore.getState().reset();
+    const id = Persistence.createSlot('Honest');
+    expect(Persistence.listSlots().find((s) => s.id === id)!.mark).toBe('clean');
+  });
+
+  it('a pre-hook slot lists as clean rather than undefined-looking', () => {
+    useCheatStore.getState().reset();
+    const id = Persistence.createSlot('Old');
+    const raw = JSON.parse(Persistence.exportSlot(id));
+    delete raw.cheats;
+    const imported = Persistence.importSlot(JSON.stringify(raw), 'Old');
+    expect(Persistence.listSlots().find((s) => s.id === imported)!.mark).toBe('clean');
+  });
+
+  it('the mark is permanent for a save — playing on cannot launder it', () => {
+    useCheatStore.getState().reset();
+    useCheatStore.setState({ mark: 'compromised' });
+    const id = Persistence.createSlot('Run');
+
+    // Play on honestly, save again over the same slot.
+    Persistence.save(id);
+
+    expect(Persistence.listSlots().find((s) => s.id === id)!.mark).toBe('compromised');
+    expect(Persistence.load(id)).toBe(true);
+    expect(useCheatStore.getState().mark).toBe('compromised');
   });
 });

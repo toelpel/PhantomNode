@@ -42,6 +42,8 @@ import {
 } from '../engine/IrcEngine';
 import { beatFor as musicMailBeatFor } from '../engine/MusicMail';
 import { trackById } from '../engine/MusicLibrary';
+import { CHEAT_BOARD_MAIL } from '../engine/CheatBoardMail';
+import { useCheatStore } from './cheatStore';
 
 interface GameState {
   clock: GameClock;
@@ -146,6 +148,14 @@ interface GameState {
    * owned" is a persisted, reload-proof record that the beat has fired.
    */
   deliverMusicMail: () => void;
+
+  /**
+   * Post the previous owner's board mail, if it has not gone out yet.
+   *
+   * Fired from the first hook a player ever lands. Idempotent on the persisted
+   * install flag, so a reload cannot re-deliver it.
+   */
+  deliverCheatBoardMail: () => void;
 
   /** internal — bridges networkStore completion into mission system */
   completeMissionFromHack: (c: {
@@ -939,11 +949,40 @@ export const useGameStore = create<GameState>((set, get) => ({
     });
   },
 
+  deliverCheatBoardMail: () => {
+    // The install flag IS the "already fired" record — the mail is the board's
+    // only source, so this is reload-proof without a second save field.
+    if (useCheatStore.getState().boardInstalled) return;
+    if (get().mail.some((m) => m.attachmentBoard)) return;
+    get().addMail({
+      ...CHEAT_BOARD_MAIL,
+      read: false,
+      attachmentBoard: true,
+    });
+    useUIStore.getState().pushToast({
+      kind: 'info',
+      title: 'MAIL — ATTACHMENT',
+      body: 'Someone who is not around any more sent you hardware. Open it.',
+      ttl: 6000,
+    });
+  },
+
   markMailRead: (id) => {
     const mail = get().mail.find((m) => m.id === id);
     set((s) => ({
       mail: s.mail.map((m) => (m.id === id ? { ...m, read: true } : m)),
     }));
+    // Opening the board mail is what installs the board. The body promises the
+    // hardware installs on open; this is the promise being kept.
+    if (mail?.attachmentBoard && !useCheatStore.getState().boardInstalled) {
+      useCheatStore.getState().installBoard();
+      useUIStore.getState().pushToast({
+        kind: 'success',
+        title: 'PHANTOM DEBUG BOARD — INSTALLED',
+        body: 'It found the free slot on its own. The hook list is in your trophy case.',
+        ttl: 6500,
+      });
+    }
     // Opening a mail with a release attached is what saves it. The body says
     // "attachment saved on open", so it had better be true.
     const trackId = mail?.attachmentTrackId;
@@ -1014,6 +1053,13 @@ export const useGameStore = create<GameState>((set, get) => ({
     BrokerMarket.reset();
     // The relay log is ephemeral per identity too.
     useIrcStore.getState().reset();
+    // The hooks are per identity — a fresh gateway starts unmarked with an
+    // empty board, exactly like the trophy case beside it.
+    useCheatStore.getState().reset();
+    // And the built-file shelves go with them: the hint layer reads what the
+    // player has yet to find, so a new run must re-roll its notes rather than
+    // inherit the outgoing agent's.
+    FileSystemEngine.clearCache();
     set({
       clock: { tick: 0, speed: 1, paused: false },
       credits: 5000,

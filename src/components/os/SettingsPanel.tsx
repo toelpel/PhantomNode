@@ -6,6 +6,7 @@ import { Persistence, type SlotMeta } from '../../engine/Persistence';
 import { ConfirmDialog } from './ConfirmDialog';
 import { NodeTransferPanel } from './NodeTransferPanel';
 import type { GameSpeed } from '../../store/settings';
+import { SaveMarkBadge } from '../ui/SaveMark';
 
 /**
  * Global Settings panel. Rendered once in App.tsx, gated on uiStore.settingsOpen
@@ -540,6 +541,7 @@ function SessionsTab() {
                         <div className="type-micro text-muted tracking-wide mt-0.5">
                           DAY {slot.dayCount} · ¢{slot.credits.toLocaleString()} · RTG{' '}
                           {slot.rating} · {fmtDate(slot.updatedAt)}
+                          <SaveMarkBadge mark={slot.mark} prefix=" · " />
                         </div>
                       </div>
                       <span

@@ -113,6 +113,12 @@ export interface HackSession {
    *  bypass phases (Connecting jumps straight to `access`). */
   skipBypass: boolean;
   /**
+   * Proxy layers this breach does not have to break, spent at connect from a
+   * banked debug hook. Distinct from `skipBypass`, which removes the front door
+   * entirely — this only thins it. Absent on pre-hook saves.
+   */
+  proxyLayersSkipped?: number;
+  /**
    * Hops that ran under another operator's cover traffic when this session
    * started. Captured at connect time — the agents have wandered off by the
    * time you disconnect — so completion can keep those hops out of the FSB's

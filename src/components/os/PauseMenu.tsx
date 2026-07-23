@@ -3,6 +3,7 @@ import { Wordmark } from '../ui/Wordmark';
 import { useUIStore } from '../../store/uiStore';
 import { Persistence, type SlotMeta } from '../../engine/Persistence';
 import { SoundEngine } from '../../engine/SoundEngine';
+import { SaveMarkBadge } from '../ui/SaveMark';
 
 /**
  * In-game pause menu (GS-Slice 3, issue #17). Rendered as a full-screen
@@ -192,6 +193,7 @@ function SlotRow({
         <div className="type-data text-primary truncate">{slot.name}</div>
         <div className="type-micro text-muted tracking-wide">
           DAY {slot.dayCount} · ¢{slot.credits.toLocaleString()} · RTG {slot.rating}
+          <SaveMarkBadge mark={slot.mark} prefix=" · " />
         </div>
       </div>
       <span

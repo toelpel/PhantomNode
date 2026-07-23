@@ -34,6 +34,7 @@ import { DiscoveryEngine } from '../engine/DiscoveryEngine';
 import { usePlayerStore } from './playerStore';
 import { useUIStore } from './uiStore';
 import { useGameStore } from './gameStore';
+import { useCheatStore } from './cheatStore';
 
 const MAX_ROUTE_LENGTH = 8;
 
@@ -205,6 +206,8 @@ interface NetworkState {
    */
   decayHardening: () => void;
   discoverServer: (id: string) => void;
+  /** Reveal every host on the wire in one write. */
+  revealAllServers: () => void;
   /** Park a node at a player-chosen spot on the NetMap. */
   setServerPosition: (id: string, x: number, y: number) => void;
   /** Drop every hand-placed position and fall back to the stock layout. */
@@ -638,6 +641,20 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
     SoundEngine.scannerComplete();
   },
 
+  /**
+   * Lift the discovery fog off everything at once.
+   *
+   * Deliberately not a loop over `discoverServer`: that fires the scanner
+   * chime per host, and two dozen of them stacked on one frame is a noise
+   * incident rather than a reveal. One state write, one sound.
+   */
+  revealAllServers: () => {
+    const all = get().servers.map((s) => s.id);
+    if (all.length === get().discoveredServerIds.length) return;
+    set({ discoveredServerIds: all });
+    SoundEngine.scannerComplete();
+  },
+
   setServerPosition: (id, x, y) => {
     // Ignore unknown ids so a stale drag can never conjure a phantom entry.
     if (!get().servers.some((srv) => srv.id === id)) return;
@@ -782,6 +799,11 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
     // access. Skipping the hot mid-breach phases is its own trace discount.
     const skipBypass = BackdoorEngine.isLive(target.backdoor, currentTick);
 
+    // A banked layer skip is spent at connect, not at the proxy screen — the
+    // player commits to this breach, and bailing before the front door still
+    // costs the skip. Consuming here also keeps ProxyBreaker a pure reader.
+    const proxyLayersSkipped = useCheatStore.getState().consumeLayerSkip();
+
     // This target's personality — decides Sentinel presence / start heat here,
     // and (in later slices) the LAN gate and phishing wariness.
     const archetypeProfile = ArchetypeEngine.profileFor(target);
@@ -806,6 +828,7 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
       accessGranted: false,
       phaseProgress: 0,
       skipBypass,
+      proxyLayersSkipped,
       coveredHops,
       objectiveDone: false,
       // Whether this target fields an Adaptive Sentinel — and how hot it boots —
@@ -1137,6 +1160,12 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
     if (session.sentinel && tick < session.sentinel.surgeUntilTick) {
       rate *= SURGE_MULT;
     }
+    // One of the previous owner's hooks can freeze the climb outright.
+    // Deliberately read HERE and not folded into `session.traceSpeed` at
+    // connect: that value is frozen for the session, so a window baked into it
+    // would still be holding long after it expired — and the countdown the
+    // player is watching would be a lie.
+    if (useCheatStore.getState().isTraceImmune(tick)) rate = 0;
     const next = TraceEngine.tick(session.traceProgress, rate * delta);
     const state = get();
     if (next >= 40 && !state.warnedAt40) {
@@ -1199,13 +1228,31 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
     // to back-hack a hop and clean logs before gateway seizure.
     // Encryption silicon buys you time here too — this IS the trace against
     // your own gateway, which is what the hardware claims to resist.
-    const step =
-      TraceEngine.escalationStep(uncleaned) *
-      TraceEngine.encryptionMitigation(
-        usePlayerStore.getState().hardware.encryption,
-      );
+    // The immunity hook holds here too — this IS the trace, and freezing it
+    // only while connected would make the window stop meaning anything at the
+    // exact moment it matters most.
+    const immune = useCheatStore.getState().isTraceImmune(get().currentTick);
+    const step = immune
+      ? 0
+      : TraceEngine.escalationStep(uncleaned) *
+        TraceEngine.encryptionMitigation(
+          usePlayerStore.getState().hardware.encryption,
+        );
     const nextProgress = Math.min(100, trace.progress + step);
     if (nextProgress >= 100) {
+      // A banked life is spent instead of the gateway. It buys a second chance,
+      // not safety: the trace is shaken and the run continues, and the next
+      // seizure costs the box unless another life is banked.
+      if (useCheatStore.getState().consumeExtraLife()) {
+        set({ trace: { ...trace, progress: 0, active: false } });
+        useUIStore.getState().pushToast({
+          kind: 'event',
+          title: 'HOOK — LIFE SPENT',
+          body: 'The gateway should be gone. It is not. One fewer next time.',
+          ttl: 6000,
+        });
+        return;
+      }
       SoundEngine.gatewaySeized();
       set({
         trace: { ...trace, progress: 100, gatewaySeized: true, active: false },

@@ -12,6 +12,7 @@ import { initCloudSyncFromEnv } from './engine/CloudSync';
 import { useNetworkStore } from './store/networkStore';
 import { useScreenZoom } from './hooks/useScreenZoom';
 import { useIsMobile } from './hooks/useIsMobile';
+import { useKonamiSequence } from './hooks/useKonamiSequence';
 
 function openDefaultCockpit() {
   const open = useGameStore.getState().openWindow;
@@ -28,6 +29,9 @@ function openDefaultCockpit() {
 function App() {
   useScreenZoom();
   const isMobile = useIsMobile();
+  // The previous owner's one non-typed hook. Only while playing — entering it
+  // at the power-on menu would fire into a run that does not exist yet.
+  useKonamiSequence(useGameStore((s) => s.appScreen) === 'playing');
   const initGameClock = useGameStore((s) => s.initGameClock);
   const stopGameClock = useGameStore((s) => s.stopGameClock);
   const appScreen = useGameStore((s) => s.appScreen);

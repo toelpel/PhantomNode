@@ -1,8 +1,13 @@
+import { useState } from 'react';
 import { useUIStore } from '../../store/uiStore';
+import { useCheatStore } from '../../store/cheatStore';
 import { ACHIEVEMENTS } from '../../engine/Achievements';
+import { CHEATS } from '../../data/cheats';
+import { DebugHooks } from './DebugHooks';
 import { Icon } from '../ui/Icon';
 import { AppHeader, HeaderPill } from '../ui/AppHeader';
 import { BarMeter } from '../ui/Meter';
+import { SaveMarkBadge } from '../ui/SaveMark';
 
 /**
  * The trophy case. Renders the full achievement catalog against the player's
@@ -13,7 +18,16 @@ import { BarMeter } from '../ui/Meter';
  */
 export function Achievements() {
   const unlocked = useUIStore((s) => s.achievements);
+  const mark = useCheatStore((s) => s.mark);
+  const boardInstalled = useCheatStore((s) => s.boardInstalled);
+  const hooksFound = useCheatStore((s) => s.usedCodeIds.length);
   const unlockedSet = new Set(unlocked);
+
+  // The hooks tab does not exist until the board is in. A player who has never
+  // typed a code should see no trace of the system at all — discovery is the
+  // whole point, and a greyed-out tab is a spoiler with extra steps.
+  const [tab, setTab] = useState<'trophies' | 'hooks'>('trophies');
+  const showing = boardInstalled ? tab : 'trophies';
 
   const earnedCount = ACHIEVEMENTS.filter((a) => unlockedSet.has(a.id)).length;
   const nextUpId = ACHIEVEMENTS.find(
@@ -24,12 +38,42 @@ export function Achievements() {
 
   return (
     <div className="font-mono text-xs h-full flex flex-col">
-      <AppHeader title="Trophy Case">
-        <HeaderPill tone={earnedCount > 0 ? 'primary' : 'muted'}>
-          {earnedCount} / {total} UNLOCKED
-        </HeaderPill>
+      <AppHeader title={showing === 'hooks' ? 'Debug Hooks' : 'Trophy Case'}>
+        {showing === 'hooks' ? (
+          <HeaderPill tone={hooksFound > 0 ? 'primary' : 'muted'}>
+            {hooksFound} / {CHEATS.length} FOUND
+          </HeaderPill>
+        ) : (
+          <HeaderPill tone={earnedCount > 0 ? 'primary' : 'muted'}>
+            {earnedCount} / {total} UNLOCKED
+          </HeaderPill>
+        )}
       </AppHeader>
 
+      {boardInstalled && (
+        <div className="flex gap-0 mb-3 border-b border-border">
+          {(['trophies', 'hooks'] as const).map((t) => (
+            <button
+              key={t}
+              type="button"
+              onClick={() => setTab(t)}
+              className={[
+                'px-3 py-1.5 type-micro tracking-widest border-b-2 -mb-px transition-colors',
+                showing === t
+                  ? 'border-primary text-primary'
+                  : 'border-transparent text-muted hover:text-text',
+              ].join(' ')}
+            >
+              {t === 'trophies' ? 'TROPHIES' : 'DEBUG HOOKS'}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {showing === 'hooks' ? (
+        <DebugHooks />
+      ) : (
+        <>
       {/* Progress rail. The glow stays: this is light from an earned trophy,
           not a decorative depth shadow (CLAUDE.md §8a.14). */}
       <div className="flex items-center gap-2 mb-3">
@@ -109,9 +153,14 @@ export function Achievements() {
         })}
       </div>
 
-      <div className="border-t border-border pt-2 mt-2 text-[10px] text-muted tracking-widest">
-        Trophies are per identity — a fresh gateway starts the case empty.
+      <div className="border-t border-border pt-2 mt-2 text-[10px] text-muted tracking-widest flex items-center justify-between gap-3">
+        <span>Trophies are per identity — a fresh gateway starts the case empty.</span>
+        {/* The mark sits next to the trophies deliberately: they are still
+            unlocking, which is what "soft" means. */}
+        <SaveMarkBadge mark={mark} />
       </div>
+        </>
+      )}
     </div>
   );
 }

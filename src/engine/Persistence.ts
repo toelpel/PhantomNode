@@ -3,6 +3,8 @@ import { useNetworkStore } from '../store/networkStore';
 import { usePlayerStore } from '../store/playerStore';
 import { useUIStore } from '../store/uiStore';
 import { useNemesisStore } from '../store/nemesisStore';
+import { useCheatStore } from '../store/cheatStore';
+import type { SaveMark } from '../types/cheat';
 import { defaultStorage, type StorageLike } from './storage';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -37,6 +39,15 @@ export interface SlotMeta {
   credits: number;
   rating: number;
   faction: ReturnType<typeof usePlayerStore.getState>['faction'];
+  /**
+   * Whether this run used the previous owner's debug hooks.
+   *
+   * Carried on the metadata rather than read from the blob so the load list can
+   * badge a slot without parsing the payload — a player should be able to tell
+   * an honest run from a sandbox run BEFORE loading one. Absent on pre-hook
+   * slots, which read as clean.
+   */
+  mark?: SaveMark;
 }
 
 interface SlotManifest {
@@ -99,6 +110,21 @@ interface SaveBlob {
     mockedFinale: boolean;
     counterStrike: ReturnType<typeof useNemesisStore.getState>['counterStrike'];
     pendingNextSessionTraceMult: number | null;
+  };
+  /**
+   * The previous owner's debug hooks. Absent on pre-hook saves, which restore
+   * as an unmarked run with nothing used — an old save is not retroactively
+   * accused of something it never did.
+   */
+  cheats?: {
+    usedCodeIds: string[];
+    boardInstalled: boolean;
+    mark: SaveMark;
+    /** Live effect windows. Absolute ticks, so they survive a reload intact. */
+    traceImmuneUntilTick?: number | null;
+    extraLives?: number;
+    pendingLayerSkips?: number;
+    provokedGhost?: boolean;
   };
 }
 
@@ -178,6 +204,18 @@ function snapshot(): SaveBlob {
         mockedFinale: n.mockedFinale,
         counterStrike: n.counterStrike,
         pendingNextSessionTraceMult: n.pendingNextSessionTraceMult,
+      };
+    })(),
+    cheats: (() => {
+      const c = useCheatStore.getState();
+      return {
+        usedCodeIds: c.usedCodeIds,
+        boardInstalled: c.boardInstalled,
+        mark: c.mark,
+        traceImmuneUntilTick: c.traceImmuneUntilTick,
+        extraLives: c.extraLives,
+        pendingLayerSkips: c.pendingLayerSkips,
+        provokedGhost: c.provokedGhost,
       };
     })(),
   };
@@ -297,6 +335,20 @@ function restore(blob: AnyBlob): void {
         },
   );
 
+  // A save from before the hooks existed restores clean: nothing used, no
+  // board, unmarked. The mark accuses a run of something it did, so it must
+  // never be inherited or invented.
+  const c = blob.cheats;
+  useCheatStore.setState({
+    usedCodeIds: c?.usedCodeIds ?? [],
+    boardInstalled: !!c?.boardInstalled,
+    mark: c?.mark ?? 'clean',
+    traceImmuneUntilTick: c?.traceImmuneUntilTick ?? null,
+    extraLives: c?.extraLives ?? 0,
+    pendingLayerSkips: c?.pendingLayerSkips ?? 0,
+    provokedGhost: !!c?.provokedGhost,
+  });
+
   // Restore unlocked achievements BEFORE the next tick's checkAchievements()
   // runs — otherwise every earned trophy re-fires as a fresh toast on load.
   // Drop any stale toasts from the outgoing session so nothing bleeds across.
@@ -322,6 +374,7 @@ function metaFromBlob(
     credits: blob.game.credits,
     rating: blob.player.rating,
     faction: blob.player.faction,
+    mark: blob.cheats?.mark ?? 'clean',
   };
 }
 

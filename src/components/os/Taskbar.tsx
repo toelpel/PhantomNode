@@ -3,6 +3,8 @@ import type { AppType } from '../../types/game';
 import { useGameStore } from '../../store/gameStore';
 import { usePlayerStore } from '../../store/playerStore';
 import { useUIStore } from '../../store/uiStore';
+import { useCheatStore } from '../../store/cheatStore';
+import { CheatEngine } from '../../engine/CheatEngine';
 import { SoundEngine } from '../../engine/SoundEngine';
 import { Persistence } from '../../engine/Persistence';
 import { Icon, type IconName } from '../ui/Icon';
@@ -135,6 +137,26 @@ export function Taskbar() {
   const creditFlash = useValueFlash(credits);
   const repFlash = useValueFlash(rating);
   const heatFlash = useValueFlash(Math.round(heat));
+
+  // What the previous owner's hooks are currently holding open. Only one chip:
+  // the status cluster is already three readouts wide, and a live trace freeze
+  // is the one a player needs to see counting down. Banked lives and layer
+  // skips fall back to it when nothing is running.
+  const immuneUntil = useCheatStore((s) => s.traceImmuneUntilTick);
+  const extraLives = useCheatStore((s) => s.extraLives);
+  const layerSkips = useCheatStore((s) => s.pendingLayerSkips);
+  const immuneLeft = CheatEngine.remainingTicks(immuneUntil, tick);
+  const hookReadout = immuneLeft
+    ? {
+        value: `${immuneLeft}t`,
+        title: `Debug hook live — the trace is frozen for ${immuneLeft} more tick(s).`,
+      }
+    : extraLives || layerSkips
+      ? {
+          value: `${extraLives}L·${layerSkips}S`,
+          title: `Banked by the previous owner's hooks: ${extraLives} gateway seizure(s) survivable, ${layerSkips} security layer(s) skippable.`,
+        }
+      : null;
 
   const doSave = () => {
     SoundEngine.uiClick();
@@ -387,6 +409,18 @@ export function Taskbar() {
           pressure), credits second (it is the score), heat/rep are ambient
           until they matter. */}
       <div className="flex items-center gap-3 border-l border-border pl-3">
+        {/* A live debug hook reads out here rather than in the TraceHUD: that
+            instrument renders at exactly HUD_HEIGHT and the cockpit reserves
+            against the same constant, so an extra row there would overflow its
+            own box (CLAUDE.md — HUD_HEIGHT is self-enforcing). */}
+        {hookReadout && (
+          <Stat
+            label="HOOK"
+            value={hookReadout.value}
+            tone="warn"
+            title={hookReadout.title}
+          />
+        )}
         <Stat
           label="HEAT"
           value={Math.round(heat).toString().padStart(2, '0')}

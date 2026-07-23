@@ -4,6 +4,8 @@ import { PLACEHOLDER_RE } from '../types/fileContent';
 import { FILE_CONTENT_POOL } from '../data/fileContentPool.generated';
 import { mulberry32, hashString } from './rng';
 import { TRACKS } from '../data/tracks';
+import { CHEATS } from '../data/cheats';
+import { getUndiscoveredHooks } from './CheatEngine';
 
 type Rng = () => number;
 
@@ -302,6 +304,85 @@ TEMPLATES.mesh = TEMPLATES.isp;
 // so most players stumble onto at least one reference they recognise. A server
 // has at most one, chosen deterministically from its seed.
 
+// ── hints toward the previous owner's debug hooks ───────────────────────────
+//
+// Rare and deliberately oblique. A hint gestures at a code and NEVER contains
+// one — the remembering is the puzzle, and handing over the answer would delete
+// the feature it belongs to. Enforced by a test over the whole catalog.
+//
+// These are not the previous owner's notes. He wrote hooks into his own box;
+// these are other people's — a sysadmin's scratch file, a saved forum post,
+// somebody's 4am chat log left on a corporate share. The culture is what is
+// shared, which is why a nudge about a 1993 shooter turns up on a logistics
+// file server.
+//
+// They ride the easter-egg flag, so they inherit its exclusion from contract
+// objectives for free: `targetFileFor` filters on `!isEasterEgg && subject`,
+// and these have neither. That exclusion is load-bearing — a hint file must
+// never be deliverable as the wrong payload — so it is asserted directly
+// rather than assumed, the same way the music drops are.
+const HINT_CHANCE = 0.07;
+
+const HINT_WRAPPERS: { name: string; sizeKb: number; frame: (h: string) => string }[] = [
+  {
+    name: '_scratch_4am.txt',
+    sizeKb: 1,
+    frame: (h) => `notes to self, do not file\n${rule()}\n\n${h}\n\ni will remember it. i always say that.`,
+  },
+  {
+    name: 're_old_machines.eml',
+    sizeKb: 2,
+    frame: (h) =>
+      `> you asked what i meant about the doors\n${rule()}\n\n${h}\n\nthat is all you get. work for it like the rest of us did.`,
+  },
+  {
+    name: 'forum_thread_saved.txt',
+    sizeKb: 2,
+    frame: (h) =>
+      `[thread archived — 41 replies]\n${rule()}\n\nOP: does anyone else remember the old words?\n\nreply #12:\n  ${h}\n\nreply #13:\n  do not just post it. half the point is the remembering.`,
+  },
+  {
+    name: 'handover_notes.md',
+    sizeKb: 1,
+    frame: (h) =>
+      `# handover — read before you touch anything\n${rule()}\n\nthe box has doors in it. the last person who ran it was sentimental about naming them.\n\n${h}\n\nthat is the only one i worked out. good luck with the rest.`,
+  },
+];
+
+/**
+ * Roll a hint file, biased toward hooks the player has not found yet.
+ *
+ * The undiscovered set arrives through a module snapshot rather than a store
+ * import — see `CheatEngine.setUndiscoveredHooks` for why the file system must
+ * not reach into `cheatStore`.
+ */
+function hintFileFor(rng: () => number): ServerFile | undefined {
+  if (rng() >= HINT_CHANCE) return undefined;
+
+  const withHints = CHEATS.filter((c) => c.hints.length > 0);
+  if (withHints.length === 0) return undefined;
+  const undiscovered = new Set(getUndiscoveredHooks(withHints.map((c) => c.id)));
+  const pool = withHints.filter((c) => undiscovered.has(c.id));
+  const source = (pool.length > 0 ? pool : withHints)[
+    Math.floor(rng() * (pool.length > 0 ? pool.length : withHints.length))
+  ]!;
+
+  const hint = source.hints[Math.floor(rng() * source.hints.length)]!;
+  const wrapper = HINT_WRAPPERS[Math.floor(rng() * HINT_WRAPPERS.length)]!;
+
+  return {
+    name: wrapper.name,
+    sizeKb: wrapper.sizeKb,
+    kind: 'file',
+    isEasterEgg: true,
+    // The same joke value every other egg carries. Reading one is free — `cat`
+    // always is — and a broker who pays 1337 for somebody's nostalgia is in
+    // keeping with a broker who pays it for a Zork quote.
+    saleValue: 1337,
+    contents: wrapper.frame(hint),
+  };
+}
+
 const EASTER_EGGS: ServerFile[] = [
   {
     name: 'readme_fsociety.txt', sizeKb: 3, kind: 'file', isEasterEgg: true, saleValue: 1337,
@@ -522,6 +603,11 @@ function buildFiles(server: WorldServer): ServerFile[] {
   const release = trackFileFor(server, rng);
   if (release) files.splice(num(rng, 1, files.length + 1), 0, release);
 
+  // Rarer still: somebody's personal notes, left on a machine that was never
+  // theirs, gesturing at a door in the previous owner's gateway.
+  const hint = hintFileFor(rng);
+  if (hint) files.splice(num(rng, 1, files.length + 1), 0, hint);
+
   return files;
 }
 
@@ -533,6 +619,19 @@ export const FileSystemEngine = {
     const built = buildFiles(server);
     cache.set(server.id, built);
     return built;
+  },
+
+  /**
+   * Drop the built-file cache.
+   *
+   * The cache is why a host's shelf is stable within a session even though the
+   * hint layer reads live state: whichever note a box was holding the first
+   * time you looked, it keeps holding. Tests need to re-roll a world under a
+   * different undiscovered set, and an identity reset should not inherit the
+   * outgoing run's shelves.
+   */
+  clearCache(): void {
+    cache.clear();
   },
 
   findFile(server: WorldServer, name: string): ServerFile | undefined {

@@ -14,6 +14,8 @@ import { useIrcStore } from '../store/ircStore';
 import { useNemesisStore } from '../store/nemesisStore';
 import { BrokerMarket } from './BrokerMarket';
 import { SoundEngine } from './SoundEngine';
+import { CHEATS } from '../data/cheats';
+import { getUndiscoveredHooks } from './CheatEngine';
 
 type Rand = () => number;
 
@@ -104,6 +106,21 @@ export function trainerOnComplete(completedCount: number, tick: number): void {
 const AMBIENT_CHANNELS = ['uplink', 'market', 'underground'] as const;
 
 /**
+ * One nudge toward a hook the player has not found, or null.
+ *
+ * Reads the undiscovered set from the shared snapshot rather than the store,
+ * for the same reason the file system does — see `CheatEngine`.
+ */
+function pickUndiscoveredHint(): string | null {
+  const withHints = CHEATS.filter((c) => c.hints.length > 0);
+  if (withHints.length === 0) return null;
+  const undiscovered = new Set(getUndiscoveredHooks(withHints.map((c) => c.id)));
+  const pool = withHints.filter((c) => undiscovered.has(c.id));
+  const source = pick(pool.length > 0 ? pool : withHints);
+  return source ? (pick(source.hints) ?? null) : null;
+}
+
+/**
  * Did the clock pass a multiple of `period` between `prevTick` and `tick`?
  *
  * The game clock advances by `speed`, not by 1, so the obvious `tick % N === 0`
@@ -162,6 +179,23 @@ export function tickIrc(tick: number, prevTick: number = tick - 1): void {
     if (Math.random() < 0.6) {
       const taunt = pick(GHOST_TAUNTS) ?? 'you are a pattern.';
       irc.emit({ channel: GHOST_CHANNEL_ID, from: 'GHOST_7', text: taunt, tick });
+      return;
+    }
+  }
+
+  // Somebody in #underground reminisces about an old code. Deliberately the
+  // rarest thing on the wire — a 900-tick window, and then only sometimes — so
+  // a hint reads as a find rather than as a tooltip in a trenchcoat. And it
+  // only ever gestures at a door the player has not opened yet.
+  if (tick > 0 && crossed(prevTick, tick, 900) && Math.random() < 0.5) {
+    const hint = pickUndiscoveredHint();
+    if (hint) {
+      irc.emit({
+        channel: 'underground',
+        from: pick(CHATTER_HANDLES) ?? 'NOVAKAIN',
+        text: hint,
+        tick,
+      });
       return;
     }
   }
