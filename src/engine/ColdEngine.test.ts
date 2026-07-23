@@ -222,9 +222,26 @@ describe('ColdEngine — generation', () => {
     expect(image.hostname).not.toBe('');
   });
 
-  it('a legacy box is not worth an image', () => {
-    expect(ColdEngine.hasImage(makeServer({ archetype: 'legacy' }))).toBe(false);
-    expect(ColdEngine.hasImage(makeServer({ archetype: 'fortress' }))).toBe(true);
+  it('every host but your own gateway can be imaged', () => {
+    // Gating this on the archetype shipped broken: `isp` and `darknet` both
+    // default to `legacy`, so excluding legacy hid the button from every target
+    // a new agent can reach. Security level scales the chain; nothing else gates.
+    for (const type of [...TYPES, 'isp', 'personal', 'cloud', 'iot'] as ServerType[]) {
+      expect(ColdEngine.hasImage(makeServer({ type })), `${type} should be imageable`).toBe(true);
+    }
+    for (const archetype of ARCHETYPES) {
+      expect(ColdEngine.hasImage(makeServer({ archetype }))).toBe(true);
+    }
+    expect(ColdEngine.hasImage(makeServer({ type: 'gateway' }))).toBe(false);
+  });
+
+  it('a soft box is a short read, never a forbidden one', () => {
+    const soft = ColdEngine.imageFor(
+      makeServer({ id: 'soft', type: 'isp', securityLevel: 1 as SecurityLevel }),
+      4,
+    );
+    expect(soft.chain.length).toBeGreaterThanOrEqual(2);
+    expect(walkChain(soft).failedAt).toBeNull();
   });
 });
 

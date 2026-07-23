@@ -12,7 +12,6 @@ import type {
   SystemImage,
 } from '../types/cold';
 import { mulberry32, hashString } from './rng';
-import { ArchetypeEngine } from './ArchetypeEngine';
 
 /**
  * The Cold Approach engine — pure, seeded, no React and no store access, like
@@ -914,14 +913,21 @@ const cacheKey = (id: string, seed: number) => `${id}:${seed}`;
 
 export const ColdEngine = {
   /**
-   * Which targets are worth a cold approach. Every archetype is, except the
-   * ones whose whole point is that there is nothing to read: a `legacy` box
-   * yields information rather than a hard front door, and pulling an image of
-   * it would be busywork. Kept on the archetype rather than on the raw security
-   * level for the same reason `LanEngine.hasLan` is.
+   * Which targets can be imaged: all of them but your own gateway. Every
+   * machine has a disk, users and listening services, so there is no host a
+   * cold approach makes no sense against — and `securityLevel` already scales
+   * the chain, so a soft box is a short read rather than a forbidden one.
+   *
+   * This deliberately does NOT gate on the archetype. The first version excluded
+   * `legacy`, reasoning that a box which yields information rather than a hard
+   * front door is not worth imaging. That was wrong twice over: `isp` and
+   * `darknet` both default to `legacy`, so the button vanished from every target
+   * a new agent can actually reach — and `legacy` is described in
+   * `ArchetypeEngine` as the *read-the-files* archetype, which makes it the best
+   * fit for this mode rather than the worst.
    */
   hasImage(server: WorldServer): boolean {
-    return ArchetypeEngine.profileFor(server).archetype !== 'legacy';
+    return server.type !== 'gateway';
   },
 
   /** The generated host. Cached per (server, seed); stable within a save. */
