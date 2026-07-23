@@ -26,11 +26,35 @@ const CLASS_LABEL: Record<CheatClass, string> = {
   god: 'GOD',
 };
 
+// `vance` is the token for #e0a020 — the amber this shell uses for the
+// easter-egg register. Written as the token rather than the raw hex both
+// because CLAUDE.md says so and because Tailwind will not emit an opacity
+// variant of the arbitrary form: `text-[#e0a020]/60` generates nothing.
 const CLASS_TONE: Record<CheatClass, string> = {
   cosmetic: 'text-muted',
   comfort: 'text-accent',
-  god: 'text-[#e0a020]',
+  god: 'text-vance',
 };
+
+// Dimmed variants for redacted rows, written out in full. Tailwind's JIT scans
+// source text, so a runtime `${CLASS_TONE[c]}/60` produces a class that is
+// never generated — the tint silently disappears and every class reads the
+// same, which is precisely the signal this row exists to carry.
+const CLASS_TONE_DIM: Record<CheatClass, string> = {
+  cosmetic: 'text-muted/60',
+  comfort: 'text-accent/60',
+  god: 'text-vance/60',
+};
+
+/**
+ * Redaction width, fixed for every hook.
+ *
+ * Deliberately NOT the code's own length. A block per character hands over how
+ * long the word is, and "five letters, god class" next to a hint about a marine
+ * is most of the way to the answer — in a feature whose whole premise is that
+ * the board shows you only the doors you have already opened.
+ */
+const REDACTION = '█'.repeat(9);
 
 const CLASS_COST: Record<CheatClass, string> = {
   cosmetic: 'free',
@@ -70,10 +94,8 @@ function Redacted({ hook }: { hook: CheatDef }) {
       title="Undiscovered. The board only shows the doors you have already opened."
     >
       <div className="flex items-baseline justify-between gap-2">
-        <span className="text-muted/50 tracking-widest">
-          {'█'.repeat(Math.min(12, Math.max(4, hook.code.length)))}
-        </span>
-        <span className={`text-[9px] tracking-widest shrink-0 ${CLASS_TONE[hook.class]}/60`}>
+        <span className="text-muted/50 tracking-widest">{REDACTION}</span>
+        <span className={`text-[9px] tracking-widest shrink-0 ${CLASS_TONE_DIM[hook.class]}`}>
           {CLASS_LABEL[hook.class]}
         </span>
       </div>

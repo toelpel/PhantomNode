@@ -31,6 +31,7 @@ import {
   isHopMonitored,
 } from './nemesisStore';
 import { DiscoveryEngine } from '../engine/DiscoveryEngine';
+import { setWorldSeed } from '../engine/FileSystemEngine';
 import { usePlayerStore } from './playerStore';
 import { useUIStore } from './uiStore';
 import { useGameStore } from './gameStore';
@@ -208,6 +209,17 @@ interface NetworkState {
   discoverServer: (id: string) => void;
   /** Reveal every host on the wire in one write. */
   revealAllServers: () => void;
+
+  /**
+   * Seed for generated world *content* — the files on each host, and the
+   * easter egg a host may carry. Distinct from server placement, which is
+   * hand-authored.
+   */
+  worldSeed: number;
+  /** Adopt a seed (loading a save) and republish it to the file system. */
+  setWorldSeed: (seed: number) => void;
+  /** Roll a fresh world. Called when a new identity begins. */
+  rollWorldSeed: () => void;
   /** Park a node at a player-chosen spot on the NetMap. */
   setServerPosition: (id: string, x: number, y: number) => void;
   /** Drop every hand-placed position and fall back to the stock layout. */
@@ -416,7 +428,15 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
     return RivalEngine.etaTicks(hops, npc.progress);
   },
 
-  bumpTrace: (n) =>
+  bumpTrace: (n) => {
+    // Every discrete trace penalty in the game funnels through here — fumbled
+    // proxy glyphs, timed-out layers, password misses, wrong AccessTerminal
+    // records, download and deed spikes, sentinel surges, LAN honeypots. So
+    // this is the one place the immunity hook has to hold, and freezing only
+    // the per-tick climb in `tickTrace` was not enough: a player watching
+    // "the trace stops climbing" saw it go 0 → 40% while the window was open,
+    // because none of those penalties are per-tick.
+    if (useCheatStore.getState().isTraceImmune(get().currentTick)) return;
     set((s) => {
       if (!s.session) return s;
       return {
@@ -425,7 +445,8 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
           traceProgress: Math.min(100, s.session.traceProgress + n),
         },
       };
-    }),
+    });
+  },
 
   feedSentinel: (tell) => {
     const s = get().session;
@@ -648,6 +669,20 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
    * chime per host, and two dozen of them stacked on one frame is a noise
    * incident rather than a reveal. One state write, one sound.
    */
+  worldSeed: 0,
+
+  setWorldSeed: (seed) => {
+    set({ worldSeed: seed });
+    setWorldSeed(seed);
+  },
+
+  // Math.random is right here: a new identity should get a world nobody can
+  // predict, and this fires on an explicit player action rather than on a
+  // schedule, so nothing downstream depends on it being reproducible.
+  rollWorldSeed: () => {
+    get().setWorldSeed(Math.floor(Math.random() * 0x7fffffff));
+  },
+
   revealAllServers: () => {
     const all = get().servers.map((s) => s.id);
     if (all.length === get().discoveredServerIds.length) return;
@@ -802,7 +837,15 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
     // A banked layer skip is spent at connect, not at the proxy screen — the
     // player commits to this breach, and bailing before the front door still
     // costs the skip. Consuming here also keeps ProxyBreaker a pure reader.
-    const proxyLayersSkipped = useCheatStore.getState().consumeLayerSkip();
+    //
+    // But only when there is a front door to thin. A live foothold sends
+    // Connecting straight to `access`, so ProxyBreaker never mounts; a host
+    // with no proxies has nothing to take off. Charging in either case would
+    // burn a code the player never got to use.
+    const proxyLayersSkipped =
+      !skipBypass && target.proxies > 0
+        ? useCheatStore.getState().consumeLayerSkip()
+        : 0;
 
     // This target's personality — decides Sentinel presence / start heat here,
     // and (in later slices) the LAN gate and phishing wariness.
@@ -1243,6 +1286,14 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
       // A banked life is spent instead of the gateway. It buys a second chance,
       // not safety: the trace is shaken and the run continues, and the next
       // seizure costs the box unless another life is banked.
+      //
+      // Deliberately does NOT call recordTraceEscape(), and not because a cheat
+      // was involved — the mark is soft and a compromised run still earns every
+      // other trophy. The rule is that an achievement fires when its condition
+      // is genuinely met however the state got there: `motherlode` unlocks
+      // "Liquid" because the wallet really does hold ¢50k. "Ghosted" is
+      // *escaped a trace*, and this is not that. The trace reached 100%; the
+      // consequence was voided. Nobody escaped anything.
       if (useCheatStore.getState().consumeExtraLife()) {
         set({ trace: { ...trace, progress: 0, active: false } });
         useUIStore.getState().pushToast({

@@ -315,7 +315,12 @@ export const CHEATS: readonly CheatDef[] = [
     code: 'iddqd',
     class: 'god',
     title: 'degreelessness mode',
-    effect: { kind: 'trace_immunity', ticks: 180 },
+    // 600 ticks ≈ 5 real minutes at 1×. Measured against an actual breach: the
+    // proxy phase alone eats ~140, and the Terminal is unreachable behind the
+    // hack overlay, so the window has to be armed BEFORE connecting and cover
+    // the whole job. A god-class hook that expires mid-breach is the worst of
+    // both worlds — the player pays the mark and the hostility for nothing.
+    effect: { kind: 'trace_immunity', ticks: 600 },
     origin: {
       game: 'Doom',
       year: 1993,
@@ -337,7 +342,10 @@ export const CHEATS: readonly CheatDef[] = [
     code: 'power overwhelming',
     class: 'god',
     title: 'invulnerable',
-    effect: { kind: 'trace_immunity', ticks: 120 },
+    // Shorter than IDDQD's — it is the second invulnerability code in the
+    // catalogue and should not simply duplicate the first — but still long
+    // enough to cover a breach rather than a phase of one.
+    effect: { kind: 'trace_immunity', ticks: 400 },
     origin: {
       game: 'StarCraft',
       year: 1998,

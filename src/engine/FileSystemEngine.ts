@@ -550,8 +550,38 @@ function trackFileFor(server: WorldServer, rng: Rng): ServerFile | null {
 
 const cache = new Map<string, ServerFile[]>();
 
+/**
+ * The run's world seed, pushed by `networkStore`.
+ *
+ * Published as a snapshot rather than imported, for the same reason
+ * `getUndiscoveredHooks` is: this module is reached *by* the stores, and
+ * importing one back would close a cycle through `gameStore`. Same pattern
+ * `settings.ts` uses.
+ *
+ * Zero is the pre-seed world — every save built the identical shelf on every
+ * host, which is what made eleven of the nineteen easter eggs unreachable
+ * content rather than rare content. Kept as the default so a caller that never
+ * sets a seed behaves exactly as before.
+ */
+let worldSeed = 0;
+
+export function setWorldSeed(seed: number): void {
+  if (seed === worldSeed) return;
+  worldSeed = seed;
+  // A new seed means a different world. Anything already built is from the old
+  // one, and handing that back would mix two runs' shelves together.
+  cache.clear();
+}
+
+export function getWorldSeed(): number {
+  return worldSeed;
+}
+
 function buildFiles(server: WorldServer): ServerFile[] {
-  const rng = mulberry32(hashString(server.id) ^ 0x5f3759df);
+  // Mixing the run's seed in is what makes a host's shelf — and the easter egg
+  // it may carry — differ between saves. Seeding on the server id alone meant
+  // every playthrough dealt the same eight eggs on the same hosts, forever.
+  const rng = mulberry32((hashString(server.id) ^ 0x5f3759df) + worldSeed);
   const templates = TEMPLATES[server.type] ?? TEMPLATES.corporate;
 
   // Deterministic shuffle, then take 3–5 templates.

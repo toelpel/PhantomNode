@@ -161,13 +161,12 @@ export function AccessTerminal() {
   const buttonActions = visibleActions.filter((a) => a.type !== 'steal_file');
   const path = `/data/${target.type === 'bank' ? 'finance' : 'personnel'}`;
 
+  // Delegates rather than re-implements: the store's `bumpTrace` is the single
+  // chokepoint every trace penalty is supposed to pass through, and anything
+  // writing `traceProgress` directly silently opts out of what that chokepoint
+  // enforces (currently the debug-hook immunity window).
   const bumpTrace = (amount: number) => {
-    const s = useNetworkStore.getState().session;
-    if (s) {
-      useNetworkStore.setState({
-        session: { ...s, traceProgress: Math.min(100, s.traceProgress + amount) },
-      });
-    }
+    useNetworkStore.getState().bumpTrace(amount);
   };
 
   // Flag the session's objective as done the moment the contracted deed lands,
@@ -749,15 +748,7 @@ function SideChannelStrip({
     if (usedThisSession.includes(id)) return;
     if (server && SideChannelEngine.isOnCooldown(server, id, now)) return;
     SoundEngine.creditGain();
-    const s = useNetworkStore.getState().session;
-    if (s) {
-      useNetworkStore.setState({
-        session: {
-          ...s,
-          traceProgress: Math.min(100, s.traceProgress + channel.traceCost),
-        },
-      });
-    }
+    useNetworkStore.getState().bumpTrace(channel.traceCost);
     useGameStore.getState().addCredits(channel.reward);
     usePlayerStore.getState().gainRating(1);
     if (channel.stockShockPercent) {

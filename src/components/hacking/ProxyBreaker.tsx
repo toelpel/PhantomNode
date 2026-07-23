@@ -151,15 +151,7 @@ export function ProxyBreaker() {
         const next = t - 100;
         if (next <= 0) {
           SoundEngine.uiClick();
-          const s = useNetworkStore.getState().session;
-          if (s) {
-            useNetworkStore.setState({
-              session: {
-                ...s,
-                traceProgress: Math.min(100, s.traceProgress + TIMEOUT_TRACE_BUMP),
-              },
-            });
-          }
+          useNetworkStore.getState().bumpTrace(TIMEOUT_TRACE_BUMP);
           buildLayer();
           return layerTimeMs;
         }
@@ -201,15 +193,7 @@ export function ProxyBreaker() {
         setTimeout(() => setShake(false), 250);
         // A fumbled glyph is a tell the sentinel reads (no-op off sentinel targets).
         useNetworkStore.getState().feedSentinel('fumble');
-        const s = useNetworkStore.getState().session;
-        if (s) {
-          useNetworkStore.setState({
-            session: {
-              ...s,
-              traceProgress: Math.min(100, s.traceProgress + WRONG_TRACE_BUMP),
-            },
-          });
-        }
+        useNetworkStore.getState().bumpTrace(WRONG_TRACE_BUMP);
         // Reshuffle pool but keep sequence/progress.
         setPool((p) => [...p].sort(() => Math.random() - 0.5));
       }

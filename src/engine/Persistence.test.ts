@@ -7,6 +7,7 @@ import { useNetworkStore } from '../store/networkStore';
 import { useUIStore } from '../store/uiStore';
 import { useNemesisStore } from '../store/nemesisStore';
 import { useCheatStore } from '../store/cheatStore';
+import { getWorldSeed } from './FileSystemEngine';
 
 // ── Deterministic fixtures ───────────────────────────────────────────────────
 
@@ -540,5 +541,43 @@ describe('the mark on the load list', () => {
     expect(Persistence.listSlots().find((s) => s.id === id)!.mark).toBe('compromised');
     expect(Persistence.load(id)).toBe(true);
     expect(useCheatStore.getState().mark).toBe('compromised');
+  });
+});
+
+// ── world seed ───────────────────────────────────────────────────────────────
+
+describe('the world seed', () => {
+  it('round-trips, so a save keeps the world it was played in', () => {
+    useNetworkStore.getState().setWorldSeed(987654);
+    const id = Persistence.createSlot('Seeded');
+
+    useNetworkStore.getState().setWorldSeed(1);
+    expect(Persistence.load(id)).toBe(true);
+
+    expect(useNetworkStore.getState().worldSeed).toBe(987654);
+    expect(getWorldSeed()).toBe(987654);
+  });
+
+  it('restores through the store action, so the engine snapshot follows', () => {
+    // Setting the field alone would leave the outgoing run's shelves cached
+    // under the incoming save.
+    useNetworkStore.getState().setWorldSeed(555);
+    const id = Persistence.createSlot('A');
+    useNetworkStore.getState().setWorldSeed(666);
+    Persistence.load(id);
+    expect(getWorldSeed()).toBe(useNetworkStore.getState().worldSeed);
+  });
+
+  it('a pre-seed save loads the fixed world it was played in', () => {
+    useNetworkStore.getState().setWorldSeed(0);
+    const id = Persistence.createSlot('Old');
+    const raw = JSON.parse(Persistence.exportSlot(id));
+    delete raw.network.worldSeed;
+
+    useNetworkStore.getState().setWorldSeed(4242);
+    const imported = Persistence.importSlot(JSON.stringify(raw), 'Old (no seed)');
+    Persistence.load(imported);
+
+    expect(useNetworkStore.getState().worldSeed).toBe(0);
   });
 });

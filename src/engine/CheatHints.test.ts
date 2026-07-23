@@ -139,19 +139,27 @@ describe('hints point at doors that are still shut', () => {
   });
 });
 
-describe('the two hints that already shipped', () => {
-  it('wopr_backdoor.log still names the password from the film', () => {
-    // Written as dead-end atmosphere in Phase 2; a live hint now, with no new
-    // content written for it.
-    const withEgg = allFiles().find(({ files }) =>
-      files.some((f) => f.name === 'wopr_backdoor.log'),
-    );
-    if (!withEgg) return; // seeded placement — absent from this world roll
-    const egg = withEgg.files.find((f) => f.name === 'wopr_backdoor.log')!;
-    expect(egg.contents).toContain('JOSHUA');
+describe('every hook the world can hint at is reachable', () => {
+  it('joshua resolves, so the WOPR egg would lead somewhere if a host held it', () => {
+    // NB: `wopr_backdoor.log` is in the easter-egg POOL but the seeded
+    // placement puts it on no host in the shipped world — only 8 of the 19
+    // eggs are ever dealt. So it is not a live hint today, and the hint layer
+    // does not depend on it: `joshua` carries its own hint text through the
+    // notes-and-IRC channel like every other hook. Asserting placement here
+    // would be asserting a lottery result.
+    expect(CheatEngine.resolve('joshua')).not.toBeNull();
   });
 
-  it('and joshua is a real hook, so reading it now leads somewhere', () => {
-    expect(CheatEngine.resolve('joshua')).not.toBeNull();
+  it('every hook carries at least one hint, so none is unguessable', () => {
+    for (const c of CHEATS) {
+      expect(c.hints.length, `${c.id} has no hint at all`).toBeGreaterThan(0);
+    }
+  });
+
+  it('the world actually deals hint files — the layer is not theoretical', () => {
+    // The egg pool's own distribution is the cautionary tale here: 11 of its 19
+    // entries never reach a host. Hint notes roll independently of that
+    // lottery, and this pins that they genuinely land.
+    expect(hintFiles().length).toBeGreaterThan(0);
   });
 });
