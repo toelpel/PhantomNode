@@ -171,6 +171,70 @@ describe('cheatStore — economy and world effects', () => {
     expect(new Set(owned).size).toBe(owned.length);
   });
 
+  it('the immunity hook opens a window and reports it', () => {
+    useGameStore.setState({ clock: { tick: 500, speed: 1, paused: false } });
+    const hook = withEffect('trace_immunity');
+    const ticks = (hook.effect as { ticks: number }).ticks;
+
+    const outcome = useCheatStore.getState().applyCheat(hook);
+
+    expect(outcome.applied).toBe(true);
+    expect(useCheatStore.getState().traceImmuneUntilTick).toBe(500 + ticks);
+    expect(useCheatStore.getState().isTraceImmune(500)).toBe(true);
+    expect(useCheatStore.getState().isTraceImmune(500 + ticks)).toBe(false);
+  });
+
+  it('an already-running immunity reports its remainder instead of re-arming', () => {
+    // Otherwise a player burns a code on a window they already have open.
+    useGameStore.setState({ clock: { tick: 500, speed: 1, paused: false } });
+    const hook = withEffect('trace_immunity');
+    useCheatStore.getState().applyCheat(hook);
+    const armedAt = useCheatStore.getState().traceImmuneUntilTick;
+
+    useGameStore.setState({ clock: { tick: 520, speed: 1, paused: false } });
+    const again = useCheatStore.getState().applyCheat(hook);
+
+    expect(again.applied).toBe(false);
+    expect(again.note).toMatch(/already live/);
+    expect(useCheatStore.getState().traceImmuneUntilTick).toBe(armedAt);
+  });
+
+  it('a lapsed immunity re-arms normally', () => {
+    useGameStore.setState({ clock: { tick: 0, speed: 1, paused: false } });
+    const hook = withEffect('trace_immunity');
+    const ticks = (hook.effect as { ticks: number }).ticks;
+    useCheatStore.getState().applyCheat(hook);
+
+    useGameStore.setState({ clock: { tick: ticks + 10, speed: 1, paused: false } });
+    const again = useCheatStore.getState().applyCheat(hook);
+
+    expect(again.applied).toBe(true);
+    expect(useCheatStore.getState().traceImmuneUntilTick).toBe(ticks + 10 + ticks);
+  });
+
+  it('layer skips bank and are spent one per breach', () => {
+    const hook = withEffect('skip_layer');
+    useCheatStore.getState().applyCheat(hook);
+    useCheatStore.getState().applyCheat(hook);
+    expect(useCheatStore.getState().pendingLayerSkips).toBe(2);
+
+    expect(useCheatStore.getState().consumeLayerSkip()).toBe(1);
+    expect(useCheatStore.getState().pendingLayerSkips).toBe(1);
+    expect(useCheatStore.getState().consumeLayerSkip()).toBe(1);
+    expect(useCheatStore.getState().consumeLayerSkip()).toBe(0);
+  });
+
+  it('lives bank and are spent one per seizure', () => {
+    const hook = withEffect('extra_life');
+    useCheatStore.getState().applyCheat(hook);
+    expect(useCheatStore.getState().extraLives).toBe(1);
+
+    expect(useCheatStore.getState().consumeExtraLife()).toBe(true);
+    expect(useCheatStore.getState().extraLives).toBe(0);
+    // Nothing left to spend — the next seizure stands.
+    expect(useCheatStore.getState().consumeExtraLife()).toBe(false);
+  });
+
   it('every catalogue entry has an effect the dispatcher handles', () => {
     // The exhaustive switch makes this a compile-time guarantee; this asserts
     // it at runtime too, so a catalogue entry can never fire and do nothing.

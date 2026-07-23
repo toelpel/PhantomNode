@@ -111,6 +111,10 @@ interface SaveBlob {
     usedCodeIds: string[];
     boardInstalled: boolean;
     mark: SaveMark;
+    /** Live effect windows. Absolute ticks, so they survive a reload intact. */
+    traceImmuneUntilTick?: number | null;
+    extraLives?: number;
+    pendingLayerSkips?: number;
   };
 }
 
@@ -198,6 +202,9 @@ function snapshot(): SaveBlob {
         usedCodeIds: c.usedCodeIds,
         boardInstalled: c.boardInstalled,
         mark: c.mark,
+        traceImmuneUntilTick: c.traceImmuneUntilTick,
+        extraLives: c.extraLives,
+        pendingLayerSkips: c.pendingLayerSkips,
       };
     })(),
   };
@@ -325,6 +332,9 @@ function restore(blob: AnyBlob): void {
     usedCodeIds: c?.usedCodeIds ?? [],
     boardInstalled: !!c?.boardInstalled,
     mark: c?.mark ?? 'clean',
+    traceImmuneUntilTick: c?.traceImmuneUntilTick ?? null,
+    extraLives: c?.extraLives ?? 0,
+    pendingLayerSkips: c?.pendingLayerSkips ?? 0,
   });
 
   // Restore unlocked achievements BEFORE the next tick's checkAchievements()

@@ -54,7 +54,13 @@ export function ProxyBreaker() {
   });
 
   const target = session ? getServerById(session.targetServerId) : null;
-  const layerCount = target?.proxies ?? 0;
+  // A banked layer skip was already spent at connect; this is the reader.
+  // Floored at zero rather than at one — a single-proxy host with a skip in
+  // hand has no front door left, which is the point of the hook.
+  const layerCount = Math.max(
+    0,
+    (target?.proxies ?? 0) - (session?.proxyLayersSkipped ?? 0),
+  );
   const version = proxySoftware?.version ?? 1;
   const securityLevel = target?.securityLevel ?? 1;
   // Each fired sentinel RE-CIPHER grows the pool by one and rebuilds the layer.

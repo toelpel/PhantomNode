@@ -310,6 +310,96 @@ export const CHEATS: readonly CheatDef[] = [
       'a corporate raider stands in front of shareholders in a 1987 film and defends avarice as a virtue. fifteen years later his line was how you skipped chopping trees.',
     ],
   },
+  {
+    id: 'iddqd',
+    code: 'iddqd',
+    class: 'god',
+    title: 'degreelessness mode',
+    effect: { kind: 'trace_immunity', ticks: 180 },
+    origin: {
+      game: 'Doom',
+      year: 1993,
+      studio: 'id Software',
+      note: 'The most famous invulnerability code ever shipped, and it is named after a running joke: the studio prefix, then the initials of a programmer\'s high-score boast from a game the team played before this one. The in-game message calls it "degreelessness mode", which was itself a joke about a colleague\'s missing degree. Nothing about it was designed. It has outlived nearly everything that was.',
+    },
+    response: [
+      'hook fired. the trace stops climbing.',
+      '',
+      'the most famous four letters in this business, and they',
+      'started as a joke about somebody\'s high score.',
+    ],
+    hints: [
+      'four letters a marine typed to stop dying. the last two are a programmer\'s initials from a high-score boast in an earlier game — nothing about it was designed, and it outlived nearly everything that was.',
+    ],
+  },
+  {
+    id: 'power-overwhelming',
+    code: 'power overwhelming',
+    class: 'god',
+    title: 'invulnerable',
+    effect: { kind: 'trace_immunity', ticks: 120 },
+    origin: {
+      game: 'StarCraft',
+      year: 1998,
+      studio: 'Blizzard Entertainment',
+      note: 'Invulnerability, named after a line spoken by the game\'s own villain — one of the few codes in that list that quotes the game it lives in rather than a film. It became the standard way to say "I have stopped playing fairly" in a generation of LAN parties, usually said out loud, usually to groaning.',
+    },
+    response: [
+      'hook fired. nothing on this wire can touch you for a while.',
+      '',
+      'said out loud at a thousand LAN parties, always to groaning.',
+    ],
+    hints: [
+      'the strategy game\'s invulnerability code is one of the few that quotes itself rather than a film — it is a line its own villain says. a generation announced it out loud, and everyone else groaned.',
+    ],
+  },
+  {
+    id: 'noclip',
+    code: 'noclip',
+    class: 'comfort',
+    title: 'through the wall',
+    effect: { kind: 'skip_layer' },
+    origin: {
+      game: 'Quake',
+      year: 1996,
+      studio: 'id Software',
+      note: 'Turns off collision so you walk through walls. The name is literal engine vocabulary — "clipping" is the geometry test that stops you passing through solids — which is why it spread to almost every engine since while the studio\'s four-letter codes stayed put. It is the one cheat that became a technical term.',
+    },
+    response: [
+      'hook fired. one layer of the next front door is not there.',
+      '',
+      'the only one of these that turned into a real word. it',
+      'means what it says: the test that stops you is switched off.',
+    ],
+    hints: [
+      'the geometry test that stops you walking through a solid wall has a name, and switching it off has the same name. it is the one cheat that graduated into an actual engineering term.',
+    ],
+  },
+  {
+    id: 'konami',
+    // Typed form of the sequence, for the mobile shell — the desktop listens
+    // for the actual arrow keys. One hook, two ways in.
+    code: 'uuddlrlrba',
+    class: 'comfort',
+    title: 'thirty lives',
+    effect: { kind: 'extra_life' },
+    origin: {
+      game: 'Gradius / Contra',
+      year: 1985,
+      studio: 'Konami',
+      note: 'A programmer porting a shooter to the home console could not beat his own game while testing it, so he added a sequence that made it survivable and meant to remove it before shipping. He forgot. Three years later another game used it to grant thirty lives and made it the most widely known input in the medium — a piece of forgotten debug code that became a handshake.',
+    },
+    response: [
+      'hook fired. one life banked.',
+      '',
+      'a man porting a shooter could not beat his own game, so he',
+      'wrote himself a way through and forgot to take it out.',
+      'thirty years later everyone still knows it by heart.',
+    ],
+    hints: [
+      'a tester could not beat the game he was porting, so he wrote himself a way through and meant to delete it before release. he forgot, and it became the most widely known input anyone has ever typed. try it the way it was meant to be entered.',
+    ],
+  },
 ];
 
 /** Lookup by id — the collection tab and the store both need it. */

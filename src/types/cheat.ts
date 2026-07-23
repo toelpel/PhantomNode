@@ -46,7 +46,13 @@ export type CheatEffect =
   | { kind: 'reveal_map' }
   | { kind: 'clock_speed'; speed: number }
   /** Every tool in the catalog, at once. */
-  | { kind: 'full_loadout' };
+  | { kind: 'full_loadout' }
+  /** The trace stops climbing for a bounded window of in-game ticks. */
+  | { kind: 'trace_immunity'; ticks: number }
+  /** One security layer off the next breach. The surgical one. */
+  | { kind: 'skip_layer' }
+  /** Survive one gateway seizure. Buys a second chance, not safety. */
+  | { kind: 'extra_life' };
 
 /**
  * Where a code comes from. The fun fact is the point of the collection, so the

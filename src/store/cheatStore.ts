@@ -34,6 +34,32 @@ interface CheatState {
   mark: SaveMark;
 
   /**
+   * Absolute tick the trace-immunity window closes on, or null.
+   *
+   * Absolute, never a countdown: the clock advances by `speed`, so a
+   * decrementing counter would run out at a different wall-clock moment at 4×
+   * than at 1×, and a `tick % N` schedule would miss the close entirely.
+   */
+  traceImmuneUntilTick: number | null;
+  /** Gateway seizures the player can walk away from. */
+  extraLives: number;
+  /** Security layers banked for upcoming breaches, one consumed per connect. */
+  pendingLayerSkips: number;
+
+  /** True while the trace is not climbing. */
+  isTraceImmune: (tick: number) => boolean;
+  /**
+   * Spend one banked layer skip. Called at connect; returns how many layers
+   * come off this breach (0 or 1).
+   */
+  consumeLayerSkip: () => number;
+  /**
+   * Spend a life instead of losing the gateway. Returns false when there is
+   * none to spend, in which case the seizure stands.
+   */
+  consumeExtraLife: () => boolean;
+
+  /**
    * Fire a hook. Idempotent in cost but not in effect: re-typing a code you
    * already own re-applies it and re-marks nothing, because the price is paid
    * once and the collection records discovery rather than a consumable.
@@ -52,6 +78,26 @@ export const useCheatStore = create<CheatState>((set, get) => ({
   usedCodeIds: [],
   boardInstalled: false,
   mark: 'clean',
+  traceImmuneUntilTick: null,
+  extraLives: 0,
+  pendingLayerSkips: 0,
+
+  isTraceImmune: (tick) =>
+    CheatEngine.isEffectLive(get().traceImmuneUntilTick, tick),
+
+  consumeLayerSkip: () => {
+    const n = get().pendingLayerSkips;
+    if (n <= 0) return 0;
+    set({ pendingLayerSkips: n - 1 });
+    return 1;
+  },
+
+  consumeExtraLife: () => {
+    const n = get().extraLives;
+    if (n <= 0) return false;
+    set({ extraLives: n - 1 });
+    return true;
+  },
 
   applyCheat: (def) => {
     const firstUse = !get().usedCodeIds.includes(def.id);
@@ -78,7 +124,15 @@ export const useCheatStore = create<CheatState>((set, get) => ({
 
   hasUsed: (id) => get().usedCodeIds.includes(id),
 
-  reset: () => set({ usedCodeIds: [], boardInstalled: false, mark: 'clean' }),
+  reset: () =>
+    set({
+      usedCodeIds: [],
+      boardInstalled: false,
+      mark: 'clean',
+      traceImmuneUntilTick: null,
+      extraLives: 0,
+      pendingLayerSkips: 0,
+    }),
 }));
 
 /**
@@ -133,6 +187,33 @@ function dispatch(def: CheatDef): CheatOutcome {
         if (player.buySoftware(tool.id).ok) granted++;
       }
       return { applied: true, note: `${granted} tool(s) installed` };
+    }
+
+    case 'trace_immunity': {
+      const tick = useGameStore.getState().clock.tick;
+      const until = useCheatStore.getState().traceImmuneUntilTick;
+      // Already running: report the remaining window rather than silently
+      // re-arming, so a player cannot waste a code they already spent.
+      if (CheatEngine.isEffectLive(until, tick)) {
+        return {
+          applied: false,
+          note: `already live — ${CheatEngine.remainingTicks(until, tick)}t remaining`,
+        };
+      }
+      useCheatStore.setState({ traceImmuneUntilTick: tick + effect.ticks });
+      return { applied: true, note: `trace frozen for ${effect.ticks}t` };
+    }
+
+    case 'skip_layer': {
+      const banked = useCheatStore.getState().pendingLayerSkips + 1;
+      useCheatStore.setState({ pendingLayerSkips: banked });
+      return { applied: true, note: `${banked} layer skip(s) banked` };
+    }
+
+    case 'extra_life': {
+      const lives = useCheatStore.getState().extraLives + 1;
+      useCheatStore.setState({ extraLives: lives });
+      return { applied: true, note: `${lives} ${lives === 1 ? 'life' : 'lives'} banked` };
     }
   }
 }
