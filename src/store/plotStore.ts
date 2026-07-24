@@ -3,6 +3,17 @@ import { PlotEngine, type ScheduledBeat } from '../engine/PlotEngine';
 import { S1_SCENES, S1_OPENING, type PlotApi } from '../data/s1plot';
 import { useGameStore } from './gameStore';
 import { useNetworkStore } from './networkStore';
+import { useNemesisStore } from './nemesisStore';
+
+/** Hostility GHOST_7 gains when you defect from a side you'd committed to. */
+const DEFECTION_HOSTILITY = 25;
+
+/** helix = one pole, vance = the other; independent stays uncommitted. */
+function sideOf(faction: 'helix' | 'vance'): -1 | 1 {
+  return faction === 'helix' ? -1 : 1;
+}
+
+export type LoyaltyOutcome = 'committed' | 'defected' | 'unchanged';
 
 /**
  * Season-1 plot state. A self-perpetuating chain of scheduled beats (PlotEngine)
@@ -31,6 +42,14 @@ export interface PlotState {
   startArc: (tick: number) => void;
   /** Fire every beat due at `tick`, then enqueue successors. */
   tickPlot: (tick: number) => void;
+  /** Set a passive action-gate flag (recruitment scenes branch on these). */
+  setFlag: (key: string, value?: boolean) => void;
+  /**
+   * Align (or defect) from taking a faction contract. Commits if uncommitted;
+   * flips + provokes GHOST_7 if you switch sides. No-op if you re-take your own
+   * side. Returns what happened so the caller can telegraph it.
+   */
+  alignLoyalty: (faction: 'helix' | 'vance') => LoyaltyOutcome;
   reset: () => void;
 }
 
@@ -43,10 +62,13 @@ const INITIAL = {
   flags: {} as Record<string, boolean>,
 };
 
-/** The api a scene runs against — mail + news, wired to the live stores. */
-function plotApi(tick: number): PlotApi {
+/** The api a scene runs against — mail/news + a read-only view of loyalty and
+ *  the action-gate flags, so a recruitment scene can pick its variant. */
+function plotApi(tick: number, loyalty: -1 | 0 | 1, flags: Record<string, boolean>): PlotApi {
   return {
     tick,
+    loyalty,
+    flags,
     mail: (m) =>
       useGameStore.getState().addMail({ ...m, read: false, faction: 'neutral' }),
     news: (headline) => useGameStore.getState().addNews(headline, null, false),
@@ -81,7 +103,7 @@ export const usePlotStore = create<PlotState>((set, get) => ({
     if (due.length === 0) return;
 
     const seed = useNetworkStore.getState().worldSeed;
-    const api = plotApi(tick);
+    const api = plotApi(tick, s.loyalty, s.flags);
     const fired = [...s.fired];
     let pending = s.pending.filter((b) => !due.includes(b));
 
@@ -103,5 +125,22 @@ export const usePlotStore = create<PlotState>((set, get) => ({
     set({ fired, pending });
   },
 
-  reset: () => set({ ...INITIAL, pending: [], fired: [], flags: {} }),
+  setFlag: (key, value = true) => set((s) => ({ flags: { ...s.flags, [key]: value } })),
+
+  alignLoyalty: (faction) => {
+    const side = sideOf(faction);
+    const cur = get().loyalty;
+    if (cur === 0) {
+      set((s) => ({ loyalty: side, flags: { ...s.flags, [`committed:${faction}`]: true } }));
+      return 'committed';
+    }
+    if (cur === side) return 'unchanged'; // re-taking your own side
+    // Switching sides — a defection. The spurned side (and GHOST_7, whose box
+    // this was first) takes notice.
+    set((s) => ({ loyalty: side, flags: { ...s.flags, defected: true } }));
+    useNemesisStore.getState().provoke(DEFECTION_HOSTILITY);
+    return 'defected';
+  },
+
+  reset: () => set({ ...INITIAL, pending: [], fired: [], flags: {}, loyalty: 0 }),
 }));
