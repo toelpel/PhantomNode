@@ -28,6 +28,8 @@ export const ETHICS_DELTA: Record<MissionType, number> = {
   // Turning another operator over to the authorities — the underground's
   // cardinal sin.
   trace_hacker: -20,
+  // Financial forensics for a client — exposing where someone's money went.
+  trace_transfer: -6,
 };
 
 export const EthicsEngine = {

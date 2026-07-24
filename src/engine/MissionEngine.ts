@@ -3,6 +3,8 @@ import type { SecurityLevel, WorldServer } from '../types/network';
 import { SECTOR_META } from '../types/sector';
 import { ArchetypeEngine } from './ArchetypeEngine';
 import { weightFor } from '../data/missionCurriculum';
+import { getPopulation } from './IdentityEngine';
+import type { Population } from '../types/identity';
 
 export class MissionEngine {
   static getAvailableMissions(
@@ -79,6 +81,10 @@ export class MissionEngine {
         `${owner} internal network breached — mainframe compromised`,
         `${owner} confirms deep intrusion into core systems`,
       ],
+      trace_transfer: [
+        `Financial-forensics probe follows a suspicious transfer`,
+        `Anonymous dossier links a laundered transfer to a named account`,
+      ],
     };
     const options = templates[type];
     return options[Math.floor(Math.random() * options.length)] ?? `Incident at ${owner}`;
@@ -100,6 +106,9 @@ export class MissionEngine {
       phish: 'PHISH STAFF',
       // LAN infiltration resolves in the LanView (internal-network overlay).
       lan_infil: 'REACH MAINFRAME',
+      // trace_transfer is read-and-deliver (financial forensics), not an
+      // AccessTerminal verb — the mapping stays exhaustive.
+      trace_transfer: 'TRACE TRANSFER',
     }[type];
   }
 
@@ -158,6 +167,71 @@ export class MissionEngine {
       if (roll < 0) return candidates[i]!;
     }
     return candidates[candidates.length - 1]!;
+  }
+
+  /**
+   * A financial-forensics contract built from the identity graph's back-dated
+   * transaction history: a named payer made an outbound transfer; the player
+   * reads the account, finds the receiver, and delivers the receiver's record.
+   * The target host is the payer's bank (a real, reachable box). Returns null
+   * when the population has no traceable transfer, or the payer's bank isn't in
+   * the world. `pop` is injectable for tests; defaults to the live population.
+   */
+  static generateTraceTransfer(opts: {
+    rating: number;
+    world: WorldServer[];
+    excludeIds: Set<string>;
+    tick: number;
+    pop?: Population;
+  }): Mission | null {
+    const pop = opts.pop ?? getPopulation();
+    const worldIds = new Set(opts.world.map((s) => s.id));
+    // A payer with a real outbound transfer whose bank is a reachable host.
+    for (const payer of pop.identities) {
+      const fin = pop.financial(payer.id);
+      if (!fin) continue;
+      const bank = opts.world.find((s) => s.id === fin.bankServerId);
+      if (!bank || opts.excludeIds.has(bank.id)) continue;
+      const out = fin.history.find(
+        (t) => t.direction === 'to' && pop.byId.has(t.counterpartyId),
+      );
+      if (!out) continue;
+      const receiver = pop.byId.get(out.counterpartyId)!;
+      // The receiver's record must be reachable too (its bank in-world), or the
+      // job is unsolvable — skip to the next candidate.
+      const receiverBank = pop.financial(receiver.id)?.bankServerId;
+      if (!receiverBank || !worldIds.has(receiverBank)) continue;
+
+      const reward = Math.round(
+        (1200 + bank.securityLevel * 1600 + Math.random() * 500) * 1.1,
+      );
+      return {
+        id: `mp-${opts.tick}-${Math.random().toString(36).slice(2, 7)}`,
+        title: `Trace ${payer.name}'s transfer`,
+        employer:
+          EMPLOYERS_BY_FACTION.independent[
+            Math.floor(Math.random() * EMPLOYERS_BY_FACTION.independent.length)
+          ]!,
+        description: `${payer.name} moved money out of an account on ${bank.name} (${bank.ip}). Read the account's transfer history, identify who received it, then deliver that person's record. Follow the money.`,
+        targetServerId: bank.id,
+        type: 'trace_transfer',
+        reward,
+        reputationGain: Math.max(3, bank.securityLevel * 4),
+        securityLevel: bank.securityLevel,
+        deadline: null,
+        completed: false,
+        failed: false,
+        accepted: false,
+        faction: 'independent',
+        maxpayment: Math.round(reward * 1.15),
+        traceTarget: {
+          receiverId: receiver.id,
+          receiverName: receiver.name,
+          payerName: payer.name,
+        },
+      };
+    }
+    return null;
   }
 
   /**
@@ -306,6 +380,8 @@ function buildTitle(type: MissionType, server: WorldServer): string {
       return `Phish ${server.owner} staff for ${sectorLabel} credentials`;
     case 'lan_infil':
       return `Infiltrate ${server.owner}'s internal ${sectorLabel} network`;
+    case 'trace_transfer':
+      return `Trace a laundered transfer through ${server.owner}`;
   }
 }
 
@@ -328,5 +404,7 @@ function buildDesc(type: MissionType, server: WorldServer): string {
       return `Social-engineer a staffer at ${server.name} (${server.ip}). Read the mark, land a lure, walk away with credentials — no packets, no trace.`;
     case 'lan_infil':
       return `Get inside ${server.name} (${server.ip}) and go deep. Past auth it opens into an internal network — scan, probe, and force/spoof your way to the mainframe.`;
+    case 'trace_transfer':
+      return `Follow the money out of ${server.name}. Read the account's transfers, find who received it, and deliver the recipient's record.`;
   }
 }

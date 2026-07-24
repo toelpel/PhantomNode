@@ -230,6 +230,7 @@ export const DELIVERABLE_TYPES: ReadonlySet<MissionType> = new Set<MissionType>(
   'steal_file',
   'trace_hacker',
   'plant_evidence',
+  'trace_transfer',
 ]);
 
 let WINDOW_SEQ = 0;
@@ -469,6 +470,22 @@ export const useGameStore = create<GameState>((set, get) => ({
             newOnes.push(m);
             excludeIds.add(m.targetServerId);
           }
+        }
+        // Occasionally seed a financial-forensics contract from the identity
+        // graph's transaction history (mid-tier+). Uses the full world since the
+        // payer/receiver banks must be real, reachable hosts.
+        if (
+          player.rating >= 16 &&
+          !open.some((x) => x.type === 'trace_transfer') &&
+          Math.random() < 0.5
+        ) {
+          const tt = MissionEngine.generateTraceTransfer({
+            rating: player.rating,
+            world: net.servers,
+            excludeIds,
+            tick: nextTick,
+          });
+          if (tt) newOnes.push(tt);
         }
         if (newOnes.length > 0) {
           set((s) => ({ missions: [...s.missions, ...newOnes] }));
@@ -1287,15 +1304,22 @@ export const useGameStore = create<GameState>((set, get) => ({
     // Data-as-key: an explicit required key overrides the derived host/file
     // checks — the contract is fulfilled only by that exact stolen file.
     const key = mission?.requiredKey;
-    const isCorrect = key
-      ? !!mission &&
-        notEarmarkedElsewhere &&
-        asset.sourceServerId === key.serverId &&
-        asset.sourceFileName === key.fileName
-      : !!mission &&
-        asset.sourceServerId === mission.targetServerId &&
-        notEarmarkedElsewhere &&
-        rightFile;
+    const isCorrect =
+      mission?.type === 'trace_transfer'
+        ? // Follow the money: the delivered record must belong to the traced
+          // receiver — from whatever host it was pulled off.
+          !!mission.traceTarget &&
+          notEarmarkedElsewhere &&
+          asset.identityId === mission.traceTarget.receiverId
+        : key
+          ? !!mission &&
+            notEarmarkedElsewhere &&
+            asset.sourceServerId === key.serverId &&
+            asset.sourceFileName === key.fileName
+          : !!mission &&
+            asset.sourceServerId === mission.targetServerId &&
+            notEarmarkedElsewhere &&
+            rightFile;
 
     if (!isCorrect) {
       const attempts = (mission?.deliveryAttempts ?? 0) + 1;
@@ -1370,7 +1394,9 @@ export const useGameStore = create<GameState>((set, get) => ({
         ? `Confirmed breach on ${targetLine}. Now send us the file.\n\nReply to this mail with the payload attached from your vault. We do not pay until the file is in our hands.\n\nDo not improvise — the wrong file on the wire is worse than no file.`
         : mission.type === 'trace_hacker'
           ? `Confirmed access on ${targetLine}. Reply with the trace dossier attached.\n\nIf you sell it to the broker first we are done. We do not pay until we hold the dossier.`
-          : `Plant confirmed on ${targetLine}. Reply with the proof-of-plant payload attached from your vault.\n\nNo payload, no payment.`;
+          : mission.type === 'trace_transfer'
+            ? `You've read the transfer trail on ${targetLine}. Now find who received the money and send us their record.\n\nReply with the recipient's record attached — pull it from wherever they bank. We do not pay for the wrong person.`
+            : `Plant confirmed on ${targetLine}. Reply with the proof-of-plant payload attached from your vault.\n\nNo payload, no payment.`;
     set((s) => ({
       missions: s.missions.map((m) =>
         m.id === mission.id ? { ...m, awaitingDelivery: true } : m,
