@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { useGameStore, RECORD_EDIT_TYPES } from '../../store/gameStore';
 import { useNetworkStore } from '../../store/networkStore';
 import { usePlayerStore } from '../../store/playerStore';
@@ -22,6 +22,7 @@ import { SECTOR_META, SECTOR_SIDE_CHANNELS } from '../../types/sector';
 import { SideChannelEngine } from '../../engine/SideChannelEngine';
 import { ScreenGraph, type ScreenId } from '../../engine/ScreenGraph';
 import { MonitorEngine, MONITOR_CATCH_TRACE } from '../../engine/MonitorEngine';
+import { ExfilEngine } from '../../engine/ExfilEngine';
 import { ownerIdentityFor, getPopulation } from '../../engine/IdentityEngine';
 import type { MissionType } from '../../types/game';
 
@@ -92,6 +93,25 @@ const VERB_PHRASE: Record<MissionType, string> = {
  * must be caught at click time. Deliverables are validated at delivery instead. */
 const IMMEDIATE_VERBS = new Set<MissionType>(['delete_record', 'bank_transfer']);
 
+/** A file transfer in progress — bandwidth-gated exfil (#156). `run` is the
+ * delivery it completes into; bailing before `elapsed` reaches `totalTicks`
+ * loses it (that's the gamble). */
+interface InFlightExfil {
+  id: string;
+  label: string;
+  sizeKb: number;
+  totalTicks: number;
+  elapsed: number;
+  run: () => void;
+}
+
+/** Compact KB / MB / GB label for a file size. */
+function fmtSize(kb: number): string {
+  if (kb >= 1_000_000) return `${(kb / 1_000_000).toFixed(1)} GB`;
+  if (kb >= 1000) return `${(kb / 1000).toFixed(1)} MB`;
+  return `${kb} KB`;
+}
+
 export function AccessTerminal() {
   const session = useNetworkStore((s) => s.session);
   const setPhase = useNetworkStore((s) => s.setPhase);
@@ -139,6 +159,35 @@ export function AccessTerminal() {
   const discoverServer = useNetworkStore((s) => s.discoverServer);
   // Live tick, so the rotating monitor indicator re-renders as the beam sweeps.
   const currentTick = useNetworkStore((s) => s.currentTick);
+  // Bandwidth-gated exfil (#156): pulling a file is a durational transfer, not
+  // an instant spike. The transfers live in a ref (source of truth) advanced
+  // once per tick; a force-render surfaces progress and a start. Bailing (the
+  // overlay unmounts) drops any in-flight transfer — the loot never lands.
+  const exfilsRef = useRef<InFlightExfil[]>([]);
+  const exfilSeq = useRef(0);
+  const prevTickRef = useRef(currentTick);
+  const [, forceRender] = useReducer((n: number) => n + 1, 0);
+  useEffect(() => {
+    // Advance exactly once per tick — the guard also absorbs StrictMode's
+    // double effect-invoke so a transfer can't jump two ticks or double-bill.
+    if (prevTickRef.current === currentTick) return;
+    prevTickRef.current = currentTick;
+    const list = exfilsRef.current;
+    if (list.length === 0) return;
+    // Every active transfer accrues trace this tick — that's the climbing cost
+    // of being on the wire (the old instant download spike, spread over time).
+    useNetworkStore.getState().bumpTrace(list.length * ExfilEngine.tracePerTick());
+    const done: InFlightExfil[] = [];
+    const next: InFlightExfil[] = [];
+    for (const e of list) {
+      const elapsed = e.elapsed + 1;
+      if (elapsed >= e.totalTicks) done.push(e);
+      else next.push({ ...e, elapsed });
+    }
+    exfilsRef.current = next;
+    done.forEach((e) => e.run());
+    forceRender();
+  }, [currentTick]);
   const [peeked, setPeeked] = useState<Set<string>>(() => new Set());
   // Files the player has ever opened this session (peek is a toggle, so the
   // open-set alone forgets — this remembers so a read record stays marked).
@@ -261,21 +310,47 @@ export function AccessTerminal() {
     }
   };
 
-  const deliverAsset = (asset: StolenAsset) => {
+  // Start a bandwidth-gated transfer (#156): a file leaves the box over time,
+  // the trace climbing the whole way (see the per-tick effect). `run` is the
+  // delivery it lands into. Bail before it finishes and the loot never arrives.
+  const beginExfil = (sizeKb: number, label: string, run: () => void) => {
+    const modem = usePlayerStore.getState().hardware.modemSpeed;
+    const totalTicks = ExfilEngine.durationTicks(sizeKb, modem);
+    exfilsRef.current = [
+      ...exfilsRef.current,
+      { id: `x${exfilSeq.current++}`, label, sizeKb, totalTicks, elapsed: 0, run },
+    ];
+    useUIStore.getState().pushToast({
+      kind: 'info',
+      title: 'PULLING OVER THE WIRE',
+      body: `${label} · ${fmtSize(sizeKb)} · ~${totalTicks}t — trace climbing, don't bail before it lands.`,
+      ttl: 3000,
+    });
+    forceRender();
+  };
+
+  const deliverAsset = (
+    asset: StolenAsset,
+    opts: { skipDownloadSpike?: boolean } = {},
+  ) => {
     usePlayerStore.getState().addAsset(asset);
-    // A noisy op pings the trace: copying data is a `download`, writing to the
-    // box (delete / plant / drain / trace) is a `deed`. Reading is free — that's
-    // the hybrid model, browsing is cheap and *doing* things costs.
-    // A fatter modem pulls a copy faster, so the download spike shrinks with
-    // throughput; a write is a write, and stays full price.
-    bumpTrace(
-      asset.kind === 'file'
-        ? ACTION_TRACE_COST.download *
+    // A noisy op pings the trace: writing to the box (delete / plant / drain /
+    // trace) is an instant `deed` spike. Copying data is a `download`, which is
+    // now a durational transfer whose trace accrues over its ticks — so when a
+    // completed transfer calls in here we skip the spike (already paid). A deed
+    // is a deed and stays full instant price.
+    if (asset.kind === 'file') {
+      if (!opts.skipDownloadSpike) {
+        bumpTrace(
+          ACTION_TRACE_COST.download *
             TraceEngine.modemTransferFactor(
               usePlayerStore.getState().hardware.modemSpeed,
-            )
-        : ACTION_TRACE_COST.deed,
-    );
+            ),
+        );
+      }
+    } else {
+      bumpTrace(ACTION_TRACE_COST.deed);
+    }
     // The rotating monitor: if the beam is dwelling on the screen you just acted
     // on, you were caught in the open — an extra spike on top of the action cost.
     // Read the tick live so the catch reflects the moment of the click, not the
@@ -338,17 +413,33 @@ export function AccessTerminal() {
 
   // Forge from a chosen file, applying the one-time-payday rule: a file already
   // exfiltrated from this host floods the broker market (worthless) on re-grab.
+  // Interactive grabs go over the wire (durational, #156); autopilot delivers
+  // instantly (`instant`) because it one-shots and advances to log-scrub, so a
+  // transfer left running would be abandoned.
   const forgeAndDeliver = (
     file: ServerFile,
     missionType: MissionType | null,
     missionId: string | null,
+    opts: { instant?: boolean } = {},
   ) => {
     const player = usePlayerStore.getState();
     const flooded = player.hasExfiltrated(target.id, file.name);
     if (!flooded) player.recordExfiltration(target.id, file.name);
     const tick = useGameStore.getState().clock.tick;
-    deliverAsset(
-      LootForge.fromFile({ server: target, file, tick, missionType, missionId, flooded }),
+    const asset = LootForge.fromFile({
+      server: target,
+      file,
+      tick,
+      missionType,
+      missionId,
+      flooded,
+    });
+    if (opts.instant) {
+      deliverAsset(asset);
+      return;
+    }
+    beginExfil(file.sizeKb, asset.filename, () =>
+      deliverAsset(asset, { skipDownloadSpike: true }),
     );
   };
 
@@ -379,96 +470,111 @@ export function AccessTerminal() {
    *
    * Never touches `LootForge`, the Vault, or `exfiltratedFiles` — a track can
    * therefore never be sold, delivered, flooded, or counted as a payload. It
-   * still costs the normal download spike: under the hybrid trace model
-   * browsing is cheap and *taking* costs, and a collectible is no exception.
-   * Re-grabbing one you already own is a harmless no-op that still costs the
-   * spike, because you did pull it over the wire.
+   * still rides the wire like any file (durational exfil, #156): under the
+   * hybrid trace model browsing is cheap and *taking* costs, and a collectible
+   * is no exception. Re-grabbing one you own lands as a harmless no-op — but you
+   * still spent the transfer, so "bandwidth spent for nothing" is now literal.
    */
-  const grabTrack = (file: ServerFile) => {
+  const grabTrack = (file: ServerFile, opts: { instant?: boolean } = {}) => {
     const trackId = file.trackId!;
-    bumpTrace(
-      ACTION_TRACE_COST.download *
-        TraceEngine.modemTransferFactor(
-          usePlayerStore.getState().hardware.modemSpeed,
-        ),
-    );
-    const player = usePlayerStore.getState();
-    const fresh = player.unlockTrack(trackId);
-    const track = trackById(trackId);
-    const title = track?.title ?? file.name;
-    if (!fresh) {
+    const title = trackById(trackId)?.title ?? file.name;
+    const deliver = () => {
+      const player = usePlayerStore.getState();
+      const fresh = player.unlockTrack(trackId);
+      const track = trackById(trackId);
+      if (!fresh) {
+        useUIStore.getState().pushToast({
+          kind: 'info',
+          title: 'ALREADY IN THE COLLECTION',
+          body: `${track?.title ?? title} — you have this one. Bandwidth spent for nothing.`,
+          ttl: 3500,
+        });
+        return;
+      }
+      SoundEngine.creditGain();
+      const hasCard = player.hardware.soundcard > 0;
       useUIStore.getState().pushToast({
-        kind: 'info',
-        title: 'ALREADY IN THE COLLECTION',
-        body: `${title} — you have this one. Bandwidth spent for nothing.`,
-        ttl: 3500,
+        kind: 'success',
+        title: `RELEASE ACQUIRED · ${track?.title ?? title}`,
+        body: hasCard
+          ? `${track?.artist ?? 'unknown'} / ${track?.group ?? '???'} — it's in tracker.exe.`
+          : `${track?.artist ?? 'unknown'} / ${track?.group ?? '???'} — but this gateway has no sound card to play it on.`,
+        ttl: 6500,
       });
+    };
+    if (opts.instant) {
+      bumpTrace(
+        ACTION_TRACE_COST.download *
+          TraceEngine.modemTransferFactor(usePlayerStore.getState().hardware.modemSpeed),
+      );
+      deliver();
       return;
     }
-    SoundEngine.creditGain();
-    const hasCard = player.hardware.soundcard > 0;
-    useUIStore.getState().pushToast({
-      kind: 'success',
-      title: `RELEASE ACQUIRED · ${title}`,
-      body: hasCard
-        ? `${track?.artist ?? 'unknown'} / ${track?.group ?? '???'} — it's in tracker.exe.`
-        : `${track?.artist ?? 'unknown'} / ${track?.group ?? '???'} — but this gateway has no sound card to play it on.`,
-      ttl: 6500,
-    });
+    beginExfil(file.sizeKb, title, deliver);
   };
 
   /**
    * A leaked full-disk dump → a `cold_dump` Vault asset. Never touches the
    * contract, `exfiltratedFiles` or the flooded-resale rule; it is recon on
-   * another host, held until you choose to apply it (from the Vault). Costs the
-   * normal download spike; re-grabbing one you already hold is a harmless no-op.
+   * another host, held until you choose to apply it (from the Vault). A full
+   * image is heavy, so its transfer is the longest gamble of all (#156);
+   * re-grabbing one you already hold lands as a harmless no-op.
    */
-  const grabDump = (file: ServerFile) => {
-    bumpTrace(
-      ACTION_TRACE_COST.download *
-        TraceEngine.modemTransferFactor(
-          usePlayerStore.getState().hardware.modemSpeed,
-        ),
-    );
-    const player = usePlayerStore.getState();
+  const grabDump = (file: ServerFile, opts: { instant?: boolean } = {}) => {
     const dumpId = file.dumpServerId!;
-    if (player.vault.some((a) => a.kind === 'cold_dump' && a.dumpServerId === dumpId && !a.used)) {
-      useUIStore.getState().pushToast({
-        kind: 'info',
-        title: 'ALREADY IN THE VAULT',
-        body: `You already hold a dump of that host. Bandwidth spent for nothing.`,
-        ttl: 3500,
+    const deliver = () => {
+      const player = usePlayerStore.getState();
+      if (
+        player.vault.some(
+          (a) => a.kind === 'cold_dump' && a.dumpServerId === dumpId && !a.used,
+        )
+      ) {
+        useUIStore.getState().pushToast({
+          kind: 'info',
+          title: 'ALREADY IN THE VAULT',
+          body: `You already hold a dump of that host. Bandwidth spent for nothing.`,
+          ttl: 3500,
+        });
+        return;
+      }
+      const dumpName = getServerById(dumpId)?.name ?? dumpId;
+      const now = useGameStore.getState().clock.tick;
+      player.addAsset({
+        id: `dump-${dumpId}-${now}`,
+        kind: 'cold_dump',
+        filename: file.name,
+        sourceServerId: target.id,
+        sourceServerName: target.name,
+        acquiredTick: now,
+        contents: file.contents,
+        saleValue: 0,
+        sold: false,
+        fromMissionType: null,
+        dumpServerId: dumpId,
+        dumpServerName: dumpName,
       });
+      SoundEngine.creditGain();
+      useUIStore.getState().pushToast({
+        kind: 'success',
+        title: 'FULL-DISK DUMP ACQUIRED',
+        body: `A complete image of ${dumpName} — apply it from the Vault for full cold-approach recon, no reconstruction gaps.`,
+        ttl: 6500,
+      });
+    };
+    if (opts.instant) {
+      bumpTrace(
+        ACTION_TRACE_COST.download *
+          TraceEngine.modemTransferFactor(usePlayerStore.getState().hardware.modemSpeed),
+      );
+      deliver();
       return;
     }
-    const dumpName = getServerById(dumpId)?.name ?? dumpId;
-    const now = useGameStore.getState().clock.tick;
-    player.addAsset({
-      id: `dump-${dumpId}-${now}`,
-      kind: 'cold_dump',
-      filename: file.name,
-      sourceServerId: target.id,
-      sourceServerName: target.name,
-      acquiredTick: now,
-      contents: file.contents,
-      saleValue: 0,
-      sold: false,
-      fromMissionType: null,
-      dumpServerId: dumpId,
-      dumpServerName: dumpName,
-    });
-    SoundEngine.creditGain();
-    useUIStore.getState().pushToast({
-      kind: 'success',
-      title: 'FULL-DISK DUMP ACQUIRED',
-      body: `A complete image of ${dumpName} — apply it from the Vault for full cold-approach recon, no reconstruction gaps.`,
-      ttl: 6500,
-    });
+    beginExfil(file.sizeKb, file.name, deliver);
   };
 
   // Download a *specific* chosen file — solves the "always a random file"
   // problem: the asset is forged straight from the file the player picked.
-  const grabFile = (file: ServerFile) => {
+  const grabFile = (file: ServerFile, opts: { instant?: boolean } = {}) => {
     SoundEngine.uiClick();
     // Stealing a record reads it too — remember it in Captured Intel.
     captureIfRecord(file);
@@ -476,15 +582,14 @@ export function AccessTerminal() {
     // contracted deed and never counts as a wrong one — it is a thing you
     // took because you wanted it, which is the whole point of it existing.
     if (file.isTrack && file.trackId) {
-      grabTrack(file);
+      grabTrack(file, opts);
       return;
     }
     // A leaked full-disk dump branches out the same way: it's recon on another
     // host, not this contract's deed. It goes to the Vault as a cold_dump asset
-    // to be applied later, and still costs the download spike (you pulled a big
-    // image over the wire).
+    // to be applied later, and rides the wire like any big image (#156).
     if (file.isColdDump && file.dumpServerId) {
-      grabDump(file);
+      grabDump(file, opts);
       return;
     }
     // Copying a file == the COPY FILE verb. If the contract wants something
@@ -498,6 +603,7 @@ export function AccessTerminal() {
       file,
       activeMission?.type ?? 'steal_file',
       activeMission?.id ?? null,
+      opts,
     );
   };
 
@@ -543,13 +649,15 @@ export function AccessTerminal() {
     if (recordTargeted) {
       const rec = wantedFile ?? files[0];
       if (rec) {
-        forgeAndDeliver(rec, activeMission!.type, activeMission!.id);
+        // Instant: autopilot advances straight to log-scrub, so a durational
+        // transfer would be abandoned before it lands (#156).
+        forgeAndDeliver(rec, activeMission!.type, activeMission!.id, { instant: true });
         setPhase('cleaning');
         return;
       }
     }
     if ((!requiredAction || requiredAction === 'COPY FILE') && files[0]) {
-      grabFile(files[0]);
+      grabFile(files[0], { instant: true });
     } else {
       handleAction(requiredAction ?? buttonActions[0]?.label ?? 'COPY FILE');
     }
@@ -749,6 +857,38 @@ export function AccessTerminal() {
           )}
         </span>
       </div>
+
+      {/* Bandwidth-gated transfers in flight (#156): each file leaves over time,
+          the trace climbing throughout. Bail before a bar fills and it's gone. */}
+      {exfilsRef.current.length > 0 && (
+        <div className="border border-accent/50 bg-background p-2 mb-3">
+          <div className="type-micro text-accent tracking-widest mb-1">
+            ⇅ EXFIL OVER THE WIRE — don't bail before it lands
+          </div>
+          <div className="flex flex-col gap-1">
+            {exfilsRef.current.map((x) => {
+              const pct = Math.round((x.elapsed / x.totalTicks) * 100);
+              return (
+                <div key={x.id} className="flex items-center gap-2 text-[10px]">
+                  <span className="text-primary truncate max-w-[240px]" title={x.label}>
+                    {x.label}
+                  </span>
+                  <span className="text-muted tabular-nums">{fmtSize(x.sizeKb)}</span>
+                  <div className="flex-1 h-1 bg-surface border border-border overflow-hidden">
+                    <div
+                      className="h-full bg-accent"
+                      style={{ width: `${pct}%`, transition: 'width 0.3s linear' }}
+                    />
+                  </div>
+                  <span className="text-accent tabular-nums w-[64px] text-right">
+                    {x.totalTicks - x.elapsed}t left
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {screen === 'files' && (
         <>
