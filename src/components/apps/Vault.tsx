@@ -5,6 +5,7 @@ import { useNetworkStore } from '../../store/networkStore';
 import { useUIStore } from '../../store/uiStore';
 import { SoundEngine } from '../../engine/SoundEngine';
 import { BrokerMarket, activeSpikes } from '../../engine/BrokerMarket';
+import { contractWantsAsset, shelveVault } from './vaultLanes';
 import { LootForge } from '../../engine/LootForge';
 import { CREDENTIAL_ROTATE_TICKS } from '../../engine/PhishingEngine';
 import { getServerById } from '../../data/servers';
@@ -23,11 +24,38 @@ const KIND_LABEL: Record<AssetKind, string> = {
   cold_dump: 'DUMP',
 };
 
-/**
- * Broker resale is a fraction of the raw asset value — freelance stolen data is
- * a trickle of income, deliberately worse than fulfilling a contract. Tunable.
- */
-const FREELANCE_RESALE_MULT = 0.6;
+/** The three shelves, in the order the Vault stacks them. */
+const SHELVES: Array<{
+  lane: 'sell' | 'contract' | 'recon';
+  label: string;
+  hint: string;
+}> = [
+  {
+    lane: 'contract',
+    label: 'CONTRACT',
+    hint: 'A job is waiting for these — deliver them; selling forfeits the contract.',
+  },
+  {
+    lane: 'recon',
+    label: 'RECON',
+    hint: 'Tools, not cash — apply/use them (cold dumps, leaked maps, credential dumps).',
+  },
+  {
+    lane: 'sell',
+    label: 'STOLEN DATA',
+    hint: 'Broker inventory — dump it for credits.',
+  },
+];
+const SHELF_ACCENT: Record<'sell' | 'contract' | 'recon', string> = {
+  contract: '#33ff99',
+  recon: '#00c8ff',
+  sell: '#74857b',
+};
+const SHELF_EMPTY: Record<'sell' | 'contract' | 'recon', string> = {
+  contract: 'nothing a contract wants right now',
+  recon: 'no recon tools — grab a leaked map or a dump',
+  sell: 'no sellable data',
+};
 
 const KIND_COLOR: Record<AssetKind, string> = {
   file: 'text-accent',
@@ -61,38 +89,35 @@ export function Vault() {
   // Compute current broker market + per-asset effective sale.
   const offers = useMemo(() => BrokerMarket.currentOffers(tick), [tick]);
 
-  const effectiveSale = (asset: (typeof vault)[number]) => {
-    const server = getServerById(asset.sourceServerId);
-    const sector = server?.sector ?? 'core';
-    const sectorMult = BrokerMarket.multiplierFor(tick, sector);
-    const heatMult = BrokerMarket.heatMultiplier(tick - asset.acquiredTick);
-    // The broker lowballs freelance stolen data — resale is a trickle, not a
-    // replacement for contracts. (Delivering a payload to its employer pays the
-    // full contract reward; dumping it on the desk here does not.)
-    return Math.round(
-      asset.saleValue * sectorMult * heatMult * FREELANCE_RESALE_MULT,
+  // One shared price for every surface (BrokerMarket.resaleValue), so desktop
+  // and mobile can never quote a different number.
+  const effectiveSale = (asset: (typeof vault)[number]) =>
+    BrokerMarket.resaleValue(
+      asset.saleValue,
+      getServerById(asset.sourceServerId)?.sector ?? 'core',
+      asset.acquiredTick,
+      tick,
     );
-  };
 
-  // Data-as-key: an open contract whose required key this asset satisfies — the
-  // player should keep + deliver it, not sell it.
-  const keyContractFor = (a: (typeof vault)[number]) =>
-    a.sold || a.delivered || a.used
-      ? null
-      : (missions.find(
-          (m) =>
-            m.accepted &&
-            !m.completed &&
-            !m.failed &&
-            m.requiredKey?.serverId === a.sourceServerId &&
-            m.requiredKey?.fileName === a.sourceFileName,
-        ) ?? null);
+  const discovered = useMemo(
+    () => new Set(discoveredServerIds),
+    [discoveredServerIds],
+  );
+
+  // Data-as-key: an open contract this asset satisfies (shared with mobile).
+  const keyContractFor = (a: (typeof vault)[number]) => contractWantsAsset(a, missions);
+
+  const shelves = useMemo(
+    () => shelveVault(vault, { missions, discovered }),
+    [vault, missions, discovered],
+  );
 
   const selected = vault.find((a) => a.id === selectedId) ?? vault[0];
   const selectedKeyContract = selected ? keyContractFor(selected) : null;
-  const unsoldValue = vault
-    .filter((a) => !a.sold && !a.delivered)
-    .reduce((s, a) => s + effectiveSale(a), 0);
+  // SELL ALL and its total are scoped to the sell shelf — it can never sweep a
+  // contract key or a recon tool.
+  const sellables = shelves.sell.filter((a) => !a.sold && !a.delivered);
+  const unsoldValue = sellables.reduce((s, a) => s + effectiveSale(a), 0);
 
   const handleSell = (id: string) => {
     const asset = vault.find((a) => a.id === id);
@@ -112,13 +137,12 @@ export function Vault() {
 
   const handleSellAll = () => {
     let total = 0;
-    vault
-      .filter((a) => !a.sold && !a.delivered)
-      .forEach((a) => {
-        const revenue = effectiveSale(a);
-        const r = sellAsset(a.id);
-        if (r.ok) total += revenue;
-      });
+    // Only the sell shelf — never a contract key or a recon tool.
+    sellables.forEach((a) => {
+      const revenue = effectiveSale(a);
+      const r = sellAsset(a.id);
+      if (r.ok) total += revenue;
+    });
     if (total > 0) {
       addCredits(total);
       SoundEngine.creditGain();
@@ -133,10 +157,6 @@ export function Vault() {
 
   // Non-cash use of the selected asset (data as a key), if any. A reveal only
   // matters while its target is still hidden.
-  const discovered = useMemo(
-    () => new Set(discoveredServerIds),
-    [discoveredServerIds],
-  );
   const unlock =
     selected && !selected.sold && !selected.delivered && !selected.used
       ? LootForge.unlockFor(selected, getServerById(selected.sourceServerId), discovered)
@@ -205,6 +225,56 @@ export function Vault() {
       body: `Leaked login for ${targetName} — its auth phase is pre-solved next breach.`,
       ttl: 4000,
     });
+  };
+
+  // One row, rendered under whichever shelf the asset belongs to.
+  const renderRow = (a: (typeof vault)[number]) => {
+    const server = getServerById(a.sourceServerId);
+    const sector = server?.sector ?? 'core';
+    const meta = SECTOR_META[sector];
+    const eff = effectiveSale(a);
+    const hot = eff > a.saleValue;
+    const done = a.sold || a.delivered || a.used || a.flooded;
+    return (
+      <button
+        key={a.id}
+        type="button"
+        onClick={() => {
+          SoundEngine.uiClick();
+          setSelectedId(a.id);
+        }}
+        className={[
+          'block w-full text-left px-1.5 py-1 mb-0.5 border-l-2 transition-colors',
+          a.id === selected?.id
+            ? 'border-primary bg-background text-primary'
+            : done
+              ? 'border-transparent text-muted/60'
+              : 'border-accent text-accent hover:text-primary',
+        ].join(' ')}
+      >
+        <div className="flex items-center justify-between gap-1">
+          <span className={`text-[9px] tracking-widest ${KIND_COLOR[a.kind]}`}>
+            [{KIND_LABEL[a.kind]}]
+          </span>
+          <span className={`text-[9px] ${hot ? 'text-primary' : 'text-muted'}`}>
+            {a.delivered
+              ? '· delivered'
+              : a.sold
+                ? '· sold'
+                : a.used
+                  ? '· used'
+                  : a.flooded
+                    ? '· flooded'
+                    : `¢${eff}`}
+          </span>
+        </div>
+        <div className="text-[10px] truncate">{a.filename}</div>
+        <div className="text-[9px] text-muted truncate flex items-center gap-1">
+          <span style={{ color: meta.accent }}>{meta.glyph}</span>
+          {a.sourceServerName}
+        </div>
+      </button>
+    );
   };
 
   // Top 3 hot offers for the broker strip.
@@ -286,79 +356,38 @@ export function Vault() {
         />
       ) : (
       <div className="flex-1 flex min-h-0">
-        <div className="w-[210px] border-r border-border pr-2 flex flex-col">
-          <div className="flex items-center justify-between border-b border-border pb-1 mb-2">
-            <span className="type-micro text-primary-dim tracking-[0.22em]">
-              HOLDINGS
-            </span>
-            <span className="type-micro text-muted tabular-nums">
-              {vault.length}
-            </span>
-          </div>
-
+        <div className="w-[228px] border-r border-border pr-2 flex flex-col">
           <div className="flex-1 overflow-y-auto">
-            {(
-              vault.map((a) => {
-                const server = getServerById(a.sourceServerId);
-                const sector = server?.sector ?? 'core';
-                const meta = SECTOR_META[sector];
-                const eff = effectiveSale(a);
-                const hot = eff > a.saleValue;
-                return (
-                  <button
-                    key={a.id}
-                    type="button"
-                    onClick={() => {
-                      SoundEngine.uiClick();
-                      setSelectedId(a.id);
-                    }}
-                    className={[
-                      'block w-full text-left px-1.5 py-1 mb-0.5 border-l-2 transition-colors',
-                      a.id === selected?.id
-                        ? 'border-primary bg-background text-primary'
-                        : a.delivered
-                          ? 'border-transparent text-muted/60'
-                          : a.sold
-                            ? 'border-transparent text-muted/60'
-                            : 'border-accent text-accent hover:text-primary',
-                    ].join(' ')}
-                  >
-                    <div className="flex items-center justify-between gap-1">
-                      <span
-                        className={`text-[9px] tracking-widest ${KIND_COLOR[a.kind]}`}
-                      >
-                        [{KIND_LABEL[a.kind]}]
-                      </span>
-                      <span
-                        className={`text-[9px] ${hot ? 'text-primary' : 'text-muted'}`}
-                      >
-                        {a.delivered
-                          ? '· delivered'
-                          : a.sold
-                            ? '· sold'
-                            : a.used
-                              ? '· used'
-                              : a.flooded
-                                ? '· flooded'
-                                : `¢${eff}`}
-                      </span>
+            {SHELVES.map(({ lane, label, hint }) => {
+              const list = shelves[lane];
+              const total = list
+                .filter((a) => lane === 'sell' && !a.sold && !a.delivered)
+                .reduce((s, a) => s + effectiveSale(a), 0);
+              return (
+                <div key={lane} className="mb-3">
+                  <div className="flex items-center justify-between border-b border-border pb-0.5 mb-1">
+                    <span
+                      className="type-micro tracking-[0.22em]"
+                      style={{ color: SHELF_ACCENT[lane] }}
+                      title={hint}
+                    >
+                      {label}
+                    </span>
+                    <span className="type-micro text-muted tabular-nums">
+                      {lane === 'sell' && total > 0 ? `¢${total.toLocaleString()} · ` : ''}
+                      {list.length}
+                    </span>
+                  </div>
+                  {list.length === 0 ? (
+                    <div className="text-[9px] text-muted/60 italic px-1 py-0.5">
+                      {SHELF_EMPTY[lane]}
                     </div>
-                    <div className="text-[10px] truncate">
-                      {keyContractFor(a) && (
-                        <span className="text-primary" title="Key for an open contract — keep it">
-                          ⌘{' '}
-                        </span>
-                      )}
-                      {a.filename}
-                    </div>
-                    <div className="text-[9px] text-muted truncate flex items-center gap-1">
-                      <span style={{ color: meta.accent }}>{meta.glyph}</span>
-                      {a.sourceServerName}
-                    </div>
-                  </button>
-                );
-              })
-            )}
+                  ) : (
+                    list.map(renderRow)
+                  )}
+                </div>
+              );
+            })}
           </div>
 
           <div className="border-t border-border pt-2 mt-2">
@@ -366,9 +395,10 @@ export function Vault() {
               type="button"
               onClick={handleSellAll}
               disabled={unsoldValue === 0}
+              title="Sells only the STOLEN DATA shelf — never a contract key or recon tool"
               className="w-full px-2 py-1 border border-border text-muted hover:border-accent hover:text-accent disabled:opacity-30 text-[10px] tracking-widest"
             >
-              SELL ALL · ¢{unsoldValue.toLocaleString()}
+              SELL DATA · ¢{unsoldValue.toLocaleString()}
             </button>
           </div>
         </div>
