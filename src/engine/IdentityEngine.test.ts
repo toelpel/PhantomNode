@@ -2,6 +2,7 @@ import { describe, it, expect, afterEach } from 'vitest';
 import {
   IdentityEngine,
   setIdentityWorld,
+  setRecordMutations,
   getPopulation,
   ownerIdentityFor,
 } from './IdentityEngine';
@@ -187,5 +188,61 @@ describe('IdentityEngine — the live world snapshot', () => {
     expect(ownerIdentityFor('bank-helios')!.id).toBe(first);
     // A different world tends to put a different person behind the same host.
     expect(other).not.toBe(first);
+  });
+});
+
+describe('IdentityEngine — the record mutation overlay', () => {
+  afterEach(() => {
+    setRecordMutations({});
+    setIdentityWorld(0, {});
+  });
+
+  it('applies an edit and reads it back from the records', () => {
+    setIdentityWorld(55, { size: 120 });
+    const living = getPopulation().identities.find(
+      (p) => !getPopulation().civil(p.id)!.deceased,
+    )!;
+    setRecordMutations({ [living.id]: { 'civil.deceased': 1 } });
+    const civ = getPopulation().civil(living.id)!;
+    expect(civ.deceased).toBe(true);
+    expect(civ.status).toBe('deceased');
+    // …and the query reflects it.
+    expect(getPopulation().query('status = deceased').some((p) => p.id === living.id)).toBe(
+      true,
+    );
+  });
+
+  it('clears convictions and boosts a degree through the overlay', () => {
+    setIdentityWorld(56, { size: 160 });
+    const pop = getPopulation();
+    const convicted = pop.query('convictions ! None')[0]!;
+    const noDegree = pop.query('degree = None')[0]!;
+    setRecordMutations({
+      [convicted.id]: { 'criminal.cleared': 1 },
+      [noDegree.id]: { 'academic.degreeClass': '1st' },
+    });
+    expect(getPopulation().criminal(convicted.id)!.convictions).toEqual([]);
+    const acad = getPopulation().academic(noDegree.id)!;
+    expect(acad.hasDegree).toBe(true);
+    expect(acad.degreeClass).toBe('1st');
+  });
+
+  it('does not mutate the base record — clearing the overlay reverts', () => {
+    setIdentityWorld(57, { size: 120 });
+    const convicted = getPopulation().query('convictions ! None')[0]!;
+    const before = getPopulation().criminal(convicted.id)!.convictions.length;
+    setRecordMutations({ [convicted.id]: { 'criminal.cleared': 1 } });
+    expect(getPopulation().criminal(convicted.id)!.convictions).toEqual([]);
+    setRecordMutations({});
+    expect(getPopulation().criminal(convicted.id)!.convictions.length).toBe(before);
+  });
+
+  it('a reseed drops the old world; a stale overlay cannot bleed into it', () => {
+    setIdentityWorld(1, { size: 60 });
+    const idA = getPopulation().identities[0]!.id;
+    setRecordMutations({ [idA]: { 'civil.deceased': 1 } });
+    setIdentityWorld(2, { size: 60 });
+    // Fresh people, different ids — the seed-1 edit simply doesn't match.
+    expect(getPopulation().byId.has(idA)).toBe(false);
   });
 });

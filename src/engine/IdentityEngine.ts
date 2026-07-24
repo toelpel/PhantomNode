@@ -11,6 +11,8 @@ import type {
   DegreeClass,
   Population,
   IdentityWorldConfig,
+  RecordMutation,
+  RecordKind,
 } from '../types/identity';
 import { mulberry32, hashString, shortToken } from './rng';
 import { NPC_HANDLES } from '../data/npc';
@@ -371,7 +373,9 @@ export const IdentityEngine = {
 
 let liveSeed = 0;
 let liveConfig: IdentityWorldConfig = {};
+let basePop: Population | null = null;
 let livePop: Population | null = null;
+let overlay: RecordMutation = {};
 let liveSig = '';
 
 function worldSig(seed: number, config: IdentityWorldConfig): string {
@@ -381,17 +385,116 @@ function worldSig(seed: number, config: IdentityWorldConfig): string {
 /** Adopt (or refresh) the live identity world. No-op if nothing changed. */
 export function setIdentityWorld(seed: number, config: IdentityWorldConfig = {}): void {
   const sig = worldSig(seed, config);
-  if (sig === liveSig && livePop) return;
+  if (sig === liveSig && basePop) return;
   liveSig = sig;
   liveSeed = seed;
   liveConfig = config;
-  livePop = null; // rebuilt lazily on next read — a reseed drops the old world
+  // Rebuilt lazily on next read — a reseed drops the old world entirely.
+  basePop = null;
+  livePop = null;
 }
 
-/** The live population, built lazily from the adopted seed/config. */
+/**
+ * Adopt the sparse-mutation overlay (slice 4) — player edits that ride on top of
+ * the seed-regenerated world so a record change sticks without ever mutating the
+ * seed output. Invalidates only the overlay-applied view; the base population is
+ * reused (a reseed is what drops the base).
+ */
+export function setRecordMutations(next: RecordMutation): void {
+  overlay = next ?? {};
+  livePop = null;
+}
+
+/** The live, overlay-applied population, built lazily from the adopted world. */
 export function getPopulation(): Population {
-  if (!livePop) livePop = IdentityEngine.generate(liveSeed, liveConfig);
+  if (!basePop) basePop = IdentityEngine.generate(liveSeed, liveConfig);
+  if (!livePop) livePop = applyOverlay(basePop, overlay);
   return livePop;
+}
+
+// ── Overlay appliers ─────────────────────────────────────────────────────────
+// Edits are keyed `<kind>.<field>` under an identity id. Each applier clones the
+// derived record and lays the matching edits on top; unknown fields are ignored.
+// Arrays are replaced, never mutated, so the base record is never touched.
+
+function editsFor(id: string, kind: RecordKind): Record<string, string | number> {
+  const e = overlay[id];
+  if (!e) return {};
+  const out: Record<string, string | number> = {};
+  const prefix = kind + '.';
+  for (const [k, v] of Object.entries(e)) if (k.startsWith(prefix)) out[k.slice(prefix.length)] = v;
+  return out;
+}
+
+function mutCivil(rec: CivilRecord | undefined, id: string): CivilRecord | undefined {
+  if (!rec) return rec;
+  const edits = editsFor(id, 'civil');
+  if (Object.keys(edits).length === 0) return rec;
+  const clone = { ...rec };
+  if ('deceased' in edits) {
+    clone.deceased = !!edits.deceased;
+    if (clone.deceased) clone.status = 'deceased';
+  }
+  if ('status' in edits) {
+    clone.status = edits.status as PersonalStatus;
+    clone.deceased = edits.status === 'deceased';
+  }
+  if ('marital' in edits) clone.marital = edits.marital as MaritalStatus;
+  return clone;
+}
+
+function mutCriminal(rec: CriminalRecord | undefined, id: string): CriminalRecord | undefined {
+  if (!rec) return rec;
+  const edits = editsFor(id, 'criminal');
+  if (Object.keys(edits).length === 0) return rec;
+  const clone: CriminalRecord = { ...rec, convictions: [...rec.convictions] };
+  if (edits.cleared) clone.convictions = [];
+  if (typeof edits.addCharge === 'string') {
+    clone.convictions = [...clone.convictions, { charge: edits.addCharge, year: BASE_YEAR }];
+  }
+  return clone;
+}
+
+function mutAcademic(rec: AcademicRecord | undefined, id: string): AcademicRecord | undefined {
+  if (!rec) return rec;
+  const edits = editsFor(id, 'academic');
+  if (Object.keys(edits).length === 0) return rec;
+  const clone = { ...rec };
+  if ('degreeClass' in edits) {
+    clone.degreeClass = (edits.degreeClass as DegreeClass) || null;
+    clone.hasDegree = !!edits.degreeClass;
+  }
+  if ('hasDegree' in edits) clone.hasDegree = !!edits.hasDegree;
+  return clone;
+}
+
+function mutFinancial(rec: FinancialRecord | undefined, id: string): FinancialRecord | undefined {
+  if (!rec) return rec;
+  const edits = editsFor(id, 'financial');
+  if (Object.keys(edits).length === 0) return rec;
+  const clone = { ...rec };
+  if ('balance' in edits) clone.balance = Number(edits.balance);
+  if ('loan' in edits) clone.loan = Number(edits.loan);
+  return clone;
+}
+
+function applyOverlay(base: Population, o: RecordMutation): Population {
+  if (Object.keys(o).length === 0) return base; // no edits → the base as-is
+  const wrapped: Population = {
+    identities: base.identities,
+    byId: base.byId,
+    civil: (id) => mutCivil(base.civil(id), id),
+    criminal: (id) => mutCriminal(base.criminal(id), id),
+    academic: (id) => mutAcademic(base.academic(id), id),
+    financial: (id) => mutFinancial(base.financial(id), id),
+    query: (dsl) => {
+      const clauses = parseQuery(dsl);
+      return base.identities.filter((person) =>
+        clauses.every((c) => matches(c, person, wrapped)),
+      );
+    },
+  };
+  return wrapped;
 }
 
 /**

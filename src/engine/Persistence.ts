@@ -98,6 +98,8 @@ interface SaveBlob {
     discoveredServerIds?: string[];
     /** Player-arranged NetMap positions. Absent on pre-layout saves. */
     layout?: ReturnType<typeof useNetworkStore.getState>['layout'];
+    /** Player-caused record edits. Absent on pre-identity-graph saves. */
+    recordMutations?: ReturnType<typeof useNetworkStore.getState>['recordMutations'];
     /**
      * Seed for generated host content. Absent on pre-seed saves, which load as
      * 0 — the world every save used to share, so an existing run keeps the
@@ -221,6 +223,7 @@ function snapshot(): SaveBlob {
       discoveredServerIds: network.discoveredServerIds,
       layout: network.layout,
       worldSeed: network.worldSeed,
+      recordMutations: network.recordMutations,
     },
     nemesis: (() => {
       const n = useNemesisStore.getState();
@@ -338,6 +341,10 @@ function restore(blob: AnyBlob): void {
   // the outgoing run's built shelves. Setting the field alone would leave the
   // previous world's files cached under the new save.
   useNetworkStore.getState().setWorldSeed(blob.network.worldSeed ?? 0);
+  // Replay the player's record edits on top of the regenerated world. Must come
+  // after the seed adoption above (which rebuilds the base population); a
+  // pre-identity-graph save simply loads with an empty overlay.
+  useNetworkStore.getState().hydrateRecordMutations(blob.network.recordMutations ?? {});
   // GHOST_7 remembers across sessions. A pre-nemesis save has no record, so
   // reset to a clean slate rather than inheriting the outgoing run's grudge.
   const n = blob.nemesis;
