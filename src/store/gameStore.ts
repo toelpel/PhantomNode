@@ -23,6 +23,7 @@ import { MissionEngine } from '../engine/MissionEngine';
 import { EthicsEngine } from '../engine/EthicsEngine';
 import { NetworkEngine } from '../engine/NetworkEngine';
 import { getServerById } from '../data/servers';
+import { getPopulation } from '../engine/IdentityEngine';
 import { FileSystemEngine } from '../engine/FileSystemEngine';
 import { checkAchievements } from '../engine/Achievements';
 import { maybeFireWorldEvent } from '../engine/WorldEvents';
@@ -110,6 +111,14 @@ interface GameState {
   /** Apply a record-edit contract's edit on the registry host and complete it.
    *  Returns false if it's not a record-edit contract. */
   applyRecordEdit: (missionId: string) => boolean;
+  /** frame_user: plant the contracted conviction on the innocent (Criminal DB
+   *  key). Then re-checks the two-key completion. */
+  plantFrameConviction: (missionId: string) => boolean;
+  /** The decoy IP to falsify a crime-host log to, if an active frame contract
+   *  targets that host — LogForge overwrite uses it to pin the innocent. */
+  frameDecoyFor: (serverId: string) => string | null;
+  /** Re-check a frame's two keys against live world state; completes if both hold. */
+  tryCompleteFrame: (missionId: string) => boolean;
   failMission: (id: string) => void;
   /** A rival beat you to a contract — fail it with a mail + toast. */
   scoopMission: (id: string) => void;
@@ -515,6 +524,19 @@ export const useGameStore = create<GameState>((set, get) => ({
           });
           if (re) newOnes.push(re);
         }
+        // The frame_user flagship — elite-gated (rating ≥ 24), rare.
+        if (
+          player.rating >= 24 &&
+          !open.some((x) => x.type === 'frame_user') &&
+          Math.random() < 0.35
+        ) {
+          const fu = MissionEngine.generateFrameUser({
+            rating: player.rating,
+            world: net.servers,
+            tick: nextTick,
+          });
+          if (fu) newOnes.push(fu);
+        }
         if (newOnes.length > 0) {
           set((s) => ({ missions: [...s.missions, ...newOnes] }));
           ui.pushToast({
@@ -846,6 +868,46 @@ export const useGameStore = create<GameState>((set, get) => ({
     useNetworkStore.getState().editRecord(identityId, field, value);
     get().completeMission(missionId, 999);
     return true;
+  },
+
+  plantFrameConviction: (missionId) => {
+    const mission = get().missions.find((m) => m.id === missionId);
+    if (!mission?.frameTarget || mission.completed) return false;
+    const { identityId, charge } = mission.frameTarget;
+    // Plant the conviction on the innocent (Criminal DB key). addCharge appends,
+    // so re-planting is harmless (idempotent-ish); the two-key check re-reads.
+    useNetworkStore.getState().editRecord(identityId, 'criminal.addCharge', charge);
+    return get().tryCompleteFrame(missionId);
+  },
+
+  frameDecoyFor: (serverId) => {
+    const frame = get().missions.find(
+      (m) =>
+        m.type === 'frame_user' &&
+        !m.completed &&
+        m.frameTarget?.crimeServerId === serverId,
+    );
+    return frame?.frameTarget?.decoyIp ?? null;
+  },
+
+  tryCompleteFrame: (missionId) => {
+    const mission = get().missions.find((m) => m.id === missionId);
+    if (!mission?.frameTarget || mission.completed) return false;
+    const { identityId, charge, crimeServerId, decoyIp } = mission.frameTarget;
+    // Key 1: the innocent's criminal record now carries the framed charge.
+    const convicted = !!getPopulation()
+      .criminal(identityId)
+      ?.convictions.some((c) => c.charge === charge);
+    // Key 2: a falsified log on the crime host pins the innocent's decoy IP.
+    const crime = getServerById(crimeServerId);
+    const pinned = !!crime?.logs.some(
+      (l) => l.player && l.overwritten && l.sourceIp === decoyIp,
+    );
+    if (convicted && pinned) {
+      get().completeMission(missionId, 999);
+      return true;
+    }
+    return false;
   },
 
   resolveSeasonFinale: () => {

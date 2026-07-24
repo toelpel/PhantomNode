@@ -58,16 +58,28 @@ export function LogViewer() {
 
   const handleOverwrite = (serverId: string, name: string) => {
     SoundEngine.uiClick();
-    // A plausible decoy source — the blame lands on a bogus address (frame_user
-    // supplies a real target instead).
-    const decoy = `${41 + (serverId.length % 60)}.${serverId.length * 7 % 254}.0.${serverId.length % 254}`;
+    // If an active frame contract names this host, pin its innocent; otherwise a
+    // plausible bogus decoy (still survives undelete + diverts a tracer).
+    const framed = useGameStore.getState().frameDecoyFor(serverId);
+    const decoy =
+      framed ??
+      `${41 + (serverId.length % 60)}.${(serverId.length * 7) % 254}.0.${serverId.length % 254}`;
     overwriteServerLogs(serverId, decoy);
     pushToast({
       kind: 'success',
-      title: 'LOGS OVERWRITTEN',
-      body: `Your prints on ${name} now point elsewhere. Survives an undelete — the blame is somebody else's.`,
+      title: framed ? 'BLAME PINNED' : 'LOGS OVERWRITTEN',
+      body: framed
+        ? `Your prints on ${name} now point at the framed subject. Plant the matching conviction to close it.`
+        : `Your prints on ${name} now point elsewhere. Survives an undelete — the blame is somebody else's.`,
       ttl: 4000,
     });
+    // A frame's log key may now be satisfied — re-check completion.
+    if (framed) {
+      const frame = useGameStore
+        .getState()
+        .missions.find((m) => m.type === 'frame_user' && m.frameTarget?.crimeServerId === serverId);
+      if (frame) useGameStore.getState().tryCompleteFrame(frame.id);
+    }
   };
 
   return (

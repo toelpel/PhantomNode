@@ -64,6 +64,7 @@ const VERB_ROW_LABEL: Record<MissionType, string> = {
   boost_transcript: 'edit',
   mark_deceased: 'flag',
   resurrect: 'restore',
+  frame_user: 'frame',
 };
 
 /** How the contract-target banner phrases the objective. */
@@ -81,6 +82,7 @@ const VERB_PHRASE: Record<MissionType, string> = {
   boost_transcript: 'edit the transcript on',
   mark_deceased: 'flag the identity on',
   resurrect: 'restore the identity on',
+  frame_user: 'frame the subject via',
 };
 
 /** Immediate verbs complete in-terminal (no mail delivery), so a wrong record
@@ -177,6 +179,12 @@ export function AccessTerminal() {
   // host — the contract already names the subject, so there's no record to hunt.
   const isRecordEdit =
     !!activeMission && isRightTarget && RECORD_EDIT_TYPES.has(activeMission.type);
+  // frame_user's conviction key: a confirm on the Criminal DB (a different host
+  // than the crime scene the contract targets).
+  const isFramePlant =
+    activeMission?.type === 'frame_user' &&
+    !!activeMission.frameTarget &&
+    target?.id === 'db-criminal';
   const togglePeek = (name: string) => {
     SoundEngine.keyThock?.();
     setSeenPeeks((prev) => (prev.has(name) ? prev : new Set(prev).add(name)));
@@ -568,6 +576,37 @@ export function AccessTerminal() {
             className="px-3 py-1 border border-primary text-primary hover:bg-primary hover:text-background tracking-widest whitespace-nowrap"
           >
             {MissionEngine.getRequiredAction(activeMission!.type)}
+          </button>
+        </div>
+      )}
+
+      {isFramePlant && (
+        <div className="border border-danger bg-background p-3 mb-3 text-[11px] flex items-center justify-between gap-3">
+          <div>
+            <div className="text-danger tracking-widest">◈ FRAME — CONVICTION</div>
+            <div className="text-muted mt-1">
+              Plant "{activeMission!.frameTarget!.charge}" on{' '}
+              <span className="text-primary">{activeMission!.frameTarget!.subjectName}</span>. Also
+              falsify a log on the crime host (LogForge) to pin them — both keys close it.
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              SoundEngine.uiClick();
+              const done = useGameStore.getState().plantFrameConviction(activeMission!.id);
+              useUIStore.getState().pushToast({
+                kind: done ? 'success' : 'info',
+                title: done ? 'FRAME COMPLETE' : 'CONVICTION PLANTED',
+                body: done
+                  ? `${activeMission!.frameTarget!.subjectName} is framed — both keys landed.`
+                  : `Conviction planted. Now falsify the crime-host log (LogForge) to pin them.`,
+                ttl: 4500,
+              });
+            }}
+            className="px-3 py-1 border border-danger text-danger hover:bg-danger hover:text-background tracking-widest whitespace-nowrap"
+          >
+            PLANT CONVICTION
           </button>
         </div>
       )}
