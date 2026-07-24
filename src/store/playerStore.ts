@@ -652,8 +652,11 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
     // Re-opening a target you are already enumerating must not cost again, and
     // must not wipe the evidence you have banked against it.
     if (held) return held;
+    // How much of the host your rig could reconstruct is a function of the
+    // scanner — a partial capture is the norm, a full disk is a maxed rig.
+    const completeness = ColdEngine.completenessForScanner(get().hardware.scanner);
     const image: ColdImage = {
-      serverId, acquiredTick: currentTick, found: [], noise: 0, reads: 0,
+      serverId, acquiredTick: currentTick, found: [], noise: 0, reads: 0, completeness,
     };
     set((s) => ({
       coldImages: [...s.coldImages, image],

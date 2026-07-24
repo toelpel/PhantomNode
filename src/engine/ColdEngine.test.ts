@@ -317,6 +317,110 @@ describe('ColdEngine — payout kind (the door the chain opens)', () => {
   });
 });
 
+describe('ColdEngine — partial capture (scanner completeness)', () => {
+  it('completeness is monotone in scanner level and bounded', () => {
+    let prev = -1;
+    for (let lvl = 0; lvl <= 5; lvl++) {
+      const c = ColdEngine.completenessForScanner(lvl);
+      expect(c).toBeGreaterThanOrEqual(prev);
+      expect(c).toBeGreaterThan(0);
+      expect(c).toBeLessThanOrEqual(1);
+      prev = c;
+    }
+    expect(ColdEngine.completenessForScanner(5)).toBe(1);
+    // Clamps out of range rather than throwing.
+    expect(ColdEngine.completenessForScanner(99)).toBe(1);
+    expect(ColdEngine.completenessForScanner(-3)).toBe(
+      ColdEngine.completenessForScanner(0),
+    );
+  });
+
+  it('captured depth is a contiguous prefix, at least 1, never past the chain', () => {
+    for (let len = 1; len <= 5; len++) {
+      expect(ColdEngine.capturedDepthFor(len, 0)).toBe(1); // link 0 always
+      expect(ColdEngine.capturedDepthFor(len, 1)).toBe(len); // full → whole chain
+      let prev = 0;
+      for (let c = 0; c <= 1.0001; c += 0.1) {
+        const d = ColdEngine.capturedDepthFor(len, c);
+        expect(d).toBeGreaterThanOrEqual(1);
+        expect(d).toBeLessThanOrEqual(len);
+        expect(d).toBeGreaterThanOrEqual(prev); // non-decreasing in completeness
+        prev = d;
+      }
+    }
+  });
+
+  it('a captured view drops the files of links beyond the depth, keeps the rest', () => {
+    const full = ColdEngine.imageFor(makeServer({ id: 'cap', securityLevel: 5 as SecurityLevel }), 3);
+    const view = ColdEngine.capturedView(full, 0.4);
+    const depth = view.capturedDepth!;
+    expect(depth).toBeLessThan(full.chain.length);
+    // The chain array stays whole (so the reward tiers against the real length).
+    expect(view.chain).toHaveLength(full.chain.length);
+    // Prefix artifacts present, beyond-depth artifacts gone.
+    for (let i = 0; i < full.chain.length; i++) {
+      const present = view.files.some((f) => f.path === full.chain[i]!.path);
+      expect(present, `link ${i} present?`).toBe(i < depth);
+    }
+    // The surface is untouched.
+    expect(view.services).toEqual(full.services);
+    expect(view.procs).toEqual(full.procs);
+    expect(view.users).toEqual(full.users);
+  });
+
+  it('a full completeness returns an equivalent, whole capture', () => {
+    const full = ColdEngine.imageFor(makeServer({ id: 'whole' }), 2);
+    const view = ColdEngine.capturedView(full, 1);
+    expect(view.capturedDepth).toBe(full.chain.length);
+    expect(view.files).toEqual(full.files);
+  });
+
+  it('every captured prefix is walkable within itself, at every completeness', () => {
+    // The refined solvability invariant: a full capture is walkable end to end
+    // (part-1), and any partial capture is walkable up to its depth — you are
+    // never handed an unreadable fragment.
+    for (let seed = 0; seed < 20; seed++) {
+      ColdEngine.clearCache();
+      const full = ColdEngine.imageFor(
+        makeServer({ id: `pw-${seed}`, securityLevel: 5 as SecurityLevel }),
+        seed,
+      );
+      for (const c of [0, 0.3, 0.5, 0.7, 1]) {
+        const view = ColdEngine.capturedView(full, c);
+        const depth = view.capturedDepth!;
+        const { found, failedAt } = walkChain(view);
+        // Every link IN the capture is reachable and banked; the walk then
+        // stops exactly at the boundary (or runs clean off the end when full).
+        expect(found, `seed ${seed} completeness ${c}`).toHaveLength(depth);
+        if (depth < full.chain.length) {
+          expect(failedAt).toBe(depth);
+        } else {
+          expect(failedAt).toBeNull();
+        }
+      }
+    }
+  });
+
+  it('a shallow capture yields a lesser reward tier than a full one', () => {
+    for (let seed = 0; seed < 15; seed++) {
+      ColdEngine.clearCache();
+      const full = ColdEngine.imageFor(
+        makeServer({ id: `rw-${seed}`, securityLevel: 5 as SecurityLevel }),
+        seed,
+      );
+      const shallow = ColdEngine.capturedView(full, 0.35);
+      const deep = ColdEngine.capturedView(full, 1);
+      const shallowFound = walkChain(shallow).found;
+      const deepFound = walkChain(deep).found;
+      // Same chain (real length), fewer flaws reachable → no better a tier.
+      expect(ColdEngine.outcomeFor(full.chain, shallowFound).found).toBeLessThan(
+        ColdEngine.outcomeFor(full.chain, deepFound).found,
+      );
+      expect(ColdEngine.outcomeFor(full.chain, deepFound).tier).toBe('full');
+    }
+  });
+});
+
 describe('ColdEngine — chain resolution', () => {
   const image = () => ColdEngine.imageFor(makeServer({ id: 'res' }), 11);
 

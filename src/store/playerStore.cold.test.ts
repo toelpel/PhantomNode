@@ -24,6 +24,21 @@ describe('playerStore — cold approach images', () => {
     expect(player().coldImageFor('corp-a')).toBeDefined();
   });
 
+  it('the capture completeness comes from the current scanner level', () => {
+    const setScanner = (n: number) =>
+      usePlayerStore.setState((s) => ({ hardware: { ...s.hardware, scanner: n } }));
+
+    setScanner(1);
+    usePlayerStore.setState({ coldImages: [] });
+    expect(player().pullColdImage('weak', 0).completeness).toBe(
+      ColdEngine.completenessForScanner(1),
+    );
+
+    setScanner(5);
+    usePlayerStore.setState({ coldImages: [] });
+    expect(player().pullColdImage('strong', 0).completeness).toBe(1);
+  });
+
   it('re-opening a target you are already working charges nothing and keeps the evidence', () => {
     player().pullColdImage('corp-a', 100);
     player().bankColdLink('corp-a', 'l0');

@@ -84,11 +84,18 @@ export function ColdApproach() {
   const bootedFor = useRef<string | null>(null);
 
   const server = targetId ? getServerById(targetId) : null;
-  const image: SystemImage | null = useMemo(
-    () => (server ? ColdEngine.imageFor(server, worldSeed) : null),
-    [server, worldSeed],
-  );
   const held = coldImages.find((i) => i.serverId === targetId);
+  // Part-1 images and old saves have no completeness → treated as a full disk.
+  const completeness = held?.completeness ?? 1;
+  // The window works on the CAPTURED view — the ground-truth image narrowed to
+  // what the player's rig reconstructed. Deeper files simply aren't here.
+  const image: SystemImage | null = useMemo(
+    () =>
+      server
+        ? ColdEngine.capturedView(ColdEngine.imageFor(server, worldSeed), completeness)
+        : null,
+    [server, worldSeed, completeness],
+  );
   const found = held?.found ?? NO_EVIDENCE;
   const noise = held?.noise ?? 0;
   const reads = held?.reads ?? 0;
@@ -145,6 +152,14 @@ export function ColdApproach() {
             tone: 'muted',
           },
           { text: `${image.hostname} — ${image.os}, kernel ${image.kernel}`, tone: 'default' },
+          ...(image.capturedDepth != null && image.capturedDepth < image.chain.length
+            ? [
+                {
+                  text: `partial reconstruction — your scanner reached ${image.capturedDepth} of ${image.chain.length} flaws deep. A better scanner (or a full dump) reaches further.`,
+                  tone: 'muted' as const,
+                },
+              ]
+            : []),
           { text: '', tone: 'muted' },
           {
             text: 'No trace runs here. Nothing is timing you. `help` for the verbs.',
@@ -280,6 +295,8 @@ export function ColdApproach() {
   if (!server || !image) return null;
 
   const outcome = ColdEngine.outcomeFor(image.chain, found);
+  const capturedDepth = image.capturedDepth ?? image.chain.length;
+  const capturePct = Math.round((capturedDepth / image.chain.length) * 100);
   const shelf = held ? ColdEngine.remainingTicks(held, tick) : 0;
   const listing = ColdEngine.listDir(image, browsePath);
   const noisePct = Math.min(100, (noise / NOISE_BURN) * 100);
@@ -338,18 +355,29 @@ export function ColdApproach() {
             <div className="text-muted tracking-[0.25em]">FLAWS LOGGED</div>
             <div className="flex items-center gap-2 mt-1">
               <div className="flex gap-0.5">
-                {image.chain.map((l) => (
-                  <span
-                    key={l.id}
-                    title={found.includes(l.id) ? l.label : 'not yet found'}
-                    className={[
-                      'h-2 w-5 border',
-                      found.includes(l.id)
-                        ? 'bg-primary border-primary'
-                        : 'border-border bg-transparent',
-                    ].join(' ')}
-                  />
-                ))}
+                {image.chain.map((l, i) => {
+                  const inCapture = ColdEngine.linkInCapture(image, i);
+                  return (
+                    <span
+                      key={l.id}
+                      title={
+                        !inCapture
+                          ? 'beyond this capture — reconstruct deeper (better scanner) to reach it'
+                          : found.includes(l.id)
+                            ? l.label
+                            : 'not yet found'
+                      }
+                      className={[
+                        'h-2 w-5 border',
+                        found.includes(l.id)
+                          ? 'bg-primary border-primary'
+                          : inCapture
+                            ? 'border-border bg-transparent'
+                            : 'border-dashed border-border/60 bg-transparent',
+                      ].join(' ')}
+                    />
+                  );
+                })}
               </div>
               <span className={outcome.tier === 'full' ? 'text-primary' : 'text-muted'}>
                 {outcome.found} / {outcome.total}
@@ -358,6 +386,11 @@ export function ColdApproach() {
                 )}
               </span>
             </div>
+            {capturedDepth < image.chain.length && (
+              <div className="text-[9px] text-[#ffb020] mt-0.5">
+                capture {capturePct}% · reachable offline {capturedDepth}/{image.chain.length}
+              </div>
+            )}
           </div>
 
           <div className="bg-surface-raised px-3 py-1.5">

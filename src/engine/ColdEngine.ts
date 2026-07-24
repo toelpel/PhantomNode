@@ -1024,6 +1024,70 @@ export const ColdEngine = {
 
   chainLengthFor,
 
+  // ── Partial capture ────────────────────────────────────────────────────────
+
+  /**
+   * How complete a reconstruction your `scanner` produces, 0..1. You never
+   * scrape the live host — your rig assembles a picture from what leaks, and a
+   * better rig assembles more. Monotone in scanner level; even the stock board
+   * reconstructs enough to start, a maxed one reconstructs the whole disk.
+   */
+  completenessForScanner(scannerLevel: number): number {
+    const table: Record<number, number> = {
+      0: 0.35,
+      1: 0.45,
+      2: 0.6,
+      3: 0.72,
+      4: 0.85,
+      5: 1,
+    };
+    const lvl = Math.max(0, Math.min(5, Math.floor(scannerLevel)));
+    return table[lvl] ?? 1;
+  },
+
+  /**
+   * How many chain links a capture of the given completeness reconstructs — a
+   * contiguous prefix from link 0. Always at least 1 (the surface flaw is what
+   * makes a capture worth opening), never more than the whole chain.
+   */
+  capturedDepthFor(chainLength: number, completeness: number): number {
+    if (chainLength <= 0) return 0;
+    const c = Math.max(0, Math.min(1, completeness));
+    return Math.max(1, Math.min(chainLength, Math.round(c * chainLength)));
+  },
+
+  /**
+   * The capture the player actually holds: the full image narrowed to what
+   * their reconstruction reached. The `chain` stays whole (so the reward tiers
+   * against the real length, and the window can show "3 of 5"), but the FILES
+   * of links beyond the captured depth are removed — you cannot read what your
+   * rig never reconstructed, so those links can't be banked offline. The
+   * surface (services / procs / users) is always fully present.
+   *
+   * A full completeness (or a raw ground-truth image) returns an equivalent
+   * capture with `capturedDepth === chain.length`, so nothing changes for a
+   * maxed scanner.
+   */
+  capturedView(image: SystemImage, completeness: number): SystemImage {
+    const depth = this.capturedDepthFor(image.chain.length, completeness);
+    if (depth >= image.chain.length) {
+      return { ...image, capturedDepth: image.chain.length };
+    }
+    // Paths of the chain artifacts beyond the captured depth — the files your
+    // rig did not reconstruct.
+    const beyond = new Set(image.chain.slice(depth).map((l) => l.path));
+    return {
+      ...image,
+      files: image.files.filter((f) => !beyond.has(f.path)),
+      capturedDepth: depth,
+    };
+  },
+
+  /** Is this chain link inside the captured prefix (readable offline)? */
+  linkInCapture(image: SystemImage, linkIndex: number): boolean {
+    return linkIndex < (image.capturedDepth ?? image.chain.length);
+  },
+
   isStale(image: ColdImage, currentTick: number): boolean {
     return currentTick - image.acquiredTick >= IMAGE_STALE_TICKS;
   },
