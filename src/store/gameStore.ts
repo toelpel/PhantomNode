@@ -35,6 +35,7 @@ import {
 } from '../engine/Nemesis';
 import { useNemesisStore } from './nemesisStore';
 import { useLegalStore } from './legalStore';
+import { usePlotStore } from './plotStore';
 import { useIrcStore } from './ircStore';
 import {
   cancelPending,
@@ -368,6 +369,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     net.tickLogNotices(nextTick);
     net.tickTracers(nextTick);
     useLegalStore.getState().tickLegal(nextTick);
+    usePlotStore.getState().tickPlot(nextTick);
     // Shell-egg map markers retire on their own.
     net.tickMapMark(nextTick);
 
@@ -799,6 +801,8 @@ export const useGameStore = create<GameState>((set, get) => ({
     usePlayerStore.getState().shiftEthics(EthicsEngine.deltaFor(mission.type));
     usePlayerStore.getState().markMissionCompleted(id);
     usePlayerStore.getState().recordHack();
+    // The first job you land stirs the Phantom Node arc (idempotent).
+    usePlotStore.getState().startArc(get().clock.tick);
     useNetworkStore.getState().setActiveMissionTarget(null);
     // Trainer onboarding — beats fire on the first three completed jobs.
     trainerOnComplete(
@@ -1194,8 +1198,9 @@ export const useGameStore = create<GameState>((set, get) => ({
     // The hooks are per identity — a fresh gateway starts unmarked with an
     // empty board, exactly like the trophy case beside it.
     useCheatStore.getState().reset();
-    // A new identity faces no outstanding case.
+    // A new identity faces no outstanding case, and a fresh, unstarted arc.
     useLegalStore.getState().reset();
+    usePlotStore.getState().reset();
     // A new identity gets a new world. Rolling the seed is what makes the
     // shelves — and the easter egg each host may carry — differ from the
     // outgoing run's; before this every save dealt an identical eight, and the

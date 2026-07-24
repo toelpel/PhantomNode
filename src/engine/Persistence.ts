@@ -5,6 +5,7 @@ import { useUIStore } from '../store/uiStore';
 import { useNemesisStore } from '../store/nemesisStore';
 import { useCheatStore } from '../store/cheatStore';
 import { useLegalStore } from '../store/legalStore';
+import { usePlotStore } from '../store/plotStore';
 import { useEggStore } from '../store/eggStore';
 import type { SaveMark } from '../types/cheat';
 import { defaultStorage, type StorageLike } from './storage';
@@ -141,6 +142,15 @@ interface SaveBlob {
     transitionTick: number;
     raidAtTick: number | null;
   };
+  /** Season-1 plot state. Absent on pre-plot saves → the arc starts fresh. */
+  plot?: {
+    started: boolean;
+    pending: import('../engine/PlotEngine').ScheduledBeat[];
+    fired: string[];
+    loyalty: -1 | 0 | 1;
+    raceVars: { backdoorControl: number; purgeProgress: number };
+    flags: Record<string, boolean>;
+  };
   /**
    * The previous owner's debug hooks. Absent on pre-hook saves, which restore
    * as an unmarked run with nothing used — an old save is not retroactively
@@ -266,6 +276,17 @@ function snapshot(): SaveBlob {
         fineAmount: l.fineAmount,
         transitionTick: l.transitionTick,
         raidAtTick: l.raidAtTick,
+      };
+    })(),
+    plot: (() => {
+      const p = usePlotStore.getState();
+      return {
+        started: p.started,
+        pending: p.pending,
+        fired: p.fired,
+        loyalty: p.loyalty,
+        raceVars: p.raceVars,
+        flags: p.flags,
       };
     })(),
     cheats: (() => {
@@ -431,6 +452,29 @@ function restore(blob: AnyBlob): void {
           raidAtTick: lg.raidAtTick,
         }
       : { stage: 'clear', severity: 0, fineAmount: 0, transitionTick: 0, raidAtTick: null },
+  );
+
+  // The Phantom Node arc resumes where it left off. A pre-plot save starts the
+  // arc fresh (unstarted) rather than mid-scene.
+  const pl = blob.plot;
+  usePlotStore.setState(
+    pl
+      ? {
+          started: pl.started,
+          pending: pl.pending ?? [],
+          fired: pl.fired ?? [],
+          loyalty: pl.loyalty ?? 0,
+          raceVars: pl.raceVars ?? { backdoorControl: 0, purgeProgress: 0 },
+          flags: pl.flags ?? {},
+        }
+      : {
+          started: false,
+          pending: [],
+          fired: [],
+          loyalty: 0,
+          raceVars: { backdoorControl: 0, purgeProgress: 0 },
+          flags: {},
+        },
   );
 
   // A save from before the hooks existed restores clean: nothing used, no
