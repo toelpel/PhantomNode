@@ -37,6 +37,7 @@ import type { Sector } from './sector';
 import type { SentinelState } from '../engine/SentinelEngine';
 import type { ServerArchetype } from '../engine/ArchetypeEngine';
 import type { LoadoutEntry } from './player';
+import type { RecordKind } from './identity';
 
 /**
  * A persistent foothold left behind after a successful breach — you were
@@ -80,6 +81,11 @@ export interface WorldServer {
   /** A live foothold from a prior breach — lets re-entry skip the front-door
    *  bypass phases until it's detected (logs noticed) or times out. */
   backdoor?: Backdoor;
+  /** When set, this host is a global-database server that surfaces the whole
+   *  population's records of this kind (Civil Registry, Criminal Database,
+   *  Academic Registry). Financial records attach to bank servers by `type`
+   *  instead. See engine/IdentityEngine + FileSystemEngine.recordFilesFor. */
+  recordDb?: RecordKind;
 }
 
 export type HackPhase =

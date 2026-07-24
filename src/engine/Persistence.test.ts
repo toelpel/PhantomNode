@@ -10,6 +10,7 @@ import { useNemesisStore } from '../store/nemesisStore';
 import { useCheatStore } from '../store/cheatStore';
 import { useEggStore } from '../store/eggStore';
 import { getWorldSeed } from './FileSystemEngine';
+import { getPopulation } from './IdentityEngine';
 
 // ── Deterministic fixtures ───────────────────────────────────────────────────
 
@@ -723,5 +724,39 @@ describe('the world seed', () => {
     Persistence.load(imported);
 
     expect(useNetworkStore.getState().worldSeed).toBe(0);
+  });
+});
+
+// ── record mutation overlay ──────────────────────────────────────────────────
+
+describe('the record mutation overlay', () => {
+  it('round-trips, so a record edit survives save/load', () => {
+    useNetworkStore.getState().setWorldSeed(321);
+    const person = getPopulation().identities[2]!;
+    useNetworkStore.getState().editRecord(person.id, 'civil.deceased', 1);
+    const id = Persistence.createSlot('Edited');
+
+    // Wander off to a different world with no edits.
+    useNetworkStore.getState().setWorldSeed(322);
+    useNetworkStore.getState().hydrateRecordMutations({});
+    expect(getPopulation().byId.has(person.id)).toBe(false);
+
+    expect(Persistence.load(id)).toBe(true);
+    expect(useNetworkStore.getState().recordMutations[person.id]!['civil.deceased']).toBe(1);
+    expect(getPopulation().civil(person.id)!.deceased).toBe(true);
+    expect(getPopulation().civil(person.id)!.status).toBe('deceased');
+  });
+
+  it('a pre-overlay save loads with an empty overlay', () => {
+    useNetworkStore.getState().setWorldSeed(0);
+    useNetworkStore.getState().hydrateRecordMutations({});
+    const id = Persistence.createSlot('OldNoOverlay');
+    const raw = JSON.parse(Persistence.exportSlot(id));
+    delete raw.network.recordMutations;
+
+    const imported = Persistence.importSlot(JSON.stringify(raw), 'no overlay');
+    Persistence.load(imported);
+
+    expect(useNetworkStore.getState().recordMutations).toEqual({});
   });
 });

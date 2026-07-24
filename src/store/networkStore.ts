@@ -35,7 +35,13 @@ import {
   isHopMonitored,
 } from './nemesisStore';
 import { DiscoveryEngine } from '../engine/DiscoveryEngine';
-import { setWorldSeed } from '../engine/FileSystemEngine';
+import { setWorldSeed, FileSystemEngine } from '../engine/FileSystemEngine';
+import {
+  setIdentityWorld,
+  setRecordMutations,
+  DEFAULT_POPULATION,
+} from '../engine/IdentityEngine';
+import type { RecordMutation } from '../types/identity';
 import { usePlayerStore } from './playerStore';
 import { useUIStore } from './uiStore';
 import { useGameStore } from './gameStore';
@@ -273,6 +279,17 @@ interface NetworkState {
   setWorldSeed: (seed: number) => void;
   /** Roll a fresh world. Called when a new identity begins. */
   rollWorldSeed: () => void;
+  /**
+   * Sparse overlay of player-caused record edits, keyed by identity id then by
+   * `<kind>.<field>`. Regenerated world + these edits replayed on top = a world
+   * that remembers what you changed without abandoning "save the seed". Persisted
+   * with the save; a new identity starts empty.
+   */
+  recordMutations: RecordMutation;
+  /** Lay a single record edit on top of the world (persists). */
+  editRecord: (identityId: string, field: string, value: string | number) => void;
+  /** Replace the whole overlay (used by save-restore) and push it to the engine. */
+  hydrateRecordMutations: (overlay: RecordMutation) => void;
   /** Park a node at a player-chosen spot on the NetMap. */
   setServerPosition: (id: string, x: number, y: number) => void;
   /** Drop every hand-placed position and fall back to the stock layout. */
@@ -728,6 +745,33 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
   setWorldSeed: (seed) => {
     set({ worldSeed: seed });
     setWorldSeed(seed);
+    // Rebuild the identity population for the new world (owners are drawn from
+    // it). Every seed change — roll, restore, hardReset — flows through here.
+    refreshIdentityWorld(get().servers, seed);
+  },
+
+  recordMutations: {},
+
+  editRecord: (identityId, field, value) => {
+    set((s) => {
+      const cur = s.recordMutations[identityId] ?? {};
+      return {
+        recordMutations: {
+          ...s.recordMutations,
+          [identityId]: { ...cur, [field]: value },
+        },
+      };
+    });
+    setRecordMutations(get().recordMutations);
+    // The record now reads differently — drop the file cache so a database host
+    // re-renders the edited record on the next look.
+    FileSystemEngine.clearCache();
+  },
+
+  hydrateRecordMutations: (overlay) => {
+    set({ recordMutations: overlay });
+    setRecordMutations(overlay);
+    FileSystemEngine.clearCache();
   },
 
   // Math.random is right here: a new identity should get a world nobody can
@@ -1216,7 +1260,10 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
     }
   },
 
-  resetSession: () =>
+  resetSession: () => {
+    // A new identity gets a clean record overlay — the previous run's edits do
+    // not carry into a fresh world. Push it to the engine too.
+    setRecordMutations({});
     set((s) => ({
       session: null,
       selectedRoute: [],
@@ -1225,6 +1272,7 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
       warnedAt70: false,
       warnedBail: false,
       probe: null,
+      recordMutations: {},
       discoveredServerIds: [...INITIAL_DISCOVERED],
       // A new identity gets the stock map back, hand-arranged nodes included.
       layout: {},
@@ -1245,7 +1293,8 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
             : 'darknet-shade',
         };
       }),
-    })),
+    }));
+  },
 
   tickTrace: (delta) => {
     const { session } = get();
@@ -1528,8 +1577,27 @@ useNetworkStore.subscribe((state) => {
   if (state.servers !== lastPublishedServers) {
     lastPublishedServers = state.servers;
     publishRuntimeServers(state.servers);
+    // The bank set / world size may have changed with the server list (procgen
+    // expansion). setIdentityWorld no-ops unless the signature actually moved.
+    refreshIdentityWorld(state.servers, state.worldSeed);
   }
 });
+
+/**
+ * Push the current world into the identity engine: population size scales with
+ * the world (per §10 seed-scaling, not a fixed count), and financial records
+ * attach to the live bank servers.
+ */
+function refreshIdentityWorld(servers: WorldServer[], seed: number): void {
+  setIdentityWorld(seed, {
+    size: Math.max(DEFAULT_POPULATION, servers.length * 4),
+    bankServerIds: servers.filter((s) => s.type === 'bank').map((s) => s.id),
+  });
+}
+
+// Seed the identity world at boot so a fresh run (seed 0, never rolled) still
+// has a populated graph with real bank ids behind every host.
+refreshIdentityWorld(useNetworkStore.getState().servers, useNetworkStore.getState().worldSeed);
 
 /** Nudge a host one security notch tighter, capped at mil-grade. */
 function bumpSecurity(level: SecurityLevel): SecurityLevel {

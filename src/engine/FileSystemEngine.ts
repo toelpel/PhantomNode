@@ -1,11 +1,20 @@
 import type { ServerFile } from '../types/filesystem';
 import type { WorldServer, ServerType } from '../types/network';
+import type {
+  RecordKind,
+  CivilRecord,
+  CriminalRecord,
+  AcademicRecord,
+  FinancialRecord,
+} from '../types/identity';
 import { PLACEHOLDER_RE } from '../types/fileContent';
+import type { FileContentPool } from '../types/fileContent';
 import { FILE_CONTENT_POOL } from '../data/fileContentPool.generated';
 import { mulberry32, hashString } from './rng';
 import { TRACKS } from '../data/tracks';
 import { CHEATS } from '../data/cheats';
 import { getUndiscoveredHooks } from './CheatEngine';
+import { getPopulation } from './IdentityEngine';
 
 type Rng = () => number;
 
@@ -619,7 +628,154 @@ export function getWorldSeed(): number {
   return worldSeed;
 }
 
+// ── Identity records surfaced as readable files ──────────────────────────────
+// A global-database host (Civil Registry / Criminal Database / Academic Registry)
+// surfaces the whole population's records of its kind; a bank surfaces the
+// financial records of its own account-holders. Records ride the ordinary file
+// path so they read through the existing content view (the screen-graph
+// deepening is #157's job). They carry no `subject`, so they can never be a
+// steal_file contract's target file — M1 is unchanged.
+
+function slug(name: string): string {
+  return name.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
+}
+
+function renderCivilRecord(name: string, r: CivilRecord): string {
+  return [
+    'CIVIL REGISTRY RECORD',
+    rule(),
+    `name:       ${name}`,
+    `citizen id: ${r.ssn}`,
+    `d.o.b:      ${r.dob}`,
+    `status:     ${r.status}`,
+    `marital:    ${r.marital}`,
+    r.deceased ? '\n*** RECORD FLAGGED: DECEASED ***' : '',
+  ].filter(Boolean).join('\n');
+}
+
+function renderCriminalRecord(name: string, r: CriminalRecord): string {
+  const body =
+    r.convictions.length === 0
+      ? '  none on file'
+      : r.convictions
+          .map((c) => `  · ${c.year}   ${c.charge}`)
+          .join('\n');
+  return ['CRIMINAL RECORD', rule(), `name: ${name}`, '', 'convictions:', body].join('\n');
+}
+
+function renderAcademicRecord(name: string, r: AcademicRecord): string {
+  const quals =
+    r.qualifications.length === 0
+      ? '  (none)'
+      : r.qualifications
+          .map((q) => `  · ${q.year}  ${q.field} — ${q.grade}`)
+          .join('\n');
+  return [
+    'ACADEMIC RECORD',
+    rule(),
+    `name:   ${name}`,
+    `degree: ${r.degreeClass ?? 'none'}`,
+    '',
+    'qualifications:',
+    quals,
+  ].join('\n');
+}
+
+function renderFinancialRecord(
+  server: WorldServer,
+  name: string,
+  r: FinancialRecord,
+  nameOf: (id: string) => string,
+): string {
+  const recent = r.history
+    .slice(-6)
+    .map(
+      (t) =>
+        `  · #${String(t.tick).padStart(4, '0')}  ${t.direction === 'to' ? 'TO  ' : 'FROM'} ${nameOf(
+          t.counterpartyId,
+        ).padEnd(18)} ¢${t.amount.toLocaleString()}`,
+    )
+    .join('\n');
+  return [
+    `ACCOUNT RECORD — ${server.owner}`,
+    rule(),
+    `holder:  ${name}`,
+    `balance: ¢${r.balance.toLocaleString()}`,
+    `loan:    ¢${r.loan.toLocaleString()}`,
+    '',
+    'recent transfers:',
+    recent || '  (none)',
+  ].join('\n');
+}
+
+/**
+ * An optional LLM-authored preamble that dresses a record, drawn from the Phase
+ * 5.9 pool under the synthetic template base `record_<kind>`. The structured
+ * fields are still engine-rendered below it; the pool only adds flavour prose,
+ * and the subject-of-record stays engine-injected. Empty pool → no preamble, so
+ * the game reads fine with or without a generated pool.
+ */
+function recordPreamble(
+  serverType: ServerType,
+  kind: RecordKind,
+  subject: string,
+  rng: Rng,
+  pool: FileContentPool,
+): string {
+  const bodies = (pool[serverType] ?? []).filter(
+    (b) => b.templateBase === `record_${kind}`,
+  );
+  if (bodies.length === 0) return '';
+  return substitutePlaceholders(pick(rng, bodies).body, { subject, rng }) + `\n\n${rule()}\n`;
+}
+
+/**
+ * The record files a database / bank host surfaces. Deterministic: it reads the
+ * live seeded population, so the same host shows the same records across a
+ * session. Financial records are scoped to the account-holders of THIS bank.
+ * The `pool` seam defaults to the generated content pool; tests inject their own.
+ */
+function recordFilesFor(
+  server: WorldServer,
+  kind: RecordKind,
+  pool: FileContentPool = FILE_CONTENT_POOL,
+): ServerFile[] {
+  const pop = getPopulation();
+  const nameOf = (id: string) => pop.byId.get(id)?.name ?? '[unknown]';
+  const files: ServerFile[] = [];
+  for (const person of pop.identities) {
+    let body: string | null = null;
+    if (kind === 'civil') {
+      body = renderCivilRecord(person.name, pop.civil(person.id)!);
+    } else if (kind === 'criminal') {
+      body = renderCriminalRecord(person.name, pop.criminal(person.id)!);
+    } else if (kind === 'academic') {
+      body = renderAcademicRecord(person.name, pop.academic(person.id)!);
+    } else if (kind === 'financial') {
+      const fin = pop.financial(person.id)!;
+      if (fin.bankServerId !== server.id) continue; // only this bank's holders
+      body = renderFinancialRecord(server, person.name, fin, nameOf);
+    }
+    if (body === null) continue;
+    // A per-record seeded rng keeps the pool pick + decoy substitution stable.
+    const rng = mulberry32(hashString(`${person.id}:${kind}:rec`));
+    const contents = recordPreamble(server.type, kind, person.name, rng, pool) + body;
+    files.push({
+      name: `${slug(person.name)}_${person.id.slice(-4)}.rec`,
+      sizeKb: 2,
+      kind: 'file',
+      contents,
+      saleValue: 200 + server.securityLevel * 120,
+      identityId: person.id,
+      recordKind: kind,
+    });
+  }
+  return files;
+}
+
 function buildFiles(server: WorldServer): ServerFile[] {
+  // A global-database host shows records, not templated loot / eggs.
+  if (server.recordDb) return recordFilesFor(server, server.recordDb);
   // Mixing the run's seed in is what makes a host's shelf — and the easter egg
   // it may carry — differ between saves. Seeding on the server id alone meant
   // every playthrough dealt the same eight eggs on the same hosts, forever.
@@ -687,6 +843,12 @@ function buildFiles(server: WorldServer): ServerFile[] {
   const dump = dumpFileFor(server, rng);
   if (dump) files.splice(num(rng, 1, files.length + 1), 0, dump);
 
+  // A bank also holds the financial records of its own account-holders, on top
+  // of its templated loot. Appended last so the seeded streams above (eggs,
+  // releases, dumps) are untouched; record files carry no `subject`, so they
+  // stay out of the steal_file target pool.
+  if (server.type === 'bank') files.push(...recordFilesFor(server, 'financial'));
+
   return files;
 }
 
@@ -716,6 +878,16 @@ export const FileSystemEngine = {
   findFile(server: WorldServer, name: string): ServerFile | undefined {
     const lower = name.toLowerCase();
     return this.filesFor(server).find((f) => f.name.toLowerCase() === lower);
+  },
+
+  /** The record files a database/bank host surfaces. Exposed for tests that
+   *  inject a custom content pool; production reads the generated pool. */
+  recordFilesFor(
+    server: WorldServer,
+    kind: RecordKind,
+    pool?: FileContentPool,
+  ): ServerFile[] {
+    return recordFilesFor(server, kind, pool);
   },
 
   /**
