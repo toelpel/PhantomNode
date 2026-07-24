@@ -31,6 +31,12 @@ export const MISSION_WEIGHTS: Record<MissionType, [number, number, number, numbe
   // MissionEngine.generateTraceTransfer), never via the sector-weighted picker —
   // so these weights are unused, present only to keep the map exhaustive.
   trace_transfer: [0, 0, 0, 0, 0],
+  // Record-edit verbs are also generated separately (identity-graph-driven,
+  // MissionEngine.generateRecordEdit); weights present only for exhaustiveness.
+  clear_record: [0, 0, 0, 0, 0],
+  boost_transcript: [0, 0, 0, 0, 0],
+  mark_deceased: [0, 0, 0, 0, 0],
+  resurrect: [0, 0, 0, 0, 0],
 };
 
 /** Weight for a verb at a given 1-based tier (clamped to the table's bounds). */

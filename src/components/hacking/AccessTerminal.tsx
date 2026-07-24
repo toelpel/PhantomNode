@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useGameStore } from '../../store/gameStore';
+import { useGameStore, RECORD_EDIT_TYPES } from '../../store/gameStore';
 import { useNetworkStore } from '../../store/networkStore';
 import { usePlayerStore } from '../../store/playerStore';
 import { getServerById } from '../../data/servers';
@@ -59,6 +59,11 @@ const VERB_ROW_LABEL: Record<MissionType, string> = {
   // trace_transfer reads the account's transfers — the record grab happens via
   // the normal file path, never a dedicated verb here.
   trace_transfer: '↓ copy',
+  // Record-edit verbs resolve via a confirm on the registry host, not a row verb.
+  clear_record: 'clear',
+  boost_transcript: 'edit',
+  mark_deceased: 'flag',
+  resurrect: 'restore',
 };
 
 /** How the contract-target banner phrases the objective. */
@@ -72,6 +77,10 @@ const VERB_PHRASE: Record<MissionType, string> = {
   phish: 'phish',
   lan_infil: 'infiltrate',
   trace_transfer: 'trace the transfer through',
+  clear_record: 'clear the record on',
+  boost_transcript: 'edit the transcript on',
+  mark_deceased: 'flag the identity on',
+  resurrect: 'restore the identity on',
 };
 
 /** Immediate verbs complete in-terminal (no mail delivery), so a wrong record
@@ -164,6 +173,10 @@ export function AccessTerminal() {
     ? VERB_ROW_LABEL[activeMission!.type]
     : '↓ download';
   const immediateVerb = !!activeMission && IMMEDIATE_VERBS.has(activeMission.type);
+  // Record-edit verbs resolve with a single confirm on the correct registry
+  // host — the contract already names the subject, so there's no record to hunt.
+  const isRecordEdit =
+    !!activeMission && isRightTarget && RECORD_EDIT_TYPES.has(activeMission.type);
   const togglePeek = (name: string) => {
     SoundEngine.keyThock?.();
     setSeenPeeks((prev) => (prev.has(name) ? prev : new Set(prev).add(name)));
@@ -527,6 +540,37 @@ export function AccessTerminal() {
           </div>
         </div>
       </div>
+
+      {isRecordEdit && activeMission!.recordEdit && (
+        <div className="border border-accent bg-background p-3 mb-3 text-[11px] flex items-center justify-between gap-3">
+          <div>
+            <div className="text-accent tracking-widest">◈ RECORD EDIT</div>
+            <div className="text-muted mt-1">
+              {activeMission!.employer} wants you to {VERB_PHRASE[activeMission!.type]}{' '}
+              <span className="text-primary">{activeMission!.recordEdit.subjectName}</span>. You're on
+              the right registry — apply it.
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              SoundEngine.uiClick();
+              const ok = useGameStore.getState().applyRecordEdit(activeMission!.id);
+              if (ok) {
+                useUIStore.getState().pushToast({
+                  kind: 'success',
+                  title: 'RECORD ALTERED',
+                  body: `${activeMission!.recordEdit!.subjectName}'s record is changed. Scrub your hops and get out.`,
+                  ttl: 4500,
+                });
+              }
+            }}
+            className="px-3 py-1 border border-primary text-primary hover:bg-primary hover:text-background tracking-widest whitespace-nowrap"
+          >
+            {MissionEngine.getRequiredAction(activeMission!.type)}
+          </button>
+        </div>
+      )}
 
       {recordTargeted && wantedFile && (
         <div className="border border-accent/50 bg-background p-2 mb-3 text-[11px]">
