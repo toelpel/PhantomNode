@@ -20,6 +20,7 @@ import { useNetworkStore } from './networkStore';
 import { usePlayerStore } from './playerStore';
 import { useUIStore } from './uiStore';
 import { MissionEngine } from '../engine/MissionEngine';
+import { EthicsEngine } from '../engine/EthicsEngine';
 import { NetworkEngine } from '../engine/NetworkEngine';
 import { getServerById } from '../data/servers';
 import { FileSystemEngine } from '../engine/FileSystemEngine';
@@ -93,6 +94,13 @@ interface GameState {
   deductCredits: (n: number) => boolean;
 
   acceptMission: (id: string) => void;
+  /**
+   * Negotiate a contract's terms before accepting (reputation buys money /
+   * up-front payment). One negotiation per contract; an up-front win credits
+   * immediately and is deducted from the completion payout. Returns whether the
+   * ask landed.
+   */
+  negotiateMission: (id: string, choice: 'more' | 'half' | 'all') => boolean;
   completeMission: (id: string, elapsedTicks: number) => void;
   failMission: (id: string) => void;
   /** A rival beat you to a contract — fail it with a mail + toast. */
@@ -716,7 +724,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     // Complete an accepted phish contract for this server, if any.
     const m = get().activeMission;
     if (m && !m.completed && m.type === 'phish' && m.targetServerId === serverId) {
-      const reward = m.reward;
+      const reward = Math.max(0, m.reward - (m.upfrontPaid ?? 0));
       set((s) => ({
         missions: s.missions.map((x) =>
           x.id === m.id ? { ...x, completed: true } : x,
@@ -725,6 +733,7 @@ export const useGameStore = create<GameState>((set, get) => ({
         credits: s.credits + reward,
       }));
       usePlayerStore.getState().gainRating(m.reputationGain);
+      usePlayerStore.getState().shiftEthics(EthicsEngine.deltaFor(m.type));
       usePlayerStore.getState().markMissionCompleted(m.id);
       useNetworkStore.getState().setActiveMissionTarget(null);
       trainerOnComplete(
@@ -742,11 +751,40 @@ export const useGameStore = create<GameState>((set, get) => ({
     }
   },
 
+  negotiateMission: (id, choice) => {
+    const mission = get().missions.find((m) => m.id === id);
+    // One negotiation per contract, and only before it's accepted/resolved.
+    if (!mission || mission.negotiated || mission.accepted || mission.completed) {
+      return false;
+    }
+    const rating = usePlayerStore.getState().rating;
+    const outcome = MissionEngine.negotiate(mission, rating, choice);
+    set((s) => ({
+      missions: s.missions.map((m) =>
+        m.id === id
+          ? {
+              ...m,
+              negotiated: true,
+              reward: outcome.reward,
+              upfrontPaid: outcome.upfrontPaid,
+            }
+          : m,
+      ),
+      // Any up-front amount lands now; completion pays the remainder.
+      credits: s.credits + outcome.upfrontPaid,
+    }));
+    return outcome.success;
+  },
+
   completeMission: (id, elapsedTicks) => {
     const mission = get().missions.find((m) => m.id === id);
     if (!mission) return;
     const bonus = MissionEngine.getSpeedBonus(elapsedTicks);
-    const reward = Math.round(mission.reward * bonus);
+    // Subtract anything already paid up front at negotiation, floored at 0.
+    const reward = Math.max(
+      0,
+      Math.round(mission.reward * bonus) - (mission.upfrontPaid ?? 0),
+    );
     set((s) => ({
       missions: s.missions.map((m) =>
         m.id === id ? { ...m, completed: true } : m,
@@ -755,6 +793,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       credits: s.credits + reward,
     }));
     usePlayerStore.getState().gainRating(mission.reputationGain);
+    usePlayerStore.getState().shiftEthics(EthicsEngine.deltaFor(mission.type));
     usePlayerStore.getState().markMissionCompleted(id);
     usePlayerStore.getState().recordHack();
     useNetworkStore.getState().setActiveMissionTarget(null);

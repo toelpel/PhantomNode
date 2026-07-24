@@ -71,6 +71,8 @@ interface SaveBlob {
     hardware: ReturnType<typeof usePlayerStore.getState>['hardware'];
     software: ReturnType<typeof usePlayerStore.getState>['software'];
     rating: number;
+    /** Hidden ethics axis. Absent on pre-ethics saves → loads as 0. */
+    ethics?: number;
     faction: ReturnType<typeof usePlayerStore.getState>['faction'];
     completedMissions: string[];
     stocks: ReturnType<typeof usePlayerStore.getState>['stocks'];
@@ -198,6 +200,7 @@ function snapshot(): SaveBlob {
       hardware: player.hardware,
       software: player.software,
       rating: player.rating,
+      ethics: player.ethics,
       faction: player.faction,
       completedMissions: player.completedMissions,
       stocks: player.stocks,
@@ -295,6 +298,7 @@ function restore(blob: AnyBlob): void {
     },
     software: blob.player.software,
     rating: blob.player.rating,
+    ethics: blob.player.ethics ?? 0,
     faction: blob.player.faction,
     completedMissions: blob.player.completedMissions,
     stocks: blob.player.stocks,

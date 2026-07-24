@@ -64,6 +64,14 @@ interface PlayerState {
    */
   heat: number;
   /**
+   * Hidden ethics axis (Uplink's Neuromancer rating), 0-centred. Moved per
+   * completed verb by EthicsEngine — positive = anti-corporate / underground
+   * cred, negative = harming individuals. Never gates content; biases faction
+   * standing and colours the Episodic Story finale (#158). Persisted per
+   * identity.
+   */
+  ethics: number;
+  /**
    * Credentials obtained by phishing a server's staff. Each pre-solves part (or
    * all) of that server's auth phase and is consumed on use. Persisted.
    */
@@ -127,6 +135,8 @@ interface PlayerState {
   shockStock: (companyId: string, dropPercent: number) => void;
   portfolioValue: () => number;
   gainRating: (n: number) => void;
+  /** Shift the hidden ethics axis (never gates content). */
+  shiftEthics: (n: number) => void;
   setFaction: (f: Faction) => void;
   markMissionCompleted: (id: string) => void;
   recordHack: () => void;
@@ -338,6 +348,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
   hardware: { ...DEFAULT_HARDWARE },
   software: [...STARTER_SOFTWARE],
   rating: 4,
+  ethics: 0,
   faction: 'neutral',
   completedMissions: [],
   stocks: STOCK_TICKERS.map((s) => ({ ...s })),
@@ -565,6 +576,8 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
     get().stocks.reduce((acc, s) => acc + s.price * s.sharesOwned, 0),
 
   gainRating: (n) => set((s) => ({ rating: Math.min(100, s.rating + n) })),
+
+  shiftEthics: (n) => set((s) => ({ ethics: s.ethics + n })),
 
   setFaction: (f) => set({ faction: f }),
 
@@ -910,6 +923,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
       hardware: { ...DEFAULT_HARDWARE },
       software: [...STARTER_SOFTWARE],
       rating: 4,
+      ethics: 0,
       faction: 'neutral',
       completedMissions: [],
       stocks: STOCK_TICKERS.map((s) => ({ ...s })),

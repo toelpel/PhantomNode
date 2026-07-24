@@ -2,6 +2,7 @@ import type { Faction, Mission, MissionType } from '../types/game';
 import type { SecurityLevel, WorldServer } from '../types/network';
 import { SECTOR_META } from '../types/sector';
 import { ArchetypeEngine } from './ArchetypeEngine';
+import { weightFor } from '../data/missionCurriculum';
 
 export class MissionEngine {
   static getAvailableMissions(
@@ -103,6 +104,63 @@ export class MissionEngine {
   }
 
   /**
+   * Negotiation — reputation buys better terms before you accept (Uplink's
+   * Contact screen). Each choice rolls against `chance = base + rating·step`
+   * (clamped), so higher rating means better odds, and "all up front" is the
+   * hardest ask. Pure: the caller supplies the rng and applies the outcome.
+   *
+   *   more → raise reward to `maxpayment`
+   *   half → pay half of reward up front (rest on completion)
+   *   all  → pay the whole reward up front
+   */
+  static negotiate(
+    mission: Mission,
+    rating: number,
+    choice: 'more' | 'half' | 'all',
+    rng: () => number = Math.random,
+  ): { success: boolean; reward: number; upfrontPaid: number } {
+    const base = { more: 50, half: 30, all: 10 }[choice];
+    const step = { more: 0.8, half: 0.9, all: 0.9 }[choice];
+    const cap = { more: 95, half: 92, all: 88 }[choice];
+    const chance = Math.max(2, Math.min(cap, base + rating * step));
+    const success = rng() * 100 < chance;
+    let reward = mission.reward;
+    let upfrontPaid = mission.upfrontPaid ?? 0;
+    if (success) {
+      // Hand-authored contracts may not carry a ceiling — derive one so every
+      // contract is negotiable for more money.
+      if (choice === 'more') reward = mission.maxpayment ?? Math.round(mission.reward * 1.15);
+      else if (choice === 'half') upfrontPaid = Math.round(reward / 2);
+      else upfrontPaid = reward;
+    }
+    return { success, reward, upfrontPaid };
+  }
+
+  /**
+   * Pick a mission verb from the sector-allowed set, weighted by the curriculum
+   * for this tier (data/missionCurriculum). A zero-weight verb can't spawn at
+   * this tier; if every candidate is zero-weight (shouldn't happen with the
+   * shipped table) it falls back to a uniform pick so the board never stalls.
+   * `rng` defaults to Math.random so generateProcgen keeps its existing
+   * behaviour; tests pass a seeded generator.
+   */
+  static pickWeightedType(
+    candidates: MissionType[],
+    tier: number,
+    rng: () => number = Math.random,
+  ): MissionType {
+    const weights = candidates.map((t) => weightFor(t, tier));
+    const total = weights.reduce((a, b) => a + b, 0);
+    if (total <= 0) return candidates[Math.floor(rng() * candidates.length)]!;
+    let roll = rng() * total;
+    for (let i = 0; i < candidates.length; i++) {
+      roll -= weights[i]!;
+      if (roll < 0) return candidates[i]!;
+    }
+    return candidates[candidates.length - 1]!;
+  }
+
+  /**
    * Generate one procedural contract targeting a fresh server at tier ≤ rating.
    * Returns null when no suitable server exists (e.g. world is empty).
    */
@@ -135,7 +193,9 @@ export class MissionEngine {
     const typesBySector = TYPES_BY_SECTOR_KEY(target.sector).filter(
       (t) => t !== 'lan_infil' || archetype.hasLan,
     );
-    const type = typesBySector[Math.floor(Math.random() * typesBySector.length)]!;
+    // Weight the verb by the tier curriculum instead of a uniform pick, so the
+    // early game teaches steal/read and the nasty/lucrative verbs ramp in.
+    const type = MissionEngine.pickWeightedType(typesBySector, tier);
 
     const baseReward =
       400 + target.securityLevel * 1800 + Math.round(Math.random() * 600);
@@ -174,6 +234,8 @@ export class MissionEngine {
       failed: false,
       accepted: false,
       faction,
+      // Negotiation ceiling — a "more money" ask can lift the reward to here.
+      maxpayment: Math.round(reward * 1.15),
     };
   }
 }
