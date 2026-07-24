@@ -27,6 +27,10 @@ export const MISSION_WEIGHTS: Record<MissionType, [number, number, number, numbe
   // opens into a LAN even at low security. The curriculum only keeps it out of
   // the trainer tier (no LAN tooling yet), then lets it ramp.
   lan_infil: [0, 10, 14, 20, 26],
+  // trace_transfer is generated separately (identity-graph-driven, see
+  // MissionEngine.generateTraceTransfer), never via the sector-weighted picker —
+  // so these weights are unused, present only to keep the map exhaustive.
+  trace_transfer: [0, 0, 0, 0, 0],
 };
 
 /** Weight for a verb at a given 1-based tier (clamped to the table's bounds). */

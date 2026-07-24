@@ -57,7 +57,8 @@ export type MissionType =
   | 'sabotage'
   | 'trace_hacker'
   | 'phish'
-  | 'lan_infil';
+  | 'lan_infil'
+  | 'trace_transfer';
 
 export interface Mission {
   id: string;
@@ -102,6 +103,13 @@ export interface Mission {
   maxpayment?: number;
   upfrontPaid?: number;
   negotiated?: boolean;
+  /**
+   * trace_transfer: follow a named payer's back-dated transfer to whoever
+   * received it. Completion delivers a record belonging to `receiverId` (the
+   * identity graph's transaction history makes it a real, walkable trail). Set
+   * by MissionEngine.generateTraceTransfer.
+   */
+  traceTarget?: { receiverId: string; receiverName: string; payerName: string };
 }
 
 export interface StockTicker {

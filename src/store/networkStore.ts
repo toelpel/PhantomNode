@@ -1093,6 +1093,21 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
     // Working the front door is a tamper — trip the stealth window on a cold
     // entry (a foothold jump straight to `access` stays cold: reading is free).
     if (phase === 'proxies' || phase === 'password') get().armTrace();
+    // trace_transfer: reaching access on the payer's bank IS the deed — you read
+    // the transfer trail. Open the delivery channel so the receiver's record can
+    // be delivered from wherever it lives.
+    let traceTransferMissionId: string | null = null;
+    if (phase === 'access') {
+      const sess = get().session;
+      if (sess && !sess.accessGranted && sess.missionId) {
+        const m = useGameStore
+          .getState()
+          .missions.find((x) => x.id === sess.missionId);
+        if (m?.type === 'trace_transfer' && m.targetServerId === sess.targetServerId) {
+          traceTransferMissionId = m.id;
+        }
+      }
+    }
     set((s) => {
       if (!s.session) return s;
       // The moment you're granted access you drop an implant — it's a hacker's
@@ -1115,9 +1130,16 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
           phase,
           phaseProgress: 0,
           accessGranted: phase === 'access' || s.session.accessGranted,
+          // Reading the transfer trail is the trace_transfer deed.
+          objectiveDone: traceTransferMissionId ? true : s.session.objectiveDone,
         },
       };
     });
+    // Open the [AWAITING PAYLOAD] channel for the traced-transfer contract now
+    // that the trail's been read (side effect, outside the set updater).
+    if (traceTransferMissionId) {
+      useGameStore.getState().requestDelivery(traceTransferMissionId);
+    }
   },
 
   setPhaseProgress: (p) =>

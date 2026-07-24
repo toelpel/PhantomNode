@@ -159,6 +159,8 @@ function kindForMission(type: MissionType | null): AssetKind {
       phish: 'file',
       // LAN infiltration's loot is whatever sits on the mainframe — a file.
       lan_infil: 'file',
+      // Tracing a transfer delivers a person's record — a file.
+      trace_transfer: 'file',
     } satisfies Record<MissionType, AssetKind>
   )[type];
 }
@@ -234,6 +236,9 @@ export const LootForge = {
       forMissionId: opts.missionId ?? null,
       sourceFileName: opts.file.name,
       flooded: opts.flooded || undefined,
+      // Carry the record's identity so a trace_transfer contract can validate
+      // the delivered record against the traced receiver.
+      identityId: opts.file.identityId,
     };
   },
 

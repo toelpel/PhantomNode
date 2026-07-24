@@ -33,6 +33,12 @@ export interface StolenAsset {
   /** Already delivered via mail reply — can't be resold or re-sent. */
   delivered?: boolean;
   /**
+   * The identity this asset's record belongs to (set by LootForge.fromFile from
+   * a record file's identityId). trace_transfer delivery validates the delivered
+   * record against the contract's true receiver.
+   */
+  identityId?: string;
+  /**
    * A re-grab of a file already exfiltrated from this host. The broker already
    * has the leak, so the market is flooded and it's worthless (saleValue 0).
    * Set by LootForge.fromFile when the caller flags a duplicate exfiltration.

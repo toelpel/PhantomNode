@@ -56,6 +56,9 @@ const VERB_ROW_LABEL: Record<MissionType, string> = {
   phish: 'phish',
   // LAN infiltration is resolved in the LanView overlay, never here.
   lan_infil: 'infiltrate',
+  // trace_transfer reads the account's transfers — the record grab happens via
+  // the normal file path, never a dedicated verb here.
+  trace_transfer: '↓ copy',
 };
 
 /** How the contract-target banner phrases the objective. */
@@ -68,6 +71,7 @@ const VERB_PHRASE: Record<MissionType, string> = {
   sabotage: 'sabotage',
   phish: 'phish',
   lan_infil: 'infiltrate',
+  trace_transfer: 'trace the transfer through',
 };
 
 /** Immediate verbs complete in-terminal (no mail delivery), so a wrong record
