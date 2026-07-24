@@ -11,6 +11,7 @@ import {
 } from '../../engine/SentinelEngine';
 import { TraceFrame } from '../os/TraceFrame';
 import { traceColor } from '../os/traceColor';
+import { getServerById } from '../../data/servers';
 
 /** Short telegraph label per armed countermeasure, shown in the SENTINEL row. */
 const ARMED_LABEL: Record<NonNullable<SentinelState['armed']>, string> = {
@@ -84,6 +85,55 @@ interface HackOverlayProps {
   footer?: ReactNode;
   /** Right-aligned slot for the AUTOPILOT control (top of the panel). */
   autopilot?: ReactNode;
+}
+
+/** One security layer's live state in the Connection Analyser. */
+function AnalyserLayer({
+  label,
+  present,
+  open,
+  active,
+}: {
+  label: string;
+  present: boolean;
+  open: boolean;
+  active: boolean;
+}) {
+  if (!present) return <span className="text-muted/60">{label} —</span>;
+  return (
+    <span className={open ? 'text-primary' : active ? 'text-[#ffaa00]' : 'text-danger'}>
+      {label} {open ? '○ bypassed' : active ? '◐ breaching' : '● secure'}
+    </span>
+  );
+}
+
+/**
+ * The Connection Analyser (Uplink) — a live readout of your route pipeline and
+ * the target's security layers flipping secure → bypassed as you break in. Shown
+ * only during the front-door phases; by `access` you're root and it's moot.
+ */
+function ConnectionAnalyser() {
+  const session = useNetworkStore((s) => s.session);
+  if (!session) return null;
+  const phase = session.phase;
+  if (phase !== 'connecting' && phase !== 'proxies' && phase !== 'password') return null;
+  const target = getServerById(session.targetServerId);
+  if (!target) return null;
+  const rank = { connecting: 0, proxies: 1, password: 2 }[phase];
+  const proxyOpen = session.skipBypass || target.proxies === 0 || rank > 1;
+  const authOpen = session.skipBypass || target.passwordStrength === 0;
+  const hops = session.bounceRoute.length - 1;
+  return (
+    <div className="flex items-center gap-3 text-[10px] tracking-widest mb-1 flex-wrap">
+      <span className="text-accent">◈ ANALYSER</span>
+      <span className="text-muted">
+        pipeline: gw → {hops} hop{hops === 1 ? '' : 's'} → {target.name}
+      </span>
+      <AnalyserLayer label="PROXY" present={target.proxies > 0} open={proxyOpen} active={phase === 'proxies'} />
+      <AnalyserLayer label="AUTH" present={target.passwordStrength > 0} open={authOpen} active={phase === 'password'} />
+      {session.sentinel && <span className="text-accent">SENTINEL ● watching</span>}
+    </div>
+  );
 }
 
 /**
@@ -224,6 +274,7 @@ export function HackOverlay({
               SESSION {session?.id.slice(-6).toUpperCase()}
             </span>
           </div>
+          <ConnectionAnalyser />
           {session?.sentinel && <SentinelReadout sentinel={session.sentinel} />}
           {footer}
         </div>
