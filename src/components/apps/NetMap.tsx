@@ -246,7 +246,6 @@ export function NetMap() {
   );
 
   const liveRoute = session?.connected ? session.bounceRoute : route;
-  const traceParticleColor = trace.active ? '#ff3355' : '#00ff88';
   const hoveredServer = useMemo(
     () => servers.find((s) => s.id === hovered),
     [hovered, servers],
@@ -280,6 +279,14 @@ export function NetMap() {
     });
     return list;
   }, [placedServers, serverById]);
+
+  // Keys of every leg that IS a real graph edge — lets the route renderer tell
+  // an adjacent hop (drawn by the topology loop) from one that bounces via
+  // other nodes (drawn separately, or it would show no line at all).
+  const edgeKeySet = useMemo(
+    () => new Set(edges.map((e) => e.key)),
+    [edges],
+  );
 
   const routeEdges = useMemo(() => {
     const set = new Set<string>();
@@ -889,34 +896,56 @@ export function NetMap() {
             );
           })}
 
+          {/* Route legs whose two hops aren't directly wired — they bounce via
+              other nodes (e.g. NexLink → [REDACTED] via the gateway). The
+              topology-edge loop above only draws legs that exist in the graph,
+              so these would show no line at all. Draw them here with the SAME
+              green dash so the whole bounce route reads as one continuous path,
+              adjacent or not. (Particle trails were removed — they drew a
+              dotted line between every hop and sprawled across empty space.) */}
           {liveRoute.length > 1 &&
             liveRoute.slice(0, -1).map((id, i) => {
               const a = serverById.get(id);
               const b = serverById.get(liveRoute[i + 1]!);
               if (!a || !b) return null;
-              const pathId = `route-${i}`;
-              const direction = trace.active ? 'reverse' : 'normal';
-              const particleCount = 6;
+              const key = [a.id, b.id].sort().join('|');
+              // Adjacent hop — already drawn as a green dash by the loop above.
+              if (edgeKeySet.has(key)) return null;
+              const lw = linkWear(a.id, b.id, linkHistogram);
+              const warm = lw > 0 && !trace.active;
+              const color = trace.active ? '#ff3355' : '#00ff88';
               return (
-                <g key={`particles-${i}`}>
-                  <path
-                    id={pathId}
-                    d={`M${a.x},${a.y} L${b.x},${b.y}`}
-                    fill="none"
+                <g key={`routeleg-${i}`}>
+                  {/* Wide translucent underlay = glow without a blur filter,
+                      matching the topology-adjacent route legs. */}
+                  <line
+                    x1={a.x}
+                    y1={a.y}
+                    x2={b.x}
+                    y2={b.y}
+                    stroke={warm ? heatColor(lw) : color}
+                    strokeWidth={warm ? 8 : 6}
+                    opacity={warm ? Math.min(0.4, 0.12 + lw * 0.16) : 0.1}
+                  >
+                    {warm && (
+                      <title>
+                        WORN LEG — used {linkHistogram[key] ?? 0}× · the wire
+                        you keep re-treading
+                      </title>
+                    )}
+                  </line>
+                  <line
+                    x1={a.x}
+                    y1={a.y}
+                    x2={b.x}
+                    y2={b.y}
+                    stroke={color}
+                    strokeWidth={1.8}
+                    strokeDasharray="8 4"
+                    style={{
+                      animation: `dash-flow${trace.active ? '-reverse' : ''} 1s linear infinite`,
+                    }}
                   />
-                  {Array.from({ length: particleCount }).map((_, p) => (
-                    <circle key={p} r={2} fill={traceParticleColor} opacity={0.8}>
-                      <animateMotion
-                        dur="1.2s"
-                        repeatCount="indefinite"
-                        begin={`${(p / particleCount) * 1.2}s`}
-                        keyPoints={direction === 'reverse' ? '1;0' : '0;1'}
-                        keyTimes="0;1"
-                      >
-                        <mpath href={`#${pathId}`} />
-                      </animateMotion>
-                    </circle>
-                  ))}
                 </g>
               );
             })}
