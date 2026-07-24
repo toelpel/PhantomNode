@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { usePlayerStore } from '../../store/playerStore';
 import { useNetworkStore } from '../../store/networkStore';
+import { useGameStore } from '../../store/gameStore';
 import { getPopulation } from '../../engine/IdentityEngine';
 import { getServerById } from '../../data/servers';
 import { IntelEngine } from '../../engine/IntelEngine';
@@ -123,7 +124,18 @@ function serverName(id: string): string {
 }
 
 /** The record body for the selected kind, rendered plainly. */
-function RecordBody({ dossier, kind }: { dossier: IntelDossier; kind: RecordKind }) {
+function RecordBody({
+  dossier,
+  kind,
+  nameOf,
+  onOpen,
+}: {
+  dossier: IntelDossier;
+  kind: RecordKind;
+  /** Resolve a counterparty id to a captured person's name, or null if not read. */
+  nameOf: (id: string) => string | null;
+  onOpen: (identityId: string) => void;
+}) {
   if (kind === 'civil' && dossier.civil) {
     const c = dossier.civil;
     return (
@@ -170,12 +182,29 @@ function RecordBody({ dossier, kind }: { dossier: IntelDossier; kind: RecordKind
         {f.history.length === 0 ? (
           <div className="text-muted italic">no transfers on file</div>
         ) : (
-          f.history.slice(0, 12).map((t, i) => (
-            <div key={i} className="text-[11px] text-muted tabular-nums">
-              {t.direction === 'to' ? '→' : '←'} ¢{t.amount.toLocaleString()}{' '}
-              <span className="text-text">{t.counterpartyId}</span>
-            </div>
-          ))
+          f.history.slice(0, 12).map((t, i) => {
+            // Follow the money: a counterparty whose record you've read resolves
+            // to their name and jumps to their dossier; one you haven't stays a
+            // raw id — go hack them to find out who it is.
+            const name = nameOf(t.counterpartyId);
+            return (
+              <div key={i} className="text-[11px] text-muted tabular-nums">
+                {t.direction === 'to' ? '→' : '←'} ¢{t.amount.toLocaleString()}{' '}
+                {name ? (
+                  <button
+                    type="button"
+                    onClick={() => onOpen(t.counterpartyId)}
+                    className="text-primary hover:underline"
+                    title="open this person's dossier"
+                  >
+                    {name}
+                  </button>
+                ) : (
+                  <span className="text-muted/70">{t.counterpartyId}</span>
+                )}
+              </div>
+            );
+          })
         )}
       </div>
     );
@@ -202,27 +231,46 @@ export function Intel() {
   const captured = usePlayerStore((s) => s.capturedIntel);
   const facts = usePlayerStore((s) => s.capturedFacts);
   const credentials = usePlayerStore((s) => s.credentials);
+  const vault = usePlayerStore((s) => s.vault);
   const currentTick = useNetworkStore((s) => s.currentTick);
+  const openApp = useGameStore((s) => s.toggleAppFromLauncher);
   const [tab, setTab] = useState<'people' | 'facts'>('people');
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [q, setQ] = useState('');
+  const [kindFilter, setKindFilter] = useState<RecordKind | null>(null);
 
   const dossiers = useMemo(
     () => IntelEngine.dossiersFrom(captured, getPopulation()),
     [captured],
   );
+  const byId = useMemo(
+    () => new Map(dossiers.map((d) => [d.identity.id, d])),
+    [dossiers],
+  );
   const filtered = useMemo(() => {
     const needle = q.trim().toLowerCase();
-    if (!needle) return dossiers;
     return dossiers.filter(
       (d) =>
-        d.identity.name.toLowerCase().includes(needle) ||
-        d.hosts.some((h) => serverName(h).toLowerCase().includes(needle)),
+        (!kindFilter || d.seenKinds.includes(kindFilter)) &&
+        (!needle ||
+          d.identity.name.toLowerCase().includes(needle) ||
+          d.hosts.some((h) => serverName(h).toLowerCase().includes(needle))),
     );
-  }, [dossiers, q]);
+  }, [dossiers, q, kindFilter]);
 
   const selected =
     filtered.find((d) => d.identity.id === selectedId) ?? filtered[0] ?? null;
+
+  // A counterparty resolves to a name only if you've read their record.
+  const nameOf = (id: string) => byId.get(id)?.identity.name ?? null;
+  const openDossier = (id: string) => {
+    setTab('people');
+    setSelectedId(id);
+  };
+  // A file you stole about this person, if any — inventory meets memory.
+  const stolenAsset = selected
+    ? vault.find((a) => a.identityId === selected.identity.id && !a.sold)
+    : undefined;
 
   return (
     <div className="font-mono text-xs h-full flex flex-col">
@@ -265,8 +313,25 @@ export function Intel() {
               value={q}
               onChange={(e) => setQ(e.target.value)}
               placeholder="search name / host…"
-              className="mb-2 w-full bg-background border border-border px-2 py-1 text-[11px] text-text placeholder:text-muted/60 outline-none focus:border-primary"
+              className="mb-1 w-full bg-background border border-border px-2 py-1 text-[11px] text-text placeholder:text-muted/60 outline-none focus:border-primary"
             />
+            <div className="flex gap-0.5 mb-2">
+              {([null, 'civil', 'criminal', 'academic', 'financial'] as const).map((k) => (
+                <button
+                  key={k ?? 'all'}
+                  type="button"
+                  onClick={() => setKindFilter(k)}
+                  className={[
+                    'px-1 py-0.5 text-[9px] tracking-widest border',
+                    kindFilter === k
+                      ? 'border-primary text-primary'
+                      : 'border-border text-muted hover:text-accent',
+                  ].join(' ')}
+                >
+                  {k ? KIND_LABEL[k][0] : 'ALL'}
+                </button>
+              ))}
+            </div>
             <div className="flex-1 overflow-y-auto">
               {filtered.map((d) => (
                 <button
@@ -311,13 +376,28 @@ export function Intel() {
                   <div className="text-[10px] text-muted">
                     seen on {selected.hosts.map(serverName).join(', ')}
                   </div>
+                  {stolenAsset && (
+                    <button
+                      type="button"
+                      onClick={() => openApp('vault')}
+                      title="You hold a stolen file about this person — open the Vault"
+                      className="mt-1 text-[10px] text-primary hover:underline"
+                    >
+                      ◆ stolen file held: {stolenAsset.filename} → Vault
+                    </button>
+                  )}
                 </div>
                 {selected.seenKinds.map((kind) => (
                   <div key={kind} className="mb-3">
                     <div className="type-micro text-accent tracking-[0.2em] mb-1">
                       {KIND_LABEL[kind]}
                     </div>
-                    <RecordBody dossier={selected} kind={kind} />
+                    <RecordBody
+                      dossier={selected}
+                      kind={kind}
+                      nameOf={nameOf}
+                      onOpen={openDossier}
+                    />
                   </div>
                 ))}
                 {(['civil', 'criminal', 'academic', 'financial'] as const).filter(
