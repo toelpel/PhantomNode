@@ -33,6 +33,7 @@ export type AppType =
   | 'irc'
   | 'achievements'
   | 'investigation'
+  | 'intel'
   | 'music';
 
 export interface WindowState {

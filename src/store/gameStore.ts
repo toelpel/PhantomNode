@@ -216,6 +216,7 @@ const APP_TITLE: Record<AppType, string> = {
   irc: 'irc.exe',
   achievements: 'trophies.exe',
   investigation: 'investigate.exe',
+  intel: 'intel.exe',
   music: 'tracker.exe',
 };
 
@@ -232,6 +233,7 @@ const APP_DEFAULT_SIZE: Record<AppType, { width: number; height: number }> = {
   irc: { width: 600, height: 420 },
   achievements: { width: 560, height: 460 },
   investigation: { width: 640, height: 480 },
+  intel: { width: 680, height: 480 },
   music: { width: 640, height: 420 },
 };
 

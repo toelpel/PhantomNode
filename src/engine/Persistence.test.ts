@@ -401,6 +401,36 @@ describe('save/load round-trip fidelity', () => {
     expect(usePlayerStore.getState().coldJobs).toEqual([]);
   });
 
+  it('carries captured intel, and loads a pre-Intel save empty', () => {
+    usePlayerStore.setState({
+      capturedIntel: [{ identityId: 'id-x', kind: 'civil', serverId: 'db-civil', tick: 5 }],
+    });
+    const id = Persistence.createSlot('Has intel');
+    usePlayerStore.setState({ capturedIntel: [] });
+    expect(Persistence.load(id)).toBe(true);
+    expect(usePlayerStore.getState().capturedIntel).toEqual([
+      { identityId: 'id-x', kind: 'civil', serverId: 'db-civil', tick: 5 },
+    ]);
+
+    // Cold Approach facts ride the same round-trip.
+    usePlayerStore.setState({
+      capturedFacts: [{ serverId: 's', serverName: 'S', kind: 'login', label: 'x', value: 'u : p', tick: 3 }],
+    });
+    const idF = Persistence.createSlot('Has facts');
+    usePlayerStore.setState({ capturedFacts: [] });
+    expect(Persistence.load(idF)).toBe(true);
+    expect(usePlayerStore.getState().capturedFacts).toHaveLength(1);
+
+    const raw = JSON.parse(storage.getItem(`phantomnode_slot_v2_${id}`)!);
+    delete raw.player.capturedIntel;
+    storage.setItem(`phantomnode_slot_v2_${id}`, JSON.stringify(raw));
+    usePlayerStore.setState({
+      capturedIntel: [{ identityId: 'y', kind: 'civil', serverId: 's', tick: 0 }],
+    });
+    expect(Persistence.load(id)).toBe(true);
+    expect(usePlayerStore.getState().capturedIntel).toEqual([]);
+  });
+
   it('loads a pre-cold-approach save with no images held', () => {
     const id = Persistence.createSlot('Old save');
     const raw = JSON.parse(storage.getItem(`phantomnode_slot_v2_${id}`)!);

@@ -62,6 +62,7 @@ const GROUPS: LauncherGroup[] = [
     tint: 'text-[#6b7f74]',
     apps: [
       { app: 'mail', icon: 'mail', label: 'Mail' },
+      { app: 'intel', icon: 'connection', label: 'Intel — dossiers of who you have seen' },
       { app: 'irc', icon: 'irc', label: 'IRC Relay' },
       { app: 'music', icon: 'music', label: 'Tracker — soundtrack' },
       { app: 'achievements', icon: 'trophy', label: 'Trophies' },
@@ -89,6 +90,7 @@ const APP_CODE: Record<AppType, string> = {
   achievements: 'TRO',
   terminal: 'TTY',
   music: 'TRK',
+  intel: 'DOS',
 };
 
 const SPEEDS = [1, 2, 4] as const;
