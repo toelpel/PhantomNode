@@ -2,6 +2,7 @@ import type { Faction, Mission, MissionType } from '../types/game';
 import type { SecurityLevel, WorldServer } from '../types/network';
 import { SECTOR_META } from '../types/sector';
 import { ArchetypeEngine } from './ArchetypeEngine';
+import { weightFor } from '../data/missionCurriculum';
 
 export class MissionEngine {
   static getAvailableMissions(
@@ -103,6 +104,30 @@ export class MissionEngine {
   }
 
   /**
+   * Pick a mission verb from the sector-allowed set, weighted by the curriculum
+   * for this tier (data/missionCurriculum). A zero-weight verb can't spawn at
+   * this tier; if every candidate is zero-weight (shouldn't happen with the
+   * shipped table) it falls back to a uniform pick so the board never stalls.
+   * `rng` defaults to Math.random so generateProcgen keeps its existing
+   * behaviour; tests pass a seeded generator.
+   */
+  static pickWeightedType(
+    candidates: MissionType[],
+    tier: number,
+    rng: () => number = Math.random,
+  ): MissionType {
+    const weights = candidates.map((t) => weightFor(t, tier));
+    const total = weights.reduce((a, b) => a + b, 0);
+    if (total <= 0) return candidates[Math.floor(rng() * candidates.length)]!;
+    let roll = rng() * total;
+    for (let i = 0; i < candidates.length; i++) {
+      roll -= weights[i]!;
+      if (roll < 0) return candidates[i]!;
+    }
+    return candidates[candidates.length - 1]!;
+  }
+
+  /**
    * Generate one procedural contract targeting a fresh server at tier ≤ rating.
    * Returns null when no suitable server exists (e.g. world is empty).
    */
@@ -135,7 +160,9 @@ export class MissionEngine {
     const typesBySector = TYPES_BY_SECTOR_KEY(target.sector).filter(
       (t) => t !== 'lan_infil' || archetype.hasLan,
     );
-    const type = typesBySector[Math.floor(Math.random() * typesBySector.length)]!;
+    // Weight the verb by the tier curriculum instead of a uniform pick, so the
+    // early game teaches steal/read and the nasty/lucrative verbs ramp in.
+    const type = MissionEngine.pickWeightedType(typesBySector, tier);
 
     const baseReward =
       400 + target.securityLevel * 1800 + Math.round(Math.random() * 600);
