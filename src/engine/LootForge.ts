@@ -263,6 +263,20 @@ export const LootForge = {
     discoveredIds?: Set<string>,
   ): AssetUnlock | null {
     if (asset.sold || asset.delivered || asset.used || asset.flooded) return null;
+    return this.structuralUnlock(asset, server, discoveredIds);
+  },
+
+  /**
+   * The unlock an asset *would* have from its kind + source host, ignoring
+   * whether it has since been spent. `unlockFor` layers the resolved-flag guard
+   * on top; the Vault's lane classification needs the structural answer so a
+   * used recon asset still reads as recon rather than falling back to sell.
+   */
+  structuralUnlock(
+    asset: StolenAsset,
+    server: WorldServer | undefined,
+    discoveredIds?: Set<string>,
+  ): AssetUnlock | null {
     if (!server) return null;
     if (asset.kind !== 'file' || server.connections.length === 0) return null;
     const conns = server.connections;
@@ -283,5 +297,24 @@ export const LootForge = {
       : conns;
     const pool = known.length > 0 ? known : conns;
     return { kind: 'credential', targetId: pool[hashString(`${asset.id}:cred`) % pool.length] };
+  },
+
+  /**
+   * Which Vault shelf an asset belongs to — the "what do I do with this" split
+   * that the flat list hid. Precedence is total and deterministic:
+   *   contract > recon > sell.
+   * A contract-wanted asset is always `contract` (you must not sell the thing
+   * that completes a job, even if it would otherwise sell). An asset with a
+   * non-cash use — a cold dump, a leaked map, a credential dump — is `recon`
+   * (a tool, not cash). Everything else is `sell`. Pure: the caller passes the
+   * two booleans it alone can compute (open-contract match; structural use).
+   */
+  assetLane(
+    _asset: StolenAsset,
+    opts: { wantedByContract: boolean; hasNonCashUse: boolean },
+  ): 'sell' | 'contract' | 'recon' {
+    if (opts.wantedByContract) return 'contract';
+    if (opts.hasNonCashUse) return 'recon';
+    return 'sell';
   },
 };
