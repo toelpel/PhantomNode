@@ -245,6 +245,78 @@ describe('ColdEngine — generation', () => {
   });
 });
 
+describe('ColdEngine — payout kind (the door the chain opens)', () => {
+  const PAYOUT_ARCHETYPES: ServerArchetype[] = ARCHETYPES;
+
+  it('every generated chain has a payout kind that matches its terminal flaw', () => {
+    // The counterpart to the solvability matrix — the door is a total, defined
+    // function of the flaw the chain ends on, everywhere.
+    for (let seed = 0; seed < 40; seed++) {
+      for (const archetype of PAYOUT_ARCHETYPES) {
+        for (let sec = 1; sec <= 5; sec++) {
+          ColdEngine.clearCache();
+          const image = ColdEngine.imageFor(
+            makeServer({ id: `p-${seed}-${archetype}-${sec}`, archetype, securityLevel: sec as SecurityLevel }),
+            seed,
+          );
+          const terminal = image.chain[image.chain.length - 1]!;
+          expect(image.payoutKind).toBe(ColdEngine.payoutKindForFlaw(terminal.flaw));
+          expect(ColdEngine.payoutKindFor(image.chain)).toBe(image.payoutKind);
+        }
+      }
+    }
+  });
+
+  it('spreads across all three doors over many seeds — none is unreachable', () => {
+    // Asserted from generated output, not assumed from the RNG (the WorldSeed
+    // discipline). Checked per archetype so a biased table can never silently
+    // zero out a door on some personality.
+    for (const archetype of PAYOUT_ARCHETYPES) {
+      const seen = new Set<string>();
+      for (let seed = 0; seed < 120; seed++) {
+        ColdEngine.clearCache();
+        const image = ColdEngine.imageFor(
+          makeServer({ id: `d-${archetype}-${seed}`, archetype }),
+          seed,
+        );
+        seen.add(image.payoutKind);
+      }
+      expect([...seen].sort(), `${archetype} left a door unreachable`).toEqual([
+        'auth',
+        'file',
+        'proxy',
+      ]);
+    }
+  });
+
+  it('archetype bias tilts the distribution in the stated direction', () => {
+    const share = (archetype: ServerArchetype, kind: string) => {
+      let hits = 0;
+      const N = 300;
+      for (let seed = 0; seed < N; seed++) {
+        ColdEngine.clearCache();
+        const image = ColdEngine.imageFor(
+          makeServer({ id: `b-${archetype}-${seed}`, archetype }),
+          seed,
+        );
+        if (image.payoutKind === kind) hits++;
+      }
+      return hits / N;
+    };
+    // A fortress hands over the login that skips its hard door more than a maze
+    // does; a maze opens its perimeter more than a fortress does.
+    expect(share('fortress', 'auth')).toBeGreaterThan(share('maze', 'auth'));
+    expect(share('maze', 'proxy')).toBeGreaterThan(share('fortress', 'proxy'));
+  });
+
+  it('a payout kind has a player-facing label and a short tag', () => {
+    for (const kind of ['auth', 'proxy', 'file'] as const) {
+      expect(ColdEngine.payoutLabel(kind).length).toBeGreaterThan(4);
+      expect(ColdEngine.payoutTag(kind)).toMatch(/^[A-Z]+$/);
+    }
+  });
+});
+
 describe('ColdEngine — chain resolution', () => {
   const image = () => ColdEngine.imageFor(makeServer({ id: 'res' }), 11);
 

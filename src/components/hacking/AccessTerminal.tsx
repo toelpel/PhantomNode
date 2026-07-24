@@ -125,6 +125,19 @@ export function AccessTerminal() {
   // Records already acted on persist via the one-time-payday ledger, so a row
   // stays greyed even across a foothold reconnect (re-grabbing = flooded anyway).
   const exfiltrated = usePlayerStore((s) => s.exfiltratedFiles);
+  // A file answer from a Cold Approach (the `file` door): held offline intel
+  // that names the record so you skip reading every file under the live trace.
+  // Read once, consumed when the contracted deed lands; a bailed hack keeps it.
+  const [fileIntel] = useState(() => {
+    const t = session ? getServerById(session.targetServerId) : null;
+    if (!t) return false;
+    return (
+      usePlayerStore
+        .getState()
+        .coldPayoutFor(t.id, useNetworkStore.getState().currentTick)?.kind === 'file'
+    );
+  });
+  const fileIntelConsumedRef = useRef(false);
 
   if (!target) return null;
 
@@ -142,6 +155,7 @@ export function AccessTerminal() {
   const wantedFile = recordTargeted
     ? FileSystemEngine.targetFileFor(target, activeMission!.id)
     : undefined;
+  const hasFileIntel = fileIntel && recordTargeted && !!wantedFile;
   const rowVerb = recordTargeted
     ? VERB_ROW_LABEL[activeMission!.type]
     : '↓ download';
@@ -175,6 +189,12 @@ export function AccessTerminal() {
     const s = useNetworkStore.getState().session;
     if (s && !s.objectiveDone) {
       useNetworkStore.setState({ session: { ...s, objectiveDone: true } });
+    }
+    // Spend the file answer once the contracted deed actually lands — a bailed
+    // hack keeps it, like the proxy foldout and the auth credential.
+    if (fileIntel && target && !fileIntelConsumedRef.current) {
+      fileIntelConsumedRef.current = true;
+      usePlayerStore.getState().consumeColdPayout(target.id);
     }
   };
 
@@ -456,8 +476,20 @@ export function AccessTerminal() {
           </span>
           <span className="text-primary">"{wantedFile.subject}"</span>
           <div className="text-muted text-[9px] italic mt-0.5">
-            the filename won't tell you which — peek/cat each record to read its
-            subject, then <span className="text-accent">{rowVerb}</span> the match
+            {hasFileIntel ? (
+              <>
+                <span className="text-accent">◈ cold-approach exploit</span> —
+                your offline read already found it:{' '}
+                <span className="text-primary">{wantedFile.name}</span> is the
+                record. No need to read the rest.
+              </>
+            ) : (
+              <>
+                the filename won't tell you which — peek/cat each record to read
+                its subject, then <span className="text-accent">{rowVerb}</span>{' '}
+                the match
+              </>
+            )}
           </div>
         </div>
       )}
@@ -476,8 +508,16 @@ export function AccessTerminal() {
             return (
               <div key={f.name} className="px-1 py-0.5">
                 <div className="flex w-full items-center justify-between">
-                  <span className={acted ? 'text-muted line-through' : 'text-primary'}>
-                    {'  '}
+                  <span
+                    className={
+                      acted
+                        ? 'text-muted line-through'
+                        : hasFileIntel && isMatch
+                          ? 'text-accent'
+                          : 'text-primary'
+                    }
+                  >
+                    {hasFileIntel && isMatch ? '◈ ' : '  '}
                     {f.name}
                   </span>
                   <span className="flex items-center gap-2 text-muted">
@@ -517,14 +557,19 @@ export function AccessTerminal() {
                     </button>
                   </span>
                 </div>
-                {isPeeked && (
+                {/* Held file intel reveals the matching record without a peek —
+                    that IS the skip of the read-the-files search. */}
+                {(isPeeked || (hasFileIntel && isMatch)) && (
                   <div className="ml-3 mt-0.5 mb-1 border-l border-border pl-2 text-[9px]">
                     {f.subject ? (
                       <span
                         className={isMatch ? 'text-primary' : 'text-muted'}
                       >
                         subject of record: {f.subject}
-                        {isMatch && ' ✓ matches contract'}
+                        {isMatch &&
+                          (hasFileIntel
+                            ? ' ✓ named by your cold-approach exploit'
+                            : ' ✓ matches contract')}
                       </span>
                     ) : (
                       <span className="text-[#e0a020]">

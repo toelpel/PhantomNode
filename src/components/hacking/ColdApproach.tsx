@@ -12,7 +12,6 @@ import {
   NOISE_BURN,
   NOISE_THRESHOLDS,
 } from '../../engine/ColdEngine';
-import { CREDENTIAL_ROTATE_TICKS } from '../../engine/PhishingEngine';
 import { useShellCompletion } from '../../hooks/useShellCompletion';
 import type { SystemImage } from '../../types/cold';
 
@@ -238,22 +237,15 @@ export function ColdApproach() {
       if (cold?.exploit) {
         const chain = image.chain;
         const outcome = ColdEngine.outcomeFor(chain, live.found);
-        const cred = ColdEngine.finalCredential(chain);
-        player.addCredential({
-          serverId: targetId,
-          quality: outcome.quality,
-          rotatesAtTick: useGameStore.getState().clock.tick + CREDENTIAL_ROTATE_TICKS,
-          coldSourceId: `cold:${targetId}`,
-        });
+        const now = useGameStore.getState().clock.tick;
+        // Every door is wired now — the bank enforces the one-door rule.
+        player.bankColdExploit(targetId, image.payoutKind, outcome.quality, now);
         player.discardColdImage(targetId);
         SoundEngine.missionComplete();
         useUIStore.getState().pushToast({
           kind: 'success',
           title: outcome.tier === 'full' ? 'EXPLOIT BUILT' : 'PARTIAL EXPLOIT',
-          body:
-            outcome.tier === 'full'
-              ? `${outcome.found}/${outcome.total} flaws chained — ${cred?.user ?? 'root'} on ${server.name}. Auth will fall.`
-              : `${outcome.found}/${outcome.total} flaws — a lesser account on ${server.name}. Auth will be easier, not free.`,
+          body: `${outcome.found}/${outcome.total} flaws chained on ${server.name} — opens ${ColdEngine.payoutTag(image.payoutKind)}.`,
           ttl: 7000,
         });
         close();
@@ -319,6 +311,14 @@ export function ColdApproach() {
             </div>
           </div>
           <div className="flex items-center gap-3 shrink-0">
+            {/* The door this image opens — a property of the capture, known
+                before you read a file, so it sits in the masthead. */}
+            <span
+              title={`This chain opens ${ColdEngine.payoutLabel(image.payoutKind)}.`}
+              className="text-[10px] tracking-[0.25em] border border-accent/60 text-accent px-2 py-0.5"
+            >
+              ◈ {ColdEngine.payoutTag(image.payoutKind)}
+            </span>
             <span className="text-[10px] tracking-[0.25em] border border-primary/60 text-primary px-2 py-0.5">
               ⏻ NO TRACE
             </span>

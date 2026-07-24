@@ -37,6 +37,17 @@ export type FlawKind =
 export type FactKind = 'user' | 'host' | 'path' | 'key' | 'secret';
 
 /**
+ * What a finished exploit is worth — decided by the flaw the chain ENDS on, not
+ * by how hard the target is. One image opens exactly one door:
+ *   auth  — a login. Pre-solves the password phase (the part-1 reward).
+ *   proxy — a perimeter foldout. Pre-decodes ProxyBreaker positions (#145).
+ *   file  — the target document's name, so the live hack skips the
+ *           read-the-files-under-trace search (#146).
+ * The flaw→kind mapping lives in `ColdEngine`; nothing else switches on it.
+ */
+export type PayoutKind = 'auth' | 'proxy' | 'file';
+
+/**
  * One step of the chain.
  *
  * The player finds link `n` by searching the image for `needle` — the token
@@ -112,6 +123,13 @@ export interface SystemImage {
   procs: ImageProc[];
   files: ImageFile[];
   chain: ColdLink[];
+  /**
+   * What a finished exploit of this chain opens — derived from the terminal
+   * flaw. Recomputable from the chain (which regenerates from the seed), so it
+   * is never persisted; carried here so the shell and browser can read it
+   * without re-deriving.
+   */
+  payoutKind: PayoutKind;
 }
 
 /**
@@ -129,6 +147,22 @@ export interface ColdImage {
   reads?: number;
   /** Set once the exploit has been built and banked — the image is used up. */
   spent?: boolean;
+}
+
+/**
+ * A banked non-login exploit — the `proxy` or `file` door. The `auth` door is
+ * a `Credential` and lives with the others in `playerStore.credentials`; these
+ * two are their own state. Perishable on the credential clock, one per server.
+ */
+export interface ColdPayout {
+  serverId: string;
+  kind: Exclude<PayoutKind, 'auth'>;
+  /** 0..1 — how complete the chain was; scales how much the door opens. */
+  quality: number;
+  /** Kind-specific detail: the target file name for `file`; unused for `proxy`. */
+  detail?: string;
+  /** Game-tick the intel goes cold, on the same clock as a credential. */
+  rotatesAtTick?: number;
 }
 
 export type ColdTier = 'fail' | 'partial' | 'full';

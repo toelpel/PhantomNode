@@ -9,9 +9,11 @@ import type {
   ImageProc,
   ImageService,
   ImageUser,
+  PayoutKind,
   SystemImage,
 } from '../types/cold';
 import { mulberry32, hashString } from './rng';
+import { ArchetypeEngine, type ServerArchetype } from './ArchetypeEngine';
 
 /**
  * The Cold Approach engine — pure, seeded, no React and no store access, like
@@ -596,6 +598,66 @@ const FLAWS: FlawDef[] = [
 
 const SURFACE_FLAWS = FLAWS.filter((f) => f.surface);
 
+// ── Payout kinds ────────────────────────────────────────────────────────────
+
+/**
+ * What the exploit is worth is decided by the flaw the chain ENDS on. Every
+ * flaw maps to exactly one door, and the three doors are all reachable. This
+ * is the only place a flaw is bound to a payout kind — nothing downstream
+ * switches on a specific flaw, consistent with the part-1 rule that the flaw
+ * library is free to grow.
+ *
+ *   auth  — the flaw hands over a credential (a login).
+ *   proxy — the flaw exposes the perimeter (a debug listener, a served VCS).
+ *   file  — the flaw leaks operational data that names a document of record.
+ */
+const PAYOUT_BY_FLAW: Record<FlawKind, PayoutKind> = {
+  cred_reuse: 'auth',
+  history_leak: 'auth',
+  stale_authorized_key: 'auth',
+  suid_binary: 'auth',
+  debug_port: 'proxy',
+  exposed_vcs: 'proxy',
+  world_writable_job: 'proxy',
+  verbose_error: 'file',
+  backup_leak: 'file',
+  key_in_config: 'file',
+  env_file: 'file',
+  mount_leak: 'file',
+};
+
+/** Flaws grouped by the door they open — the pool the terminal pick draws from. */
+const FLAWS_BY_PAYOUT: Record<PayoutKind, FlawDef[]> = {
+  auth: FLAWS.filter((f) => PAYOUT_BY_FLAW[f.kind] === 'auth'),
+  proxy: FLAWS.filter((f) => PAYOUT_BY_FLAW[f.kind] === 'proxy'),
+  file: FLAWS.filter((f) => PAYOUT_BY_FLAW[f.kind] === 'file'),
+};
+
+/**
+ * How much weight each archetype puts on each door. A `maze` is thin-shelled
+ * and internal, so its images lean toward the perimeter and its documents; a
+ * `fortress` guards a hard front door, so imaging it more often yields the
+ * login that skips it. Never zero — every door stays reachable on every
+ * archetype, this only tilts the odds. One table, the whole balance surface.
+ */
+const PAYOUT_BIAS: Record<ServerArchetype, Record<PayoutKind, number>> = {
+  fortress: { auth: 3, proxy: 1, file: 1 },
+  maze: { auth: 1, proxy: 3, file: 2 },
+  watched: { auth: 1, proxy: 1, file: 3 },
+  legacy: { auth: 1, proxy: 1, file: 2 },
+  adaptive: { auth: 2, proxy: 2, file: 1 },
+};
+
+/** Weighted pick of a payout kind for an archetype. */
+function pickPayoutKind(rng: Rng, archetype: ServerArchetype): PayoutKind {
+  const w = PAYOUT_BIAS[archetype];
+  const total = w.auth + w.proxy + w.file;
+  let r = rng() * total;
+  if ((r -= w.auth) < 0) return 'auth';
+  if ((r -= w.proxy) < 0) return 'proxy';
+  return 'file';
+}
+
 // ── Decoys ──────────────────────────────────────────────────────────────────
 
 /**
@@ -768,15 +830,29 @@ function buildImage(server: WorldServer, worldSeed: number): SystemImage {
   // Link 0 is always a surface flaw, so an image is never a locked box; every
   // later link is planted carrying the previous token, so `grep` always reaches
   // it. Solvability is a property of construction, not of a search.
+  //
+  // The chain's *last* flaw is chosen deliberately, because it decides the
+  // payout (see PAYOUT_BY_FLAW). The door is drawn per archetype so a fortress
+  // more often yields the login that skips its hard front door and a maze more
+  // often opens its perimeter — but every door stays reachable everywhere.
   const len = chainLengthFor(sec);
-  const order: FlawDef[] = [pick(rng, SURFACE_FLAWS)];
-  const remaining = FLAWS.filter((f) => f.kind !== order[0]!.kind);
-  // Deterministic shuffle of the rest.
-  const shuffled = remaining
+  const archetype = ArchetypeEngine.resolve(server);
+  const payoutKind = pickPayoutKind(rng, archetype);
+
+  const terminal = pick(rng, FLAWS_BY_PAYOUT[payoutKind]);
+  const surface = pick(
+    rng,
+    SURFACE_FLAWS.filter((f) => f.kind !== terminal.kind),
+  );
+  const usedKinds = new Set<FlawKind>([surface.kind, terminal.kind]);
+  const middle = FLAWS.filter((f) => !usedKinds.has(f.kind))
     .map((f) => ({ f, k: rng() }))
     .sort((a, b) => a.k - b.k)
     .map((x) => x.f);
-  for (let i = 1; i < len; i++) order.push(shuffled[(i - 1) % shuffled.length]!);
+
+  const order: FlawDef[] = [surface];
+  for (let i = 0; i < len - 2; i++) order.push(middle[i]!);
+  if (len >= 2) order.push(terminal);
 
   const finalCred = {
     user: rng() < 0.45 ? svcUser : pick(rng, people),
@@ -901,6 +977,7 @@ function buildImage(server: WorldServer, worldSeed: number): SystemImage {
     procs,
     files,
     chain,
+    payoutKind,
   };
 }
 
@@ -1022,6 +1099,34 @@ export const ColdEngine = {
     if (n >= total) return { tier: 'full', quality: 1, found: n, total };
     if (n >= Math.ceil(total / 2)) return { tier: 'partial', quality: 0.5, found: n, total };
     return { tier: 'fail', quality: 0, found: n, total };
+  },
+
+  /** The door a flaw opens. The single binding of flaw → payout. */
+  payoutKindForFlaw(flaw: FlawKind): PayoutKind {
+    return PAYOUT_BY_FLAW[flaw];
+  },
+
+  /** The door this chain opens — decided by the flaw it ends on. */
+  payoutKindFor(chain: ColdLink[]): PayoutKind {
+    const last = chain[chain.length - 1];
+    return last ? PAYOUT_BY_FLAW[last.flaw] : 'auth';
+  },
+
+  /** A one-line, player-facing description of what a finished exploit opens. */
+  payoutLabel(kind: PayoutKind): string {
+    switch (kind) {
+      case 'auth':
+        return 'a login — pre-solves the password phase';
+      case 'proxy':
+        return 'the perimeter — pre-decodes the proxy layer';
+      case 'file':
+        return 'the target document — skips the search inside';
+    }
+  },
+
+  /** The short tag for the payout, for tight readouts. */
+  payoutTag(kind: PayoutKind): string {
+    return kind === 'auth' ? 'LOGIN' : kind === 'proxy' ? 'PERIMETER' : 'DOCUMENT';
   },
 
   /** The credential the finished chain spells out — for the exploit readout. */

@@ -163,6 +163,12 @@ describe('ShellEngine — cold mode evidence', () => {
     expect(out).toContain('netstat');
   });
 
+  it('names the door the chain opens, before a single file is read', () => {
+    const out = text(run('evidence'));
+    expect(out).toContain('door:');
+    expect(out).toContain(ColdEngine.payoutLabel(IMAGE.payoutKind));
+  });
+
   it('the evidence list names what you hold and the leads you have not followed', () => {
     const out = text(run('evidence', { found: [first.id] }));
     expect(out).toContain(`1 / ${IMAGE.chain.length}`);

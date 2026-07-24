@@ -88,6 +88,8 @@ interface SaveBlob {
     pretextFlags?: ReturnType<typeof usePlayerStore.getState>['pretextFlags'];
     /** Cold-approach progress. Absent on pre-Cold-Approach saves. */
     coldImages?: ReturnType<typeof usePlayerStore.getState>['coldImages'];
+    /** Banked non-login cold-approach doors. Absent on pre-part-2 saves. */
+    coldPayouts?: ReturnType<typeof usePlayerStore.getState>['coldPayouts'];
   };
   network: {
     servers: ReturnType<typeof useNetworkStore.getState>['servers'];
@@ -209,6 +211,7 @@ function snapshot(): SaveBlob {
       unlockedTrackIds: player.unlockedTrackIds,
       pretextFlags: player.pretextFlags,
       coldImages: player.coldImages,
+      coldPayouts: player.coldPayouts,
     },
     network: {
       servers: network.servers,
@@ -311,6 +314,7 @@ function restore(blob: AnyBlob): void {
     unlockedTrackIds: blob.player.unlockedTrackIds ?? [],
     pretextFlags: blob.player.pretextFlags ?? [],
     coldImages: blob.player.coldImages ?? [],
+    coldPayouts: blob.player.coldPayouts ?? [],
   });
   useNetworkStore.setState({
     servers: blob.network.servers,
