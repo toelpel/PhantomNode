@@ -515,6 +515,18 @@ Part 1 handed you a complete, byte-perfect image on a single click, for free —
 
 Test suite at **1154 tests across 67 files** (+26 over part 2). Verified end-to-end in the browser per slice: L1 vs L5 partial/full capture; `[ RECON ]` → `[ RECON Nt ]` → `[ ENUM ]` with heat charged once; a `cold_dump` rendering in the Vault as `[DUMP]`, APPLY banking a full image and marking the asset USED.
 
+### Phase 5.20 — The Vault, reorganised ✅ DONE (2026-07-24)
+
+The Vault began as a broker inventory and had become the catch-all for everything you take off a host — but those things now want *opposing* verbs: **sell** (ordinary stolen data), **deliver** (a file/record an open contract is waiting for; selling forfeits the job), **apply** (recon: cold dumps, leaked maps, credential dumps). It presented all of them as one flat, ungrouped list, hiding the single decision the app exists for. Two mobile defects compounded it: the mobile Vault quoted a *higher* price than desktop (it omitted the freelance-resale multiplier) and offered only SELL/SELL ALL, so a grabbed dump or leaked map was stuck sell-only. (PRD #197, slices #201/#202.)
+
+- **Shelves by intent.** A pure classifier — `LootForge.assetLane(asset, {wantedByContract, hasNonCashUse})` with total precedence **contract > recon > sell** — routes every asset to one of three shelves (CONTRACT / RECON / STOLEN DATA). `LootForge.structuralUnlock` splits "what use does this have" from "is it still available", so a *used* recon item still reads as recon instead of falling back to sell. The classification + grouping lives in one shared module (`components/apps/vaultLanes.ts`) consumed by both surfaces, so a cold_dump is RECON and a requiredKey/trace_transfer asset is CONTRACT identically on every screen. Within a shelf, resolved assets sink below unresolved, then freshest-first.
+- **SELL DATA is scoped to the sell shelf** — it can never sweep a contract key or a recon tool (enforced by the lane, not a call-site flag re-check).
+- **One resale price, by construction.** `BrokerMarket.resaleValue(saleValue, sector, acquired, tick)` is now the single source of truth (it always applies `FREELANCE_RESALE_MULT`). Desktop's local multiplier is deleted and mobile calls the same function — the two surfaces *cannot* diverge, killing the class of bug rather than the instance. A regression test pins resale as strictly the freelance fraction of the sector×heat value.
+- **Mobile parity.** The mobile Vault renders the same three shelves and exposes every action — APPLY → FULL IMAGE, USE → REVEAL, USE → BANK CREDS, and the deliver framing — not just SELL.
+- No change to the asset model, generation, persistence or grab paths — presentation + affordances over existing data. Music stays in `tracker.exe`, never the Vault.
+
+Verified in the browser on both surfaces: a bank file → STOLEN DATA, a cold_dump → RECON, a requiredKey file → CONTRACT ("sell it and you forfeit the job"); SELL DATA sold only the sell shelf, leaving the dump and key untouched; mobile quotes the same ¢600 as desktop and reaches APPLY. Test suite at **1314 tests** (+3 classifier, +3 shared-price).
+
 ### Phase 6+ — Polish & Live
 Save/load: **localStorage persistence is live** (`engine/Persistence.ts`, `Persistence.load()` on boot) — IndexedDB migration still pending. Remaining: multiple agent slots, async ghost data, Steam/itch deploy, mobile/touch. (Achievements already exist, see Phase 5.)
 
