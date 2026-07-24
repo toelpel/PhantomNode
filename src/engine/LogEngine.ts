@@ -70,7 +70,80 @@ export const LogEngine = {
   unscrubbedPlayerLogs(logs: LogEntry[]): LogEntry[] {
     return logs.filter((l) => l.player && !l.deleted);
   },
+
+  // ── Recursive, rank-gated trace (the pursuer's chain walk) ─────────────────
+  //
+  // Uplink's TraceLog: a pursuer walks the bounce chain target→source, reading
+  // each hop's log for where the call came from, and stops where the trail goes
+  // cold. Your protection is only as strong as the *weakest unscrubbed hop*.
+  //
+  //   clean       → the log is right there; the tracer follows it.
+  //   deleted     → stops an ordinary tracer; an elite one UNDELETES it.
+  //   overwritten → DIVERTS an ordinary tracer to the planted source (framing);
+  //                 an elite pursuer RECOVERS the true origin.
+  //   none        → no player footprint here; the trail is cold.
+
+  /** Pursuer rank needed to undelete a plainly-deleted log. */
+  UNDELETE_RANK: 40,
+  /** Higher rank needed to see through an overwritten (falsified) log. */
+  OVERWRITE_RECOVER_RANK: 75,
+
+  /** Map a hop's player log (if any) to its trace state. */
+  hopLogState(log: LogEntry | undefined): HopLogState {
+    if (!log || !log.player) return 'none';
+    if (log.overwritten) return 'overwritten';
+    if (log.deleted) return 'deleted';
+    return 'clean';
+  },
+
+  /** Can a pursuer of `rank` follow the trail through a hop in this state? */
+  passesHop(state: HopLogState, rank: number): { passes: boolean; redirected: boolean } {
+    switch (state) {
+      case 'clean':
+        return { passes: true, redirected: false };
+      case 'none':
+        return { passes: false, redirected: false };
+      case 'deleted':
+        return { passes: rank >= this.UNDELETE_RANK, redirected: false };
+      case 'overwritten':
+        return rank >= this.OVERWRITE_RECOVER_RANK
+          ? { passes: true, redirected: false }
+          : { passes: false, redirected: true };
+    }
+  },
+
+  /**
+   * Walk the bounce chain target→source and report where the trail ends:
+   *   caught → reached your gateway (route[0]); you're identified.
+   *   cold   → a scrubbed hop broke the trail (safe, at `at`).
+   *   framed → an overwritten hop diverted the pursuer to the decoy (at `at`).
+   * `stateOf(id)` yields each hop's log state (see hopLogState).
+   */
+  traceLog(
+    route: string[],
+    stateOf: (serverId: string) => HopLogState,
+    rank: number,
+  ): { outcome: 'caught' | 'cold' | 'framed'; at: string | null } {
+    // The tracer reads the target's log then each hop back, but never the
+    // gateway itself (route[0]) — reaching it IS being caught.
+    for (let i = route.length - 1; i >= 1; i--) {
+      const r = this.passesHop(stateOf(route[i]!), rank);
+      if (!r.passes) {
+        return { outcome: r.redirected ? 'framed' : 'cold', at: route[i]! };
+      }
+    }
+    return { outcome: 'caught', at: route[0] ?? null };
+  },
+
+  /** Overwrite a footprint to blame `decoyIp` — survives undelete, diverts an
+   *  ordinary tracer. The falsify-source primitive #171 frame_user consumes. */
+  falsify(log: LogEntry, decoyIp: string): LogEntry {
+    return { ...log, overwritten: true, deleted: false, sourceIp: decoyIp };
+  },
 };
+
+/** A hop's log state as the pursuer's chain walk sees it. */
+export type HopLogState = 'clean' | 'deleted' | 'overwritten' | 'none';
 
 function clamp(v: number, lo: number, hi: number): number {
   return Math.max(lo, Math.min(hi, v));

@@ -31,6 +31,14 @@ export interface LogEntry {
   noticeAtTick?: number;
   /** Set once the notice has fired (heat applied, host on alert). */
   noticed?: boolean;
+  /**
+   * Falsified: the source was overwritten (LogViewer's premium overwrite tool)
+   * to point at someone else. A plain delete stops an ordinary tracer but an
+   * elite one undeletes it; an overwritten log instead *diverts* an ordinary
+   * tracer to the planted `sourceIp` (framing) and only an elite pursuer
+   * recovers the true origin. See LogEngine.traceLog.
+   */
+  overwritten?: boolean;
 }
 
 import type { Sector } from './sector';
