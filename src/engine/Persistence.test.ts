@@ -760,3 +760,27 @@ describe('the record mutation overlay', () => {
     expect(useNetworkStore.getState().recordMutations).toEqual({});
   });
 });
+
+// ── ethics axis ──────────────────────────────────────────────────────────────
+
+describe('the ethics axis', () => {
+  it('round-trips, so who you have been survives a reload', () => {
+    usePlayerStore.getState().shiftEthics(-37);
+    const saved = usePlayerStore.getState().ethics;
+    const id = Persistence.createSlot('Ethical');
+
+    usePlayerStore.getState().shiftEthics(1000); // wander off
+    expect(Persistence.load(id)).toBe(true);
+    expect(usePlayerStore.getState().ethics).toBe(saved);
+  });
+
+  it('a pre-ethics save loads centred', () => {
+    usePlayerStore.getState().shiftEthics(0);
+    const id = Persistence.createSlot('OldNoEthics');
+    const raw = JSON.parse(Persistence.exportSlot(id));
+    delete raw.player.ethics;
+    const imported = Persistence.importSlot(JSON.stringify(raw), 'no ethics');
+    Persistence.load(imported);
+    expect(usePlayerStore.getState().ethics).toBe(0);
+  });
+});

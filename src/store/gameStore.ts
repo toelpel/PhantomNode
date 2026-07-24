@@ -20,6 +20,7 @@ import { useNetworkStore } from './networkStore';
 import { usePlayerStore } from './playerStore';
 import { useUIStore } from './uiStore';
 import { MissionEngine } from '../engine/MissionEngine';
+import { EthicsEngine } from '../engine/EthicsEngine';
 import { NetworkEngine } from '../engine/NetworkEngine';
 import { getServerById } from '../data/servers';
 import { FileSystemEngine } from '../engine/FileSystemEngine';
@@ -725,6 +726,7 @@ export const useGameStore = create<GameState>((set, get) => ({
         credits: s.credits + reward,
       }));
       usePlayerStore.getState().gainRating(m.reputationGain);
+      usePlayerStore.getState().shiftEthics(EthicsEngine.deltaFor(m.type));
       usePlayerStore.getState().markMissionCompleted(m.id);
       useNetworkStore.getState().setActiveMissionTarget(null);
       trainerOnComplete(
@@ -755,6 +757,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       credits: s.credits + reward,
     }));
     usePlayerStore.getState().gainRating(mission.reputationGain);
+    usePlayerStore.getState().shiftEthics(EthicsEngine.deltaFor(mission.type));
     usePlayerStore.getState().markMissionCompleted(id);
     usePlayerStore.getState().recordHack();
     useNetworkStore.getState().setActiveMissionTarget(null);
