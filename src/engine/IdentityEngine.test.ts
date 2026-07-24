@@ -1,5 +1,10 @@
-import { describe, it, expect } from 'vitest';
-import { IdentityEngine } from './IdentityEngine';
+import { describe, it, expect, afterEach } from 'vitest';
+import {
+  IdentityEngine,
+  setIdentityWorld,
+  getPopulation,
+  ownerIdentityFor,
+} from './IdentityEngine';
 
 /**
  * The identity graph is the foundation the whole Uplink-deepening initiative
@@ -135,5 +140,52 @@ describe('IdentityEngine — the query DSL', () => {
   it('rejects a malformed clause rather than silently matching nothing', () => {
     const pop = bigPop(1);
     expect(() => pop.query('this is not a clause')).toThrow();
+  });
+});
+
+describe('IdentityEngine — the live world snapshot', () => {
+  afterEach(() => {
+    // Leave the deterministic seed-0 world behind for every other suite.
+    setIdentityWorld(0, {});
+  });
+
+  it('rebuilds the population when the seed changes and is stable when it does not', () => {
+    setIdentityWorld(1, { size: 40 });
+    const a = getPopulation();
+    expect(getPopulation()).toBe(a); // same signature → cached, not rebuilt
+
+    setIdentityWorld(2, { size: 40 });
+    const b = getPopulation();
+    expect(b).not.toBe(a);
+    expect(b.identities.map((p) => p.name)).not.toEqual(a.identities.map((p) => p.name));
+
+    setIdentityWorld(1, { size: 40 });
+    expect(getPopulation().identities.map((p) => p.name)).toEqual(
+      a.identities.map((p) => p.name),
+    );
+  });
+
+  it('resolves a host owner to a real identity present in the graph', () => {
+    setIdentityWorld(123, { size: 80, bankServerIds: ['bank-x'] });
+    const owner = ownerIdentityFor('corp-helix');
+    expect(owner).toBeDefined();
+    const pop = getPopulation();
+    expect(pop.byId.has(owner!.id)).toBe(true);
+    // The owner is a real person, reachable across every record database.
+    expect(pop.civil(owner!.id)).toBeDefined();
+    expect(pop.criminal(owner!.id)).toBeDefined();
+    expect(pop.academic(owner!.id)).toBeDefined();
+    expect(pop.financial(owner!.id)).toBeDefined();
+  });
+
+  it('maps a host to a stable owner for a given seed, and remaps on reseed', () => {
+    setIdentityWorld(500, { size: 80 });
+    const first = ownerIdentityFor('bank-helios')!.id;
+    setIdentityWorld(501, { size: 80 });
+    const other = ownerIdentityFor('bank-helios')!.id;
+    setIdentityWorld(500, { size: 80 });
+    expect(ownerIdentityFor('bank-helios')!.id).toBe(first);
+    // A different world tends to put a different person behind the same host.
+    expect(other).not.toBe(first);
   });
 });

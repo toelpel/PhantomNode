@@ -359,3 +359,50 @@ export const IdentityEngine = {
     return pop;
   },
 };
+
+// ── World snapshot ───────────────────────────────────────────────────────────
+// The live population, pushed by `networkStore`. Published as a module snapshot
+// with a setter — never imported into the stores that reach it — for the same
+// acyclic reason `setWorldSeed`/`getUndiscoveredHooks` are: this engine is
+// reached *by* the stores, and importing one back would close a cycle through
+// gameStore. The population is built lazily and rebuilt only when the seed or the
+// bank/size signature actually changes, so a caller can safely refresh it on
+// every server-list change without re-rolling the world on every log write.
+
+let liveSeed = 0;
+let liveConfig: IdentityWorldConfig = {};
+let livePop: Population | null = null;
+let liveSig = '';
+
+function worldSig(seed: number, config: IdentityWorldConfig): string {
+  return `${seed >>> 0}|${config.size ?? ''}|${(config.bankServerIds ?? []).join(',')}`;
+}
+
+/** Adopt (or refresh) the live identity world. No-op if nothing changed. */
+export function setIdentityWorld(seed: number, config: IdentityWorldConfig = {}): void {
+  const sig = worldSig(seed, config);
+  if (sig === liveSig && livePop) return;
+  liveSig = sig;
+  liveSeed = seed;
+  liveConfig = config;
+  livePop = null; // rebuilt lazily on next read — a reseed drops the old world
+}
+
+/** The live population, built lazily from the adopted seed/config. */
+export function getPopulation(): Population {
+  if (!livePop) livePop = IdentityEngine.generate(liveSeed, liveConfig);
+  return livePop;
+}
+
+/**
+ * The identity that administers a given host — the "person" behind the server,
+ * deterministic per (serverId, seed). The org label stays on `server.owner`
+ * (lore-named, read by news/loot/UI); this is the real, lookup-able human whose
+ * records thread across the databases. Callers fall back to `server.owner` when
+ * the population is empty (pre-identity-graph state).
+ */
+export function ownerIdentityFor(serverId: string): Identity | undefined {
+  const pop = getPopulation();
+  if (pop.identities.length === 0) return undefined;
+  return pop.identities[hashString(`${serverId}:owner`) % pop.identities.length];
+}

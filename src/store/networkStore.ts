@@ -36,6 +36,7 @@ import {
 } from './nemesisStore';
 import { DiscoveryEngine } from '../engine/DiscoveryEngine';
 import { setWorldSeed } from '../engine/FileSystemEngine';
+import { setIdentityWorld, DEFAULT_POPULATION } from '../engine/IdentityEngine';
 import { usePlayerStore } from './playerStore';
 import { useUIStore } from './uiStore';
 import { useGameStore } from './gameStore';
@@ -728,6 +729,9 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
   setWorldSeed: (seed) => {
     set({ worldSeed: seed });
     setWorldSeed(seed);
+    // Rebuild the identity population for the new world (owners are drawn from
+    // it). Every seed change — roll, restore, hardReset — flows through here.
+    refreshIdentityWorld(get().servers, seed);
   },
 
   // Math.random is right here: a new identity should get a world nobody can
@@ -1528,8 +1532,27 @@ useNetworkStore.subscribe((state) => {
   if (state.servers !== lastPublishedServers) {
     lastPublishedServers = state.servers;
     publishRuntimeServers(state.servers);
+    // The bank set / world size may have changed with the server list (procgen
+    // expansion). setIdentityWorld no-ops unless the signature actually moved.
+    refreshIdentityWorld(state.servers, state.worldSeed);
   }
 });
+
+/**
+ * Push the current world into the identity engine: population size scales with
+ * the world (per §10 seed-scaling, not a fixed count), and financial records
+ * attach to the live bank servers.
+ */
+function refreshIdentityWorld(servers: WorldServer[], seed: number): void {
+  setIdentityWorld(seed, {
+    size: Math.max(DEFAULT_POPULATION, servers.length * 4),
+    bankServerIds: servers.filter((s) => s.type === 'bank').map((s) => s.id),
+  });
+}
+
+// Seed the identity world at boot so a fresh run (seed 0, never rolled) still
+// has a populated graph with real bank ids behind every host.
+refreshIdentityWorld(useNetworkStore.getState().servers, useNetworkStore.getState().worldSeed);
 
 /** Nudge a host one security notch tighter, capped at mil-grade. */
 function bumpSecurity(level: SecurityLevel): SecurityLevel {
