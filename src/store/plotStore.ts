@@ -4,6 +4,7 @@ import { S1_SCENES, S1_OPENING, type PlotApi } from '../data/s1plot';
 import { useGameStore } from './gameStore';
 import { useNetworkStore } from './networkStore';
 import { useNemesisStore } from './nemesisStore';
+import { usePlayerStore } from './playerStore';
 
 /** Hostility GHOST_7 gains when you defect from a side you'd committed to. */
 const DEFECTION_HOSTILITY = 25;
@@ -82,6 +83,7 @@ function plotApi(tick: number, loyalty: -1 | 0 | 1, flags: Record<string, boolea
     mail: (m) =>
       useGameStore.getState().addMail({ ...m, read: false, faction: 'neutral' }),
     news: (headline) => useGameStore.getState().addNews(headline, null, false),
+    heat: (n) => usePlayerStore.getState().addHeat(n),
   };
 }
 

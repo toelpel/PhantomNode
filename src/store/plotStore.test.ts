@@ -137,6 +137,7 @@ describe('s1plot — recruitment branches on loyalty', () => {
         from = m.from;
       },
       news: () => {},
+      heat: () => {},
     };
     S1_SCENES['2.1']!.run(api);
     return from;
@@ -146,5 +147,46 @@ describe('s1plot — recruitment branches on loyalty', () => {
     expect(senderFor(-1)).toContain('HELIX');
     expect(senderFor(1)).toContain('VANCE');
     expect(senderFor(0)).toBe('SHARD');
+  });
+});
+
+describe('s1plot — NPC fallback + dead-man\'s switch', () => {
+  const runScene = (
+    key: string,
+    over: { loyalty?: -1 | 0 | 1; flags?: Record<string, boolean> } = {},
+  ) => {
+    const out = { news: [] as string[], mail: [] as string[], heat: 0 };
+    const api: PlotApi = {
+      tick: 0,
+      loyalty: over.loyalty ?? 0,
+      flags: over.flags ?? {},
+      mail: (m) => out.mail.push(m.from),
+      news: (h) => out.news.push(h),
+      heat: (n) => (out.heat += n),
+    };
+    S1_SCENES[key]!.run(api);
+    return out;
+  };
+
+  it('NPC fallback: an uncommitted player watches a rival force the issue', () => {
+    const out = runScene('2.2', { loyalty: 0 });
+    expect(out.news.join(' ')).toContain('Rival operator');
+  });
+
+  it('NPC fallback: a committed player drives it themselves (no rival takeover)', () => {
+    const out = runScene('2.2', { loyalty: 1 });
+    expect(out.news).toHaveLength(0);
+  });
+
+  it("dead-man's switch: defused if you rode the previous owner's backdoor", () => {
+    const out = runScene('2.3', { flags: { usedBackdoor: true } });
+    expect(out.heat).toBe(0);
+    expect(out.news).toHaveLength(0);
+  });
+
+  it("dead-man's switch: fires (heat + public leak) if you never used the backdoor", () => {
+    const out = runScene('2.3', { flags: {} });
+    expect(out.heat).toBeGreaterThan(0);
+    expect(out.news.join(' ')).toContain('data dump');
   });
 });
