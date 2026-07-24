@@ -119,6 +119,19 @@ export interface HackSession {
    *  bypass phases (Connecting jumps straight to `access`). */
   skipBypass: boolean;
   /**
+   * Stealth window: the live trace only climbs once armed. A loud connect arms
+   * immediately; a COLD entry (foothold re-entry / phish-presolve) starts unarmed
+   * and arms on the first tamper (front-door bypass or a download/deed) — so a
+   * surgical read is free until you're spotted. See TraceEngine + tickTrace.
+   */
+  traceArmed: boolean;
+  /**
+   * One-shot: set the moment a cold session is first detected (armed). The
+   * "you've been spotted" signal — The Pursuer (#154) keys off it. Absent on a
+   * loud session (armed from connect, never a discrete detection moment).
+   */
+  detected?: boolean;
+  /**
    * Proxy layers this breach does not have to break, spent at connect from a
    * banked debug hook. Distinct from `skipBypass`, which removes the front door
    * entirely — this only thins it. Absent on pre-hook saves.
