@@ -124,6 +124,14 @@ export interface SystemImage {
   files: ImageFile[];
   chain: ColdLink[];
   /**
+   * How many chain links this capture actually reconstructed — a contiguous
+   * prefix from link 0. On a full capture (or the raw ground-truth image) this
+   * equals `chain.length`; a partial capture reconstructs fewer, and the files
+   * of the links beyond it are absent so they cannot be read offline. The
+   * `chain` array stays full so the reward still tiers against the whole thing.
+   */
+  capturedDepth?: number;
+  /**
    * What a finished exploit of this chain opens — derived from the terminal
    * flaw. Recomputable from the chain (which regenerates from the seed), so it
    * is never persisted; carried here so the shell and browser can read it
@@ -145,6 +153,13 @@ export interface ColdImage {
   /** Files pulled so far. Each read costs more than the last — see
    *  `ColdEngine.readCost`. Absent on saves written before it existed. */
   reads?: number;
+  /**
+   * How complete this capture is, 0..1 — set from the `scanner` level when the
+   * image was reconstructed. Decides how far down the chain can be read offline
+   * (see `ColdEngine.capturedView`). Absent on pre-part-3 saves and on part-1
+   * images, which were always full → treated as 1.
+   */
+  completeness?: number;
   /** Set once the exploit has been built and banked — the image is used up. */
   spent?: boolean;
 }
@@ -163,6 +178,21 @@ export interface ColdPayout {
   detail?: string;
   /** Game-tick the intel goes cold, on the same clock as a credential. */
   rotatesAtTick?: number;
+}
+
+/**
+ * A reconstruction in progress. `[ ENUM ]` no longer hands over an image — it
+ * starts one of these, and your rig assembles the picture over ticks (duration
+ * set by the scanner). On completion it banks a `ColdImage` at `completeness`.
+ * Persisted, so a queued job survives a reload.
+ */
+export interface ColdJob {
+  serverId: string;
+  startTick: number;
+  doneTick: number;
+  /** Completeness the finished capture will have, fixed by the scanner at
+   *  start — a mid-job upgrade doesn't retro-improve a scrape already running. */
+  completeness: number;
 }
 
 export type ColdTier = 'fail' | 'partial' | 'full';

@@ -169,6 +169,41 @@ describe('ShellEngine — cold mode evidence', () => {
     expect(out).toContain(ColdEngine.payoutLabel(IMAGE.payoutKind));
   });
 
+  it('a partial capture cannot read a link beyond its depth', () => {
+    // The file of a beyond-depth link is absent from the captured view, so the
+    // shell simply cannot reach it — no offline read, no bank.
+    const deepChainImage = ColdEngine.imageFor(
+      makeServer({ id: 'deep', securityLevel: 5 as SecurityLevel }),
+      9,
+    );
+    const view = ColdEngine.capturedView(deepChainImage, 0.35);
+    const depth = view.capturedDepth!;
+    expect(depth).toBeLessThan(deepChainImage.chain.length);
+    const beyond = deepChainImage.chain[depth]!;
+    const partialCtx: ShellContext = {
+      mode: 'cold',
+      image: view,
+      cold: { found: [], cwd: '/', noise: 0 },
+    };
+    const r = ShellEngine.run(`cat ${beyond.path}`, partialCtx);
+    expect(text(r)).toContain('No such file');
+    expect(r.cold?.banked).toBeUndefined();
+  });
+
+  it('the evidence list reports flaws that lie beyond the capture', () => {
+    const deepChainImage = ColdEngine.imageFor(
+      makeServer({ id: 'deep2', securityLevel: 5 as SecurityLevel }),
+      4,
+    );
+    const view = ColdEngine.capturedView(deepChainImage, 0.35);
+    const partialCtx: ShellContext = {
+      mode: 'cold',
+      image: view,
+      cold: { found: view.chain.slice(0, view.capturedDepth!).map((l) => l.id), cwd: '/', noise: 0 },
+    };
+    expect(text(ShellEngine.run('evidence', partialCtx))).toContain('beyond this capture');
+  });
+
   it('the evidence list names what you hold and the leads you have not followed', () => {
     const out = text(run('evidence', { found: [first.id] }));
     expect(out).toContain(`1 / ${IMAGE.chain.length}`);

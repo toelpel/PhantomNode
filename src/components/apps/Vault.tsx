@@ -20,6 +20,7 @@ const KIND_LABEL: Record<AssetKind, string> = {
   transfer: 'WIRE',
   sabotage: 'SBT',
   trace: 'TRACE',
+  cold_dump: 'DUMP',
 };
 
 /**
@@ -35,6 +36,7 @@ const KIND_COLOR: Record<AssetKind, string> = {
   transfer: 'text-primary',
   sabotage: 'text-danger',
   trace: 'text-muted',
+  cold_dump: 'text-primary',
 };
 
 export function Vault() {
@@ -44,6 +46,8 @@ export function Vault() {
   // store action for a React hook when it's called inside handlers.
   const spendAsset = usePlayerStore((s) => s.useAsset);
   const addCredential = usePlayerStore((s) => s.addCredential);
+  const applyFoundDump = usePlayerStore((s) => s.applyFoundDump);
+  const coldApproach = useUIStore((s) => s.coldApproach);
   const addCredits = useGameStore((s) => s.addCredits);
   const missions = useGameStore((s) => s.missions);
   const tick = useGameStore((s) => s.clock.tick);
@@ -162,6 +166,27 @@ export function Vault() {
       body: `Leaked map exposed ${targetName} on the NetMap.`,
       ttl: 4000,
     });
+  };
+
+  const handleApplyDump = (id: string, dumpServerId: string, dumpName: string) => {
+    const r = spendAsset(id);
+    if (!r.ok) return;
+    const took = applyFoundDump(dumpServerId, tick);
+    pushToast(
+      took
+        ? {
+            kind: 'success',
+            title: 'FULL IMAGE APPLIED',
+            body: `A complete offline image of ${dumpName} is ready — [ ENUM ] it on the NetMap, no reconstruction gaps.`,
+            ttl: 5000,
+          }
+        : {
+            kind: 'info',
+            title: 'ALREADY FULLY IMAGED',
+            body: `You already hold a complete image of ${dumpName}.`,
+            ttl: 4000,
+          },
+    );
   };
 
   const handleBankCred = (id: string, targetId: string, targetName: string) => {
@@ -376,6 +401,22 @@ export function Vault() {
                   </span>
                 ) : (
                   <div className="flex items-center gap-2">
+                    {selected.kind === 'cold_dump' && selected.dumpServerId && coldApproach && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleApplyDump(
+                            selected.id,
+                            selected.dumpServerId!,
+                            selected.dumpServerName ?? selected.dumpServerId!,
+                          )
+                        }
+                        title={`Apply this leaked dump — a complete cold-approach image of ${selected.dumpServerName ?? selected.dumpServerId}, no reconstruction gaps`}
+                        className="px-2 py-0.5 border border-primary text-primary hover:bg-primary hover:text-background text-[10px] tracking-widest"
+                      >
+                        APPLY → FULL IMAGE
+                      </button>
+                    )}
                     {revealTarget && (
                       <button
                         type="button"
@@ -422,6 +463,27 @@ export function Vault() {
                   ⌖ credential dump — bank it to pre-solve{' '}
                   <span className="text-accent">{credTarget.name}</span>'s auth, or sell
                   for cash. Not both.
+                </div>
+              )}
+              {selected.kind === 'cold_dump' && !selected.used && (
+                <div className="text-[10px] text-primary/70 mb-2">
+                  {coldApproach ? (
+                    <>
+                      ⌖ full-disk dump — apply it for a complete cold-approach image of{' '}
+                      <span className="text-accent">
+                        {selected.dumpServerName ?? selected.dumpServerId}
+                      </span>
+                      , deeper than your scanner would reconstruct.
+                    </>
+                  ) : (
+                    <>
+                      ⌖ full-disk dump of{' '}
+                      <span className="text-accent">
+                        {selected.dumpServerName ?? selected.dumpServerId}
+                      </span>{' '}
+                      — enable the Cold Approach in settings to apply it.
+                    </>
+                  )}
                 </div>
               )}
               {selectedKeyContract && (

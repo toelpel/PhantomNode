@@ -326,6 +326,20 @@ export const useGameStore = create<GameState>((set, get) => ({
         ttl: 5000,
       });
     }
+    // Advance offline reconstructions; a finished one banks its image and
+    // tells the player it's ready to open. Never touches the trace.
+    const ready = player.tickColdJobs(nextTick);
+    if (ready.length > 0) {
+      const one = net.servers.find((sv) => sv.id === ready[0]);
+      ui.pushToast({
+        kind: 'info',
+        title: 'IMAGE RECONSTRUCTED',
+        body: ready.length === 1 && one
+          ? `Your capture of ${one.name} is ready — [ ENUM ] to take it apart.`
+          : `${ready.length} captures are ready to enumerate.`,
+        ttl: 5000,
+      });
+    }
     // A captured system image stops matching the live host after a while. It
     // goes quietly: the whole point of the cold approach is that nothing is
     // hurrying you, so this is a shelf life rather than a deadline.

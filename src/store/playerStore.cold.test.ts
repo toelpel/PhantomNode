@@ -24,6 +24,21 @@ describe('playerStore — cold approach images', () => {
     expect(player().coldImageFor('corp-a')).toBeDefined();
   });
 
+  it('the capture completeness comes from the current scanner level', () => {
+    const setScanner = (n: number) =>
+      usePlayerStore.setState((s) => ({ hardware: { ...s.hardware, scanner: n } }));
+
+    setScanner(1);
+    usePlayerStore.setState({ coldImages: [] });
+    expect(player().pullColdImage('weak', 0).completeness).toBe(
+      ColdEngine.completenessForScanner(1),
+    );
+
+    setScanner(5);
+    usePlayerStore.setState({ coldImages: [] });
+    expect(player().pullColdImage('strong', 0).completeness).toBe(1);
+  });
+
   it('re-opening a target you are already working charges nothing and keeps the evidence', () => {
     player().pullColdImage('corp-a', 100);
     player().bankColdLink('corp-a', 'l0');
@@ -105,6 +120,124 @@ describe('playerStore — cold approach images', () => {
     player().pullColdImage('corp-a', 0);
     player().resetAll();
     expect(player().coldImages).toEqual([]);
+  });
+});
+
+describe('playerStore — reconstruction jobs', () => {
+  beforeEach(() => {
+    usePlayerStore.setState((s) => ({
+      coldImages: [],
+      coldJobs: [],
+      heat: 0,
+      hardware: { ...s.hardware, scanner: 3 },
+    }));
+  });
+
+  it('starting a job charges heat once and grants no image yet', () => {
+    const { job } = player().startColdJob('corp-a', 100);
+    expect(job).not.toBeNull();
+    expect(job!.serverId).toBe('corp-a');
+    expect(job!.doneTick).toBeGreaterThan(100);
+    expect(player().heat).toBe(IMAGE_PULL_HEAT);
+    expect(player().coldImageFor('corp-a')).toBeUndefined();
+    expect(player().coldJobFor('corp-a')).toBeDefined();
+  });
+
+  it('duration and completeness come from the scanner at start', () => {
+    usePlayerStore.setState((s) => ({ hardware: { ...s.hardware, scanner: 5 } }));
+    const { job } = player().startColdJob('fast', 0);
+    expect(job!.doneTick - job!.startTick).toBe(ColdEngine.reconstructionTicksFor(5));
+    expect(job!.completeness).toBe(1);
+  });
+
+  it('a higher scanner is never slower to reconstruct', () => {
+    let prev = Infinity;
+    for (let lvl = 1; lvl <= 5; lvl++) {
+      const t = ColdEngine.reconstructionTicksFor(lvl);
+      expect(t).toBeLessThanOrEqual(prev);
+      prev = t;
+    }
+  });
+
+  it('refuses a second job for a host already imaged or in flight', () => {
+    player().startColdJob('corp-a', 0);
+    expect(player().startColdJob('corp-a', 5).reason).toBe('in_flight');
+    // Complete it, then a held image blocks a fresh job.
+    player().tickColdJobs(9999);
+    expect(player().startColdJob('corp-a', 10000).reason).toBe('held');
+  });
+
+  it('enforces the queue cap', () => {
+    for (let i = 0; i < 3; i++) player().startColdJob(`s${i}`, 0);
+    const heatBefore = player().heat;
+    expect(player().startColdJob('overflow', 0).reason).toBe('queue_full');
+    expect(player().heat).toBe(heatBefore); // a refused job costs nothing
+  });
+
+  it('a finished job banks an image at its completeness, without more heat', () => {
+    const { job } = player().startColdJob('corp-a', 100);
+    const heatAfterStart = player().heat;
+    // Not done yet.
+    expect(player().tickColdJobs(job!.doneTick - 1)).toEqual([]);
+    expect(player().coldImageFor('corp-a')).toBeUndefined();
+    // Done.
+    const ready = player().tickColdJobs(job!.doneTick);
+    expect(ready).toEqual(['corp-a']);
+    const img = player().coldImageFor('corp-a');
+    expect(img).toBeDefined();
+    expect(img!.completeness).toBe(job!.completeness);
+    expect(img!.acquiredTick).toBe(job!.doneTick);
+    expect(player().coldJobFor('corp-a')).toBeUndefined();
+    expect(player().heat).toBe(heatAfterStart); // no heat on completion
+  });
+
+  it('a new identity clears jobs in flight', () => {
+    player().startColdJob('corp-a', 0);
+    player().resetAll();
+    expect(player().coldJobs).toEqual([]);
+  });
+});
+
+describe('playerStore — applying a found full-disk dump', () => {
+  beforeEach(() => {
+    usePlayerStore.setState({ coldImages: [], coldJobs: [] });
+  });
+
+  it('banks a complete image where nothing was held', () => {
+    expect(player().applyFoundDump('corp-a', 100)).toBe(true);
+    const img = player().coldImageFor('corp-a');
+    expect(img?.completeness).toBe(1);
+    expect(img?.acquiredTick).toBe(100);
+  });
+
+  it('replaces a shallower held capture but keeps its progress', () => {
+    usePlayerStore.setState({
+      coldImages: [
+        { serverId: 'corp-a', acquiredTick: 0, found: ['l0'], noise: 12, completeness: 0.45 },
+      ],
+    });
+    expect(player().applyFoundDump('corp-a', 200)).toBe(true);
+    const img = player().coldImageFor('corp-a');
+    expect(img?.completeness).toBe(1);
+    expect(img?.found).toEqual(['l0']); // evidence already gathered survives
+    expect(img?.noise).toBe(12);
+  });
+
+  it('never downgrades a capture already full', () => {
+    usePlayerStore.setState({
+      coldImages: [{ serverId: 'corp-a', acquiredTick: 5, found: [], noise: 0, completeness: 1 }],
+    });
+    expect(player().applyFoundDump('corp-a', 300)).toBe(false);
+    expect(player().coldImageFor('corp-a')!.acquiredTick).toBe(5); // untouched
+  });
+
+  it('cancels a reconstruction still in flight for that host', () => {
+    usePlayerStore.setState({
+      coldJobs: [{ serverId: 'corp-a', startTick: 0, doneTick: 999, completeness: 0.6 }],
+    });
+    expect(player().applyFoundDump('corp-a', 50)).toBe(true);
+    expect(player().coldJobFor('corp-a')).toBeUndefined();
+    expect(player().coldImageFor('corp-a')?.completeness).toBe(1);
   });
 });
 

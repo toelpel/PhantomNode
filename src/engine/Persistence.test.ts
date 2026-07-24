@@ -3,6 +3,7 @@ import { Persistence } from './Persistence';
 import { MemoryStorage } from './storage';
 import { useGameStore } from '../store/gameStore';
 import { usePlayerStore } from '../store/playerStore';
+import { ColdEngine as ColdEngineForTest } from './ColdEngine';
 import { useNetworkStore } from '../store/networkStore';
 import { useUIStore } from '../store/uiStore';
 import { useNemesisStore } from '../store/nemesisStore';
@@ -347,6 +348,55 @@ describe('save/load round-trip fidelity', () => {
     });
     expect(Persistence.load(id)).toBe(true);
     expect(usePlayerStore.getState().coldPayouts).toEqual([]);
+  });
+
+  it('carries a capture completeness, and loads a pre-part-3 image as full', () => {
+    usePlayerStore.setState({
+      coldImages: [
+        { serverId: 'corp-vantage', acquiredTick: 5, found: [], noise: 0, completeness: 0.45 },
+      ],
+    });
+    const id = Persistence.createSlot('Partial capture');
+    usePlayerStore.setState({ coldImages: [] });
+    expect(Persistence.load(id)).toBe(true);
+    expect(usePlayerStore.getState().coldImages[0]!.completeness).toBe(0.45);
+
+    // A pre-part-3 image (no completeness field) must read as a full disk, so
+    // its whole chain stays reachable exactly as it was before this change.
+    const raw = JSON.parse(storage.getItem(`phantomnode_slot_v2_${id}`)!);
+    delete raw.player.coldImages[0].completeness;
+    storage.setItem(`phantomnode_slot_v2_${id}`, JSON.stringify(raw));
+    expect(Persistence.load(id)).toBe(true);
+    const img = ColdEngineForTest.imageFor(
+      { id: 'corp-vantage', type: 'corporate', securityLevel: 3 } as never,
+      0,
+    );
+    const view = ColdEngineForTest.capturedView(
+      img,
+      usePlayerStore.getState().coldImages[0]!.completeness ?? 1,
+    );
+    expect(view.capturedDepth).toBe(img.chain.length);
+  });
+
+  it('carries a reconstruction in flight, and loads a pre-part-3 save with none', () => {
+    usePlayerStore.setState({
+      coldJobs: [{ serverId: 'corp-vantage', startTick: 10, doneTick: 55, completeness: 0.6 }],
+    });
+    const id = Persistence.createSlot('Job in flight');
+    usePlayerStore.setState({ coldJobs: [] });
+    expect(Persistence.load(id)).toBe(true);
+    expect(usePlayerStore.getState().coldJobs).toEqual([
+      { serverId: 'corp-vantage', startTick: 10, doneTick: 55, completeness: 0.6 },
+    ]);
+
+    const raw = JSON.parse(storage.getItem(`phantomnode_slot_v2_${id}`)!);
+    delete raw.player.coldJobs;
+    storage.setItem(`phantomnode_slot_v2_${id}`, JSON.stringify(raw));
+    usePlayerStore.setState({
+      coldJobs: [{ serverId: 'x', startTick: 0, doneTick: 1, completeness: 1 }],
+    });
+    expect(Persistence.load(id)).toBe(true);
+    expect(usePlayerStore.getState().coldJobs).toEqual([]);
   });
 
   it('loads a pre-cold-approach save with no images held', () => {

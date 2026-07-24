@@ -10,8 +10,8 @@ import { LoadoutEngine } from '../engine/LoadoutEngine';
 import type { Faction, StockTicker } from '../types/game';
 import type { StolenAsset } from '../types/loot';
 import type { Credential, PhishPretext } from '../types/phishing';
-import type { ColdImage, ColdPayout, PayoutKind } from '../types/cold';
-import { ColdEngine, IMAGE_PULL_HEAT, NOISE_BURN_HEAT } from '../engine/ColdEngine';
+import type { ColdImage, ColdJob, ColdPayout, PayoutKind } from '../types/cold';
+import { ColdEngine, IMAGE_PULL_HEAT, NOISE_BURN_HEAT, COLD_JOB_CAP } from '../engine/ColdEngine';
 import { SOFTWARE_CATALOG, STARTER_SOFTWARE_IDS, getSoftwareById } from '../data/software';
 import {
   STOCK_TICKERS,
@@ -165,6 +165,32 @@ interface PlayerState {
   /** Pull an image of a target. Costs heat, never trace. Idempotent per host. */
   pullColdImage: (serverId: string, currentTick: number) => ColdImage;
   coldImageFor: (serverId: string) => ColdImage | undefined;
+  /**
+   * Reconstructions in progress. `[ ENUM ]` starts one of these instead of
+   * granting an image outright; it completes over ticks and then banks a
+   * `ColdImage`. Persisted so a queued job survives a reload.
+   */
+  coldJobs: ColdJob[];
+  /**
+   * Start a reconstruction of a target. Charges the image-pull heat (once, at
+   * start), sets the duration + completeness from the current scanner, and
+   * refuses if the target already has an image or job, or the queue is full.
+   * Returns the job, or null if refused (with a reason).
+   */
+  startColdJob: (
+    serverId: string,
+    currentTick: number,
+  ) => { job: ColdJob | null; reason?: 'held' | 'in_flight' | 'queue_full' };
+  coldJobFor: (serverId: string) => ColdJob | undefined;
+  /** Advance reconstructions; banks the finished ones. Returns their ids. */
+  tickColdJobs: (currentTick: number) => string[];
+  /**
+   * Apply a found full-disk dump: bank a complete (completeness 1) image of the
+   * host it captures, above whatever the scanner would reconstruct. Replaces a
+   * shallower held capture; never downgrades a fuller one already held, and
+   * cancels any reconstruction still in flight for it. Returns whether it took.
+   */
+  applyFoundDump: (serverId: string, currentTick: number) => boolean;
   /**
    * Charge enumeration noise. Applies any threshold heat, and burns the image
    * (discarding it) at the ceiling. Returns what happened so the caller can
@@ -327,6 +353,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
   unlockedTrackIds: [],
   pretextFlags: [],
   coldImages: [],
+  coldJobs: [],
   coldPayouts: [],
 
   gainMastery: (category, targetSecurity, perfect) => {
@@ -652,8 +679,11 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
     // Re-opening a target you are already enumerating must not cost again, and
     // must not wipe the evidence you have banked against it.
     if (held) return held;
+    // How much of the host your rig could reconstruct is a function of the
+    // scanner — a partial capture is the norm, a full disk is a maxed rig.
+    const completeness = ColdEngine.completenessForScanner(get().hardware.scanner);
     const image: ColdImage = {
-      serverId, acquiredTick: currentTick, found: [], noise: 0, reads: 0,
+      serverId, acquiredTick: currentTick, found: [], noise: 0, reads: 0, completeness,
     };
     set((s) => ({
       coldImages: [...s.coldImages, image],
@@ -663,6 +693,73 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
   },
 
   coldImageFor: (serverId) => get().coldImages.find((i) => i.serverId === serverId),
+
+  startColdJob: (serverId, currentTick) => {
+    const s = get();
+    if (s.coldImages.some((i) => i.serverId === serverId)) return { job: null, reason: 'held' };
+    if (s.coldJobs.some((j) => j.serverId === serverId)) return { job: null, reason: 'in_flight' };
+    if (s.coldJobs.length >= COLD_JOB_CAP) return { job: null, reason: 'queue_full' };
+
+    const scanner = s.hardware.scanner;
+    const job: ColdJob = {
+      serverId,
+      startTick: currentTick,
+      doneTick: currentTick + ColdEngine.reconstructionTicksFor(scanner),
+      completeness: ColdEngine.completenessForScanner(scanner),
+    };
+    set((st) => ({
+      coldJobs: [...st.coldJobs, job],
+      // Charged once, at start — a queued scrape you never open still cost you.
+      heat: Math.max(0, Math.min(100, st.heat + IMAGE_PULL_HEAT)),
+    }));
+    return { job };
+  },
+
+  coldJobFor: (serverId) => get().coldJobs.find((j) => j.serverId === serverId),
+
+  tickColdJobs: (currentTick) => {
+    const done = get().coldJobs.filter((j) => currentTick >= j.doneTick);
+    if (done.length === 0) return [];
+    set((st) => ({
+      coldJobs: st.coldJobs.filter((j) => currentTick < j.doneTick),
+      coldImages: [
+        ...st.coldImages,
+        // No heat here — the reconstruction was paid for when it started.
+        ...done.map((j) => ({
+          serverId: j.serverId,
+          acquiredTick: currentTick,
+          found: [],
+          noise: 0,
+          reads: 0,
+          completeness: j.completeness,
+        })),
+      ],
+    }));
+    return done.map((j) => j.serverId);
+  },
+
+  applyFoundDump: (serverId, currentTick) => {
+    const held = get().coldImages.find((i) => i.serverId === serverId);
+    // A found dump is a complete capture. Never downgrade a fuller one already
+    // held (belt-and-suspenders — a full dump can't be beaten, but the rule is
+    // explicit rather than assumed).
+    if (held && (held.completeness ?? 1) >= 1) return false;
+    set((s) => ({
+      coldJobs: s.coldJobs.filter((j) => j.serverId !== serverId),
+      coldImages: [
+        ...s.coldImages.filter((i) => i.serverId !== serverId),
+        {
+          serverId,
+          acquiredTick: currentTick,
+          found: held?.found ?? [],
+          noise: held?.noise ?? 0,
+          reads: held?.reads ?? 0,
+          completeness: 1,
+        },
+      ],
+    }));
+    return true;
+  },
 
   addColdNoise: (serverId, amount, wasRead = false) => {
     const held = get().coldImages.find((i) => i.serverId === serverId);
@@ -830,6 +927,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
       unlockedTrackIds: [],
       pretextFlags: [],
       coldImages: [],
+      coldJobs: [],
       coldPayouts: [],
     }),
 }));

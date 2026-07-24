@@ -981,6 +981,18 @@ function runCold(
         lines.push(line(`  ◈ ${l.label}  (${l.path})`, 'primary'));
         lines.push(line(`    ${l.fact}`, 'muted'));
       }
+      // Links the reconstruction did not reach — visible as a count so the
+      // player knows the chain runs deeper than this capture, but not readable.
+      const depth = image.capturedDepth ?? image.chain.length;
+      if (depth < image.chain.length) {
+        lines.push(line(''));
+        lines.push(
+          line(
+            `  ⋯ ${image.chain.length - depth} more flaw(s) beyond this capture — a deeper scan reaches them`,
+            'muted',
+          ),
+        );
+      }
       // Open leads: a token in hand whose artifact you have not read yet.
       const leads = image.chain.filter(
         (l, i) =>
