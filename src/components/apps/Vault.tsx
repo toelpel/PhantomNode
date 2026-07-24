@@ -5,6 +5,7 @@ import { useNetworkStore } from '../../store/networkStore';
 import { useUIStore } from '../../store/uiStore';
 import { SoundEngine } from '../../engine/SoundEngine';
 import { BrokerMarket, activeSpikes } from '../../engine/BrokerMarket';
+import { contractWantsAsset, shelveVault } from './vaultLanes';
 import { LootForge } from '../../engine/LootForge';
 import { CREDENTIAL_ROTATE_TICKS } from '../../engine/PhishingEngine';
 import { getServerById } from '../../data/servers';
@@ -22,12 +23,6 @@ const KIND_LABEL: Record<AssetKind, string> = {
   trace: 'TRACE',
   cold_dump: 'DUMP',
 };
-
-/**
- * Broker resale is a fraction of the raw asset value — freelance stolen data is
- * a trickle of income, deliberately worse than fulfilling a contract. Tunable.
- */
-const FREELANCE_RESALE_MULT = 0.6;
 
 /** The three shelves, in the order the Vault stacks them. */
 const SHELVES: Array<{
@@ -94,76 +89,28 @@ export function Vault() {
   // Compute current broker market + per-asset effective sale.
   const offers = useMemo(() => BrokerMarket.currentOffers(tick), [tick]);
 
-  const effectiveSale = (asset: (typeof vault)[number]) => {
-    const server = getServerById(asset.sourceServerId);
-    const sector = server?.sector ?? 'core';
-    const sectorMult = BrokerMarket.multiplierFor(tick, sector);
-    const heatMult = BrokerMarket.heatMultiplier(tick - asset.acquiredTick);
-    // The broker lowballs freelance stolen data — resale is a trickle, not a
-    // replacement for contracts. (Delivering a payload to its employer pays the
-    // full contract reward; dumping it on the desk here does not.)
-    return Math.round(
-      asset.saleValue * sectorMult * heatMult * FREELANCE_RESALE_MULT,
+  // One shared price for every surface (BrokerMarket.resaleValue), so desktop
+  // and mobile can never quote a different number.
+  const effectiveSale = (asset: (typeof vault)[number]) =>
+    BrokerMarket.resaleValue(
+      asset.saleValue,
+      getServerById(asset.sourceServerId)?.sector ?? 'core',
+      asset.acquiredTick,
+      tick,
     );
-  };
 
   const discovered = useMemo(
     () => new Set(discoveredServerIds),
     [discoveredServerIds],
   );
 
-  // Data-as-key: an open contract this asset satisfies — a required-key file, or
-  // a record whose identity is the receiver a `trace_transfer` job is chasing.
-  // The player should deliver it, not sell it.
-  const contractWants = (a: (typeof vault)[number]) =>
-    a.sold || a.delivered || a.used
-      ? null
-      : (missions.find(
-          (m) =>
-            m.accepted &&
-            !m.completed &&
-            !m.failed &&
-            ((m.requiredKey?.serverId === a.sourceServerId &&
-              m.requiredKey?.fileName === a.sourceFileName) ||
-              (m.type === 'trace_transfer' &&
-                !!a.identityId &&
-                m.traceTarget?.receiverId === a.identityId)),
-        ) ?? null);
-  const keyContractFor = contractWants;
+  // Data-as-key: an open contract this asset satisfies (shared with mobile).
+  const keyContractFor = (a: (typeof vault)[number]) => contractWantsAsset(a, missions);
 
-  // Which shelf each asset belongs to (contract > recon > sell), via the pure
-  // LootForge classifier. `hasNonCashUse` is structural (ignores spent flags) so
-  // a used recon item still reads as recon, not sell.
-  const laneOf = (a: (typeof vault)[number]): 'sell' | 'contract' | 'recon' => {
-    const server = getServerById(a.sourceServerId);
-    const hasNonCashUse =
-      a.kind === 'cold_dump' || !!LootForge.structuralUnlock(a, server, discovered);
-    return LootForge.assetLane(a, {
-      wantedByContract: !!contractWants(a),
-      hasNonCashUse,
-    });
-  };
-
-  // Group + sort each shelf: unresolved before resolved, then freshest first.
-  const resolved = (a: (typeof vault)[number]) =>
-    !!(a.sold || a.delivered || a.used || a.flooded);
-  const shelves = useMemo(() => {
-    const g: Record<'sell' | 'contract' | 'recon', typeof vault> = {
-      sell: [],
-      contract: [],
-      recon: [],
-    };
-    for (const a of vault) g[laneOf(a)].push(a);
-    const sort = (list: typeof vault) =>
-      [...list].sort(
-        (x, y) =>
-          Number(resolved(x)) - Number(resolved(y)) ||
-          y.acquiredTick - x.acquiredTick,
-      );
-    return { sell: sort(g.sell), contract: sort(g.contract), recon: sort(g.recon) };
-    // laneOf/effectiveSale close over discovered+missions+tick, all in deps.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [vault, missions, discovered, tick]);
+  const shelves = useMemo(
+    () => shelveVault(vault, { missions, discovered }),
+    [vault, missions, discovered],
+  );
 
   const selected = vault.find((a) => a.id === selectedId) ?? vault[0];
   const selectedKeyContract = selected ? keyContractFor(selected) : null;
