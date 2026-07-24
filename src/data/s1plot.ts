@@ -17,6 +17,8 @@ export interface PlotApi {
   mail: (m: { from: string; subject: string; body: string }) => void;
   /** Push a news-ticker headline (player-caused = false — this is the world). */
   news: (headline: string) => void;
+  /** Apply persistent heat — a beat's mechanical consequence (e.g. a dead-man). */
+  heat: (n: number) => void;
 }
 
 export interface S1Next {
@@ -94,6 +96,55 @@ export const S1_SCENES: Record<string, S1Scene> = {
           body:
             "HELIX and VANCE are both circling your gateway. neither will say why. take a contract from one and you've chosen — that's how it works down here.\n\npick a side. or don't, and watch them pick for you.",
         });
+      }
+    },
+    next: [{ act: 2, scene: 2, delay: 300, spread: 120 }],
+  },
+  '2.2': {
+    title: 'The season turns',
+    // NPC fallback: if you never committed, a rival forces the issue and the
+    // arc resolves around you — you read about it rather than drive it.
+    run: (api) => {
+      if (api.loyalty === 0) {
+        api.news('Rival operator moves on the phantom node as the offshore war escalates');
+        api.mail({
+          from: 'ECHO_3',
+          subject: 'you sat it out',
+          body:
+            "while you were deciding, someone else made a move on PHANTOM. the season's turning without you.\n\nnot too late to matter. but the wire remembers who showed up.",
+        });
+      } else {
+        api.mail({
+          from: '[unsigned]',
+          subject: 'the switch',
+          body:
+            "your side is committed, so hear this: the previous owner left a dead-man's switch wired into their old backdoor. if it trips, everything they knew goes public — and your name is in it.\n\nride their own backdoor back in and kill it before it fires.",
+        });
+      }
+    },
+    next: [{ act: 2, scene: 3, delay: 360, spread: 140 }],
+  },
+  '2.3': {
+    title: "The previous owner's insurance",
+    // Dead-man's switch: defused if you rode the previous owner's own backdoor
+    // (usedBackdoor flag); otherwise it fires — heat + a public leak.
+    run: (api) => {
+      if (api.flags.usedBackdoor) {
+        api.mail({
+          from: 'ECHO_3',
+          subject: 're: the switch',
+          body:
+            "you rode their backdoor in and cut the dead-man before it tripped. clean. the previous owner would've been impressed, if they were still around to be.",
+        });
+      } else {
+        api.news("Anonymous data dump exposes an offshore hacker network — a dead operator's 'insurance' goes public");
+        api.mail({
+          from: 'ECHO_3',
+          subject: 're: the switch',
+          body:
+            "it tripped. the dead-man dumped everything the previous owner had — and your handle was in the ledger. lie low. this one leaves a mark.",
+        });
+        api.heat(20);
       }
     },
   },
