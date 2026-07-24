@@ -1,5 +1,6 @@
 import { useNetworkStore } from '../../store/networkStore';
 import { useGameStore } from '../../store/gameStore';
+import { usePlayerStore } from '../../store/playerStore';
 import { useUIStore } from '../../store/uiStore';
 import {
   useNemesisStore,
@@ -7,7 +8,6 @@ import {
   routeFamiliarityMultiplier,
 } from '../../store/nemesisStore';
 import { TraceEngine } from '../../engine/TraceEngine';
-import { BackdoorEngine } from '../../engine/BackdoorEngine';
 import { SoundEngine } from '../../engine/SoundEngine';
 import { getServerById } from '../../data/servers';
 import { LoadoutPicker } from '../hacking/LoadoutPicker';
@@ -40,14 +40,15 @@ export function RouteBar() {
   const { overBudget } = useLoadoutBudget();
   const canConnect = route.length >= 2 && !connected && !overBudget;
 
-  // Hops you still hold a live foothold on slow the trace further — the same
-  // count `startHack` applies. (This used to read `server.owned`, which is only
-  // ever your gateway, and the gateway isn't in this slice: always 0.)
+  // Hops you have a way into — a live foothold OR a held credential — slow the
+  // trace hard (account-on-hop). The same count `startHack` applies.
+  const credentials = usePlayerStore((s) => s.credentials);
   const controlledHops = route
     .slice(1, -1)
     .filter((id) =>
-      BackdoorEngine.isLive(
+      TraceEngine.hopControlled(
         servers.find((s) => s.id === id)?.backdoor,
+        credentials.find((c) => c.serverId === id),
         currentTick,
       ),
     ).length;

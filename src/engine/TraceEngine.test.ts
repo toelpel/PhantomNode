@@ -43,12 +43,56 @@ describe('TraceEngine.routeMitigation', () => {
     expect(held).toBeLessThan(plain);
   });
 
-  it('each controlled hop is worth roughly a fifth of a plain hop count', () => {
-    // Guards the constant the store now actually feeds (live footholds).
+  it('each controlled hop slows further than the last', () => {
     const none = TraceEngine.routeMitigation(4, 0);
     const one = TraceEngine.routeMitigation(4, 1);
     expect(one).toBeLessThan(none);
     expect(TraceEngine.routeMitigation(4, 2)).toBeLessThan(one);
+  });
+
+  it('a controlled route is dramatically safer than an all-random one (~10x)', () => {
+    // Account-on-hop: a hop you own barely-vs-hard is the whole mechanic.
+    const random = TraceEngine.routeMitigation(5, 0); // 4 uncontrolled hops
+    const owned = TraceEngine.routeMitigation(5, 4); // 4 controlled hops
+    expect(owned).toBeLessThan(random * 0.6);
+    // The per-hop weight asymmetry is ~10×: swapping one random hop for a
+    // controlled one moves the divisor ten times as much.
+    const dRandom = 1 / TraceEngine.routeMitigation(2, 0) - 1; // one random hop
+    const dCtrl = 1 / TraceEngine.routeMitigation(2, 1) - 1; // one controlled hop
+    expect(dCtrl / dRandom).toBeGreaterThan(8);
+  });
+
+  it('an all-random route barely slows the trace at all', () => {
+    // Four uncontrolled hops shave well under 20% — lazy routing is dangerous.
+    expect(TraceEngine.routeMitigation(5, 0)).toBeGreaterThan(0.8);
+  });
+});
+
+describe('TraceEngine.hopControlled — a way into the hop', () => {
+  const T = 100;
+  it('counts a live foothold', () => {
+    expect(TraceEngine.hopControlled({ plantedTick: 0, expiresTick: T + 50 }, undefined, T)).toBe(
+      true,
+    );
+  });
+  it('does not count an expired foothold', () => {
+    expect(TraceEngine.hopControlled({ plantedTick: 0, expiresTick: T - 1 }, undefined, T)).toBe(
+      false,
+    );
+  });
+  it('counts a held credential (never-rotating or not-yet-cold)', () => {
+    expect(TraceEngine.hopControlled(undefined, { serverId: 'x', quality: 1 }, T)).toBe(true);
+    expect(
+      TraceEngine.hopControlled(undefined, { serverId: 'x', quality: 1, rotatesAtTick: T + 5 }, T),
+    ).toBe(true);
+  });
+  it('does not count a cold (rotated) credential', () => {
+    expect(
+      TraceEngine.hopControlled(undefined, { serverId: 'x', quality: 1, rotatesAtTick: T - 1 }, T),
+    ).toBe(false);
+  });
+  it('is false with neither', () => {
+    expect(TraceEngine.hopControlled(undefined, undefined, T)).toBe(false);
   });
 });
 

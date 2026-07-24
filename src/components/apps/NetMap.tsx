@@ -2032,10 +2032,17 @@ function RouteSummary({
   // Hops carrying a live foothold slow the trace further (routeMitigation).
   const servers = useNetworkStore((s) => s.servers);
   const tick = useNetworkStore((s) => s.currentTick);
+  const credentials = usePlayerStore((s) => s.credentials);
+  // Controlled = a live foothold OR a held credential — the same rule startHack
+  // applies, so the quoted count is the count that lands.
   const controlledHops = route
     .slice(1, -1)
     .filter((id) =>
-      BackdoorEngine.isLive(servers.find((s) => s.id === id)?.backdoor, tick),
+      TraceEngine.hopControlled(
+        servers.find((s) => s.id === id)?.backdoor,
+        credentials.find((c) => c.serverId === id),
+        tick,
+      ),
     ).length;
 
   const covered = AgentEngine.coveredHops(route, knownAgents);
@@ -2091,7 +2098,7 @@ function RouteSummary({
         {controlledHops > 0 && (
           <span
             className="ml-2 text-primary/80"
-            title={`${controlledHops} hop${controlledHops === 1 ? '' : 's'} on this route still carry a live foothold, so you can bend their logging on the way through — the trace runs slower. Expires with the foothold.`}
+            title={`${controlledHops} hop${controlledHops === 1 ? '' : 's'} on this route you control (a live foothold or a held credential), so you can bend their logging on the way through — the trace runs far slower. A random hop barely helps. Expires with the foothold/credential.`}
           >
             ⌂ CONTROLLED ×{controlledHops}
           </span>

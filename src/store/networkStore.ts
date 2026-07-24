@@ -323,6 +323,11 @@ interface NetworkState {
   startHack: (missionId: string | null, currentTick: number) => void;
   setPhase: (phase: HackPhase) => void;
   setPhaseProgress: (p: number) => void;
+  /**
+   * Trip the stealth window: arm the live trace on the first tamper. No-op once
+   * armed. On a cold session's first arm it fires the one-shot "spotted" signal.
+   */
+  armTrace: () => void;
   cleanLog: (serverId: string) => void;
   disconnect: (clean: boolean) => void;
   /**
@@ -499,7 +504,24 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
     return RivalEngine.etaTicks(hops, npc.progress);
   },
 
+  armTrace: () => {
+    const s = get().session;
+    if (!s || s.traceArmed) return;
+    // First detection of a cold session — arm the climb and fire the one-shot.
+    set({ session: { ...s, traceArmed: true, detected: true } });
+    SoundEngine.traceWarning();
+    useUIStore.getState().pushToast({
+      kind: 'warning',
+      title: 'SPOTTED',
+      body: 'You tripped something — the trace is now live. So much for a quiet visit.',
+      ttl: 3500,
+    });
+  },
+
   bumpTrace: (n) => {
+    // Any discrete penalty is a tamper — trip the stealth window first, so a
+    // cold entry's trace starts climbing the moment you do something noisy.
+    get().armTrace();
     // Every discrete trace penalty in the game funnels through here — fumbled
     // proxy glyphs, timed-out layers, password misses, wrong AccessTerminal
     // records, download and deed spikes, sentinel surges, LAN honeypots. So
@@ -888,13 +910,17 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
     // Connecting = claiming: any rival racing to this target stands down.
     get().cancelRivalFor(targetId);
 
-    // Hops you still hold a live foothold on — you can bend their logging on
-    // the way through, so they slow the trace further. Temporary by design.
+    // Hops you have a way into — a live foothold OR a held, non-cold credential.
+    // Either lets you bend that relay's logging on the way through, so it slows
+    // the trace hard while a random hop barely helps (account-on-hop). Temporary
+    // by design: the discount comes and goes with the foothold/credential.
+    const ps = usePlayerStore.getState();
     const controlledHops = route
       .slice(1, -1)
       .filter((id) =>
-        BackdoorEngine.isLive(
+        TraceEngine.hopControlled(
           get().servers.find((s) => s.id === id)?.backdoor,
+          ps.credentialFor(id),
           currentTick,
         ),
       ).length;
@@ -960,6 +986,15 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
     const player = usePlayerStore.getState();
     const loadout = player.pendingLoadout ?? player.defaultLoadout();
 
+    // Stealth window (narrow scope): a foothold re-entry or a phish-presolved
+    // entry starts COLD — the trace doesn't climb until the first tamper. A loud
+    // break-in is armed from connect and traces immediately, as before.
+    const targetCred = player.credentialFor(targetId);
+    const coldEntry =
+      skipBypass ||
+      TraceEngine.isCredentialLive(targetCred, currentTick) ||
+      player.isMaintainerPhished(targetId, currentTick);
+
     const session: HackSession = {
       id: `sess-${Date.now()}`,
       missionId,
@@ -978,6 +1013,8 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
       proxyLayersSkipped,
       coveredHops,
       objectiveDone: false,
+      // Loud entry → armed now; cold entry → arms on the first tamper.
+      traceArmed: !coldEntry,
       // Whether this target fields an Adaptive Sentinel — and how hot it boots —
       // is decided by its archetype, not its raw security level (Fortress &
       // Adaptive defend; Adaptive boots hotter). A previously-phished maintainer
@@ -1031,7 +1068,10 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
     }
   },
 
-  setPhase: (phase) =>
+  setPhase: (phase) => {
+    // Working the front door is a tamper — trip the stealth window on a cold
+    // entry (a foothold jump straight to `access` stays cold: reading is free).
+    if (phase === 'proxies' || phase === 'password') get().armTrace();
     set((s) => {
       if (!s.session) return s;
       // The moment you're granted access you drop an implant — it's a hacker's
@@ -1056,7 +1096,8 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
           accessGranted: phase === 'access' || s.session.accessGranted,
         },
       };
-    }),
+    });
+  },
 
   setPhaseProgress: (p) =>
     set((s) =>
@@ -1299,6 +1340,9 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
   tickTrace: (delta) => {
     const { session } = get();
     if (!session || !session.connected) return;
+    // Stealth window: a cold entry's trace doesn't climb until it's armed by the
+    // first tamper. Until then, reading around is genuinely free.
+    if (!session.traceArmed) return;
     const tick = get().currentTick;
     // Live rate: the base (security × route, fixed at connect) escalates the
     // longer you dwell and runs hotter mid-breach than while handshaking.
