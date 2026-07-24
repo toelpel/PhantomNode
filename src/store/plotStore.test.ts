@@ -1,6 +1,8 @@
 import { beforeEach, describe, it, expect } from 'vitest';
 import { usePlotStore } from './plotStore';
 import { useGameStore } from './gameStore';
+import { useNemesisStore } from './nemesisStore';
+import { S1_SCENES, type PlotApi } from '../data/s1plot';
 
 /**
  * The plot scheduler-chain: startArc enqueues the opening; tickPlot fires due
@@ -48,10 +50,65 @@ describe('plotStore — the Phantom Node arc', () => {
 
   it('never fires a beat twice (idempotent across repeated ticks)', () => {
     usePlotStore.getState().startArc(0);
-    for (let i = 0; i < 3; i++) for (let t = 0; t <= 2000; t += 50) usePlotStore.getState().tickPlot(t);
+    for (let i = 0; i < 3; i++) for (let t = 0; t <= 3000; t += 50) usePlotStore.getState().tickPlot(t);
     const fired = usePlotStore.getState().fired;
     expect(new Set(fired).size).toBe(fired.length); // no duplicates
-    // Exactly the three opening beats, nothing repeated.
+    // Exactly the opening beats, nothing repeated.
     expect(fired.filter((k) => k === '1.1')).toHaveLength(1);
+  });
+});
+
+describe('plotStore — the loyalty fork', () => {
+  beforeEach(() => {
+    useGameStore.getState().hardReset();
+  });
+
+  it('commits when you first take a faction contract', () => {
+    expect(usePlotStore.getState().alignLoyalty('helix')).toBe('committed');
+    expect(usePlotStore.getState().loyalty).toBe(-1);
+    expect(usePlotStore.getState().flags['committed:helix']).toBe(true);
+  });
+
+  it('re-taking your own side changes nothing', () => {
+    usePlotStore.getState().alignLoyalty('vance');
+    expect(usePlotStore.getState().alignLoyalty('vance')).toBe('unchanged');
+    expect(usePlotStore.getState().loyalty).toBe(1);
+  });
+
+  it('switching sides defects, flips loyalty, and provokes GHOST_7', () => {
+    usePlotStore.getState().alignLoyalty('helix'); // loyalty -1
+    const hostBefore = useNemesisStore.getState().hostility;
+    expect(usePlotStore.getState().alignLoyalty('vance')).toBe('defected');
+    expect(usePlotStore.getState().loyalty).toBe(1);
+    expect(usePlotStore.getState().flags.defected).toBe(true);
+    expect(useNemesisStore.getState().hostility).toBeGreaterThan(hostBefore);
+  });
+
+  it('setFlag records a passive action-gate flag', () => {
+    usePlotStore.getState().setFlag('usedBackdoor');
+    expect(usePlotStore.getState().flags.usedBackdoor).toBe(true);
+  });
+});
+
+describe('s1plot — recruitment branches on loyalty', () => {
+  const senderFor = (loyalty: -1 | 0 | 1): string => {
+    let from = '';
+    const api: PlotApi = {
+      tick: 0,
+      loyalty,
+      flags: {},
+      mail: (m) => {
+        from = m.from;
+      },
+      news: () => {},
+    };
+    S1_SCENES['2.1']!.run(api);
+    return from;
+  };
+
+  it('picks the side that recruited you, or a two-way tease when uncommitted', () => {
+    expect(senderFor(-1)).toContain('HELIX');
+    expect(senderFor(1)).toContain('VANCE');
+    expect(senderFor(0)).toBe('SHARD');
   });
 });

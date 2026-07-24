@@ -709,6 +709,19 @@ export const useGameStore = create<GameState>((set, get) => ({
     ) {
       player.setFaction(mission.faction);
     }
+    // The story's loyalty fork: taking a faction contract commits you (or, if you
+    // switch sides, defects — which GHOST_7 notices).
+    if (mission.faction === 'helix' || mission.faction === 'vance') {
+      const outcome = usePlotStore.getState().alignLoyalty(mission.faction);
+      if (outcome === 'defected') {
+        useUIStore.getState().pushToast({
+          kind: 'warning',
+          title: 'DEFECTION',
+          body: `You switched sides. The one you left won't forget — and neither will GHOST_7.`,
+          ttl: 6000,
+        });
+      }
+    }
     const targetForMail = getServerById(mission.targetServerId);
     const targetLine = targetForMail
       ? `${targetForMail.name} (${targetForMail.ip})`

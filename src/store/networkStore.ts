@@ -49,6 +49,7 @@ import { useGameStore } from './gameStore';
 import { useCheatStore } from './cheatStore';
 import { useFxStore } from './fxStore';
 import { useLegalStore } from './legalStore';
+import { usePlotStore } from './plotStore';
 
 const MAX_ROUTE_LENGTH = 8;
 
@@ -984,6 +985,9 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
     // skip the front-door bypass (proxies + password) and drop straight to
     // access. Skipping the hot mid-breach phases is its own trace discount.
     const skipBypass = BackdoorEngine.isLive(target.backdoor, currentTick);
+    // Re-entering through the previous owner's back door is the kind of thing the
+    // Phantom Node arc is watching for (an action-gate flag for later beats).
+    if (skipBypass) usePlotStore.getState().setFlag('usedBackdoor');
 
     // A banked layer skip is spent at connect, not at the proxy screen — the
     // player commits to this breach, and bailing before the front door still

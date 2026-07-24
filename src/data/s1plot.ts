@@ -9,6 +9,10 @@
 
 export interface PlotApi {
   tick: number;
+  /** Current allegiance: -1 = one faction, 0 = uncommitted, 1 = the other. */
+  loyalty: -1 | 0 | 1;
+  /** Passive action-gate flags — a scene reads these to pick its variant. */
+  flags: Record<string, boolean>;
   /** Post an in-fiction mail. */
   mail: (m: { from: string; subject: string; body: string }) => void;
   /** Push a news-ticker headline (player-caused = false — this is the world). */
@@ -62,7 +66,35 @@ export const S1_SCENES: Record<string, S1Scene> = {
         body:
           "PHANTOM is still running on your hardware. i put it there — no, that's not right. someone did.\n\nwhen the offers start coming, and they will, remember: trust is a weakness. pick a side anyway. everyone does.\n\n(this message will not send twice.)",
       }),
-    // The opening ends here; Act 2 (recruitment + the loyalty fork) is a later
-    // slice. Leaving `next` unset closes the cold open cleanly.
+    next: [{ act: 2, scene: 1, delay: 260, spread: 120 }],
+  },
+  '2.1': {
+    title: 'Recruitment',
+    // Branches on the player's allegiance — the "we noticed you" variant if they
+    // have already thrown in with a side, a two-way tease if still uncommitted.
+    run: (api) => {
+      if (api.loyalty === -1) {
+        api.mail({
+          from: 'HELIX Acquisitions',
+          subject: 'we saw what you did',
+          body:
+            "you've been running our contracts. good. we protect our own, and PHANTOM is a HELIX problem now.\n\nkeep the offshore boxes warm. we'll be in touch when it matters.",
+        });
+      } else if (api.loyalty === 1) {
+        api.mail({
+          from: 'VANCE Strategy',
+          subject: 'a mutual interest',
+          body:
+            "your record speaks for itself, and it speaks VANCE. the phantom node on your gateway is leverage — ours, now.\n\nstay useful. the season turns soon.",
+        });
+      } else {
+        api.mail({
+          from: 'SHARD',
+          subject: 'two envelopes',
+          body:
+            "HELIX and VANCE are both circling your gateway. neither will say why. take a contract from one and you've chosen — that's how it works down here.\n\npick a side. or don't, and watch them pick for you.",
+        });
+      }
+    },
   },
 };
