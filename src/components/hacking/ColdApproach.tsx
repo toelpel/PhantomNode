@@ -238,10 +238,8 @@ export function ColdApproach() {
         const chain = image.chain;
         const outcome = ColdEngine.outcomeFor(chain, live.found);
         const now = useGameStore.getState().clock.tick;
-        // `file` still falls back to the login until its consume site lands in
-        // #146; `auth` and `proxy` are wired. The bank enforces the one-door rule.
-        const kind = image.payoutKind === 'file' ? 'auth' : image.payoutKind;
-        player.bankColdExploit(targetId, kind, outcome.quality, now);
+        // Every door is wired now — the bank enforces the one-door rule.
+        player.bankColdExploit(targetId, image.payoutKind, outcome.quality, now);
         player.discardColdImage(targetId);
         SoundEngine.missionComplete();
         useUIStore.getState().pushToast({
