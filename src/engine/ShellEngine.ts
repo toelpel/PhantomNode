@@ -559,7 +559,10 @@ function runGateway(cmd: string, args: string[]): ShellResult {
     case 'ping': {
       const host = arg ?? 'localhost';
       const { note } = land('ping');
-      const echo = net.mapMark;
+      // Read fresh: `net` was captured before `land` set the mark, and zustand
+      // hands `set` a new state object, so the outer `net.mapMark` is the stale
+      // previous value (usually null). The ttl=0 line quotes this IP.
+      const echo = useNetworkStore.getState().mapMark;
       return {
         // Terminal-scoped: the lines arrive one at a time, which is the whole
         // point of a ping. The rising latency is a build-up, and a build-up

@@ -374,6 +374,23 @@ export const WORLD_SERVERS: WorldServer[] = RAW_SERVERS.map((s) => ({
   sector: SERVER_SECTORS[s.id] ?? 'core',
 }));
 
+/**
+ * The live server list, published by networkStore so getServerById can resolve
+ * procgen nodes (cloud farms, IoT meshes, exchanges) that never existed in the
+ * hand-placed WORLD_SERVERS. Snapshot-with-setter — this data module stays pure
+ * and imports no store, so there is no cycle (networkStore imports us, never the
+ * reverse). Mirrors the pattern FileSystemEngine / settings / the hook hints use.
+ *
+ * Falls back to WORLD_SERVERS until something is published (pre-boot, or pure
+ * unit tests that call getServerById without touching the store).
+ */
+let runtimeServers: readonly WorldServer[] | null = null;
+
+/** networkStore calls this whenever its `servers` array changes. */
+export function publishRuntimeServers(servers: readonly WorldServer[]): void {
+  runtimeServers = servers;
+}
+
 export function getServerById(id: string): WorldServer | undefined {
-  return WORLD_SERVERS.find((s) => s.id === id);
+  return (runtimeServers ?? WORLD_SERVERS).find((s) => s.id === id);
 }

@@ -103,11 +103,23 @@ describe('the three that change something', () => {
     expect(out.note).toMatch(/no rabbit/i);
   });
 
-  it('ping marks an address for a bounded window', () => {
+  it('ping marks a free-floating anomaly, not a server', () => {
     useEggStore.getState().land(egg('ping'));
     const echo = useNetworkStore.getState().mapMark;
     expect(echo).not.toBeNull();
+    expect(echo!.kind).toBe('echo');
     expect(echo!.untilTick).toBe(100 + MAP_MARK_TICKS);
+    // The whole fiction is that nothing is behind the address — so it reveals
+    // no host and pins to no node. It carries its own position instead, which
+    // is what lets the NetMap draw it at all (an undiscovered host has no
+    // visible node to attach to — the bug this shape fixes).
+    expect(echo!.serverId).toBeNull();
+    expect(echo!.pos).toBeTruthy();
+    expect(typeof echo!.pos!.x).toBe('number');
+    // And it does not discover anything.
+    const discovered = useNetworkStore.getState().discoveredServerIds.length;
+    useEggStore.getState().land(egg('ping'));
+    expect(useNetworkStore.getState().discoveredServerIds.length).toBe(discovered);
   });
 
   it('the ghost echo retires itself on schedule', () => {
