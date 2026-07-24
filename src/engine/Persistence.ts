@@ -102,6 +102,8 @@ interface SaveBlob {
     layout?: ReturnType<typeof useNetworkStore.getState>['layout'];
     /** Player-caused record edits. Absent on pre-identity-graph saves. */
     recordMutations?: ReturnType<typeof useNetworkStore.getState>['recordMutations'];
+    /** Live pursuers walking your routes. Absent on pre-pursuer saves. */
+    tracers?: ReturnType<typeof useNetworkStore.getState>['tracers'];
     /**
      * Seed for generated host content. Absent on pre-seed saves, which load as
      * 0 — the world every save used to share, so an existing run keeps the
@@ -227,6 +229,7 @@ function snapshot(): SaveBlob {
       layout: network.layout,
       worldSeed: network.worldSeed,
       recordMutations: network.recordMutations,
+      tracers: network.tracers,
     },
     nemesis: (() => {
       const n = useNemesisStore.getState();
@@ -339,6 +342,8 @@ function restore(blob: AnyBlob): void {
     ],
     // Pre-layout saves simply load with the stock arrangement.
     layout: blob.network.layout ?? {},
+    // Pre-pursuer saves have no tracers in flight.
+    tracers: blob.network.tracers ?? [],
   });
   // Adopt the run's world seed through the store action, not the setState
   // above — the action is what republishes it to FileSystemEngine and drops

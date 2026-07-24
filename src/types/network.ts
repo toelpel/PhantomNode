@@ -32,6 +32,12 @@ export interface LogEntry {
   /** Set once the notice has fired (heat applied, host on alert). */
   noticed?: boolean;
   /**
+   * The bounce route that left this footprint (source→target), stamped when the
+   * log is written so a pursuer can walk it later (TracerEngine). Only on player
+   * footprints; absent on lore/egg logs and pre-pursuer saves.
+   */
+  route?: string[];
+  /**
    * Falsified: the source was overwritten (LogViewer's premium overwrite tool)
    * to point at someone else. A plain delete stops an ordinary tracer but an
    * elite one undeletes it; an overwritten log instead *diverts* an ordinary
