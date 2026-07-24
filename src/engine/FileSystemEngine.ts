@@ -730,6 +730,43 @@ function recordPreamble(
 }
 
 /**
+ * The player's own rap sheet, pushed by playerStore. Published as a snapshot
+ * (never imported) for the same acyclic reason as the world seed / population.
+ * The Criminal Database surfaces it as a record you can find and scrub — the
+ * diegetic face of heat. Empty = no player record shown.
+ */
+let playerRapSheet: { charge: string; tick: number }[] = [];
+
+export function setPlayerRapSheet(convictions: { charge: string; tick: number }[]): void {
+  playerRapSheet = convictions;
+}
+
+/** The player's own criminal record file, or null when the sheet is clean. */
+function playerRecordFile(): ServerFile | null {
+  if (playerRapSheet.length === 0) return null;
+  const body = [
+    'CRIMINAL RECORD',
+    rule(),
+    'name: [YOU — active investigation]',
+    '',
+    'convictions:',
+    ...playerRapSheet.map((c) => `  · ${c.charge}`),
+    '',
+    'status: WANTED. this record is on you. scrub it before it hardens.',
+  ].join('\n');
+  return {
+    name: 'your_record.rec',
+    sizeKb: 2,
+    kind: 'file',
+    contents: body,
+    saleValue: 0,
+    // Marked as the player's record (no `subject`, so never a steal target).
+    identityId: 'you',
+    recordKind: 'criminal',
+  };
+}
+
+/**
  * The record files a database / bank host surfaces. Deterministic: it reads the
  * live seeded population, so the same host shows the same records across a
  * session. Financial records are scoped to the account-holders of THIS bank.
@@ -769,6 +806,12 @@ function recordFilesFor(
       identityId: person.id,
       recordKind: kind,
     });
+  }
+  // The Criminal Database also holds YOUR record once the world has convictions
+  // on you — the diegetic face of heat, findable and scrub-able.
+  if (kind === 'criminal') {
+    const own = playerRecordFile();
+    if (own) files.push(own);
   }
   return files;
 }

@@ -47,6 +47,9 @@ export const useLegalStore = create<LegalState>((set, get) => ({
 
   openCase: (severity, tick) => {
     if (get().stage !== 'clear') return; // one case at a time
+    // Being traced home writes a conviction onto your own record — heat gets a
+    // diegetic face on the Criminal Database.
+    usePlayerStore.getState().addConviction('Unauthorised systems access', tick);
     set({
       stage: 'warned',
       severity,
