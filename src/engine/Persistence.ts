@@ -4,6 +4,7 @@ import { usePlayerStore } from '../store/playerStore';
 import { useUIStore } from '../store/uiStore';
 import { useNemesisStore } from '../store/nemesisStore';
 import { useCheatStore } from '../store/cheatStore';
+import { useLegalStore } from '../store/legalStore';
 import { useEggStore } from '../store/eggStore';
 import type { SaveMark } from '../types/cheat';
 import { defaultStorage, type StorageLike } from './storage';
@@ -132,6 +133,14 @@ interface SaveBlob {
     /** The shell's `elbereth` ward. Absent on saves that predate it. */
     wardActive?: boolean;
   };
+  /** The legal ladder's live case. Absent on pre-pursuer-ladder saves → clear. */
+  legal?: {
+    stage: import('../store/legalStore').LegalState['stage'];
+    severity: number;
+    fineAmount: number;
+    transitionTick: number;
+    raidAtTick: number | null;
+  };
   /**
    * The previous owner's debug hooks. Absent on pre-hook saves, which restore
    * as an unmarked run with nothing used — an old save is not retroactively
@@ -247,6 +256,16 @@ function snapshot(): SaveBlob {
         counterStrike: n.counterStrike,
         pendingNextSessionTraceMult: n.pendingNextSessionTraceMult,
         wardActive: n.wardActive,
+      };
+    })(),
+    legal: (() => {
+      const l = useLegalStore.getState();
+      return {
+        stage: l.stage,
+        severity: l.severity,
+        fineAmount: l.fineAmount,
+        transitionTick: l.transitionTick,
+        raidAtTick: l.raidAtTick,
       };
     })(),
     cheats: (() => {
@@ -397,6 +416,21 @@ function restore(blob: AnyBlob): void {
           pendingNextSessionTraceMult: null,
           wardActive: false,
         },
+  );
+
+  // The legal ladder's outstanding case survives a reload — you can't dodge the
+  // reckoning by quitting. A pre-ladder save restores clear.
+  const lg = blob.legal;
+  useLegalStore.setState(
+    lg
+      ? {
+          stage: lg.stage,
+          severity: lg.severity,
+          fineAmount: lg.fineAmount,
+          transitionTick: lg.transitionTick,
+          raidAtTick: lg.raidAtTick,
+        }
+      : { stage: 'clear', severity: 0, fineAmount: 0, transitionTick: 0, raidAtTick: null },
   );
 
   // A save from before the hooks existed restores clean: nothing used, no
