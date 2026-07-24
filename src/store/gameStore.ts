@@ -104,6 +104,9 @@ interface GameState {
    */
   negotiateMission: (id: string, choice: 'more' | 'half' | 'all') => boolean;
   completeMission: (id: string, elapsedTicks: number) => void;
+  /** Resolve the Season-1 finale (number-race outcome + ethics flavour) into a
+   *  diegetic ending (mail + news). Called when m-S1-finale completes. */
+  resolveSeasonFinale: () => void;
   failMission: (id: string) => void;
   /** A rival beat you to a contract — fail it with a mail + toast. */
   scoopMission: (id: string) => void;
@@ -811,6 +814,34 @@ export const useGameStore = create<GameState>((set, get) => ({
     return outcome.success;
   },
 
+  resolveSeasonFinale: () => {
+    const ethics = usePlayerStore.getState().ethics;
+    const { outcome, clean } = usePlotStore.getState().resolveFinale(ethics);
+    const headline =
+      outcome === 'control'
+        ? 'Offshore intrusion network consolidates under a single hidden operator'
+        : outcome === 'purge'
+          ? 'Coordinated purge scrubs a persistent backdoor from thousands of gateways'
+          : 'Analysts baffled as the "phantom node" signature simply goes quiet';
+    const body =
+      (outcome === 'control'
+        ? "It's yours now. PHANTOM answers to you — every box it ever touched, a door you hold. The previous owner built a kingdom and didn't live to run it. You will.\n\n"
+        : outcome === 'purge'
+          ? "It's over. PHANTOM is burned out of every gateway it infected, yours first. The previous owner's ghost finally stops talking. The wire is quieter, and a little emptier.\n\n"
+          : "Neither side closed it out. The phantom node goes dormant on its own terms, its secret intact. Some seasons don't end — they just stop.\n\n") +
+      (clean
+        ? 'You did it without becoming what you hunted. The underground remembers that.'
+        : 'You got there by any means necessary. It worked. It cost you something the ledger does not track.');
+    get().addNews(headline, null, true);
+    get().addMail({
+      from: '[REDACTED]',
+      subject: 'Phantom Node — season closed',
+      body,
+      read: false,
+      faction: 'neutral',
+    });
+  },
+
   completeMission: (id, elapsedTicks) => {
     const mission = get().missions.find((m) => m.id === id);
     if (!mission) return;
@@ -831,8 +862,15 @@ export const useGameStore = create<GameState>((set, get) => ({
     usePlayerStore.getState().shiftEthics(EthicsEngine.deltaFor(mission.type));
     usePlayerStore.getState().markMissionCompleted(id);
     usePlayerStore.getState().recordHack();
-    // The first job you land stirs the Phantom Node arc (idempotent).
+    // The first job you land stirs the Phantom Node arc (idempotent). Every
+    // completion nudges the season's number-race toward your committed side.
     usePlotStore.getState().startArc(get().clock.tick);
+    usePlotStore.getState().nudgeRace(mission.reputationGain);
+    // The finale resolves the season: the race decides the outcome, ethics
+    // colours it, and the ending arrives diegetically.
+    if (mission.id === 'm-S1-finale') {
+      get().resolveSeasonFinale();
+    }
     useNetworkStore.getState().setActiveMissionTarget(null);
     // Trainer onboarding — beats fire on the first three completed jobs.
     trainerOnComplete(

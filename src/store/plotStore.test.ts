@@ -90,6 +90,42 @@ describe('plotStore — the loyalty fork', () => {
   });
 });
 
+describe('plotStore — the number-race finale', () => {
+  beforeEach(() => {
+    useGameStore.getState().hardReset();
+  });
+
+  it('nudges toward your committed side, and not at all while uncommitted', () => {
+    usePlotStore.getState().nudgeRace(5); // uncommitted → no-op
+    expect(usePlotStore.getState().raceVars).toEqual({ backdoorControl: 0, purgeProgress: 0 });
+
+    usePlotStore.getState().alignLoyalty('vance'); // loyalty +1 → control
+    usePlotStore.getState().nudgeRace(7);
+    expect(usePlotStore.getState().raceVars.backdoorControl).toBe(7);
+    expect(usePlotStore.getState().raceVars.purgeProgress).toBe(0);
+  });
+
+  it('helix nudges the purge side', () => {
+    usePlotStore.getState().alignLoyalty('helix'); // loyalty -1 → purge
+    usePlotStore.getState().nudgeRace(4);
+    expect(usePlotStore.getState().raceVars.purgeProgress).toBe(4);
+  });
+
+  it('resolves to the leading side, coloured by ethics', () => {
+    usePlotStore.getState().alignLoyalty('vance');
+    usePlotStore.getState().nudgeRace(10); // control 10 > purge 0
+    expect(usePlotStore.getState().resolveFinale(5)).toEqual({ outcome: 'control', clean: true });
+    expect(usePlotStore.getState().resolveFinale(-5)).toEqual({
+      outcome: 'control',
+      clean: false,
+    });
+  });
+
+  it('a tied race is a draw', () => {
+    expect(usePlotStore.getState().resolveFinale(0)).toEqual({ outcome: 'draw', clean: true });
+  });
+});
+
 describe('s1plot — recruitment branches on loyalty', () => {
   const senderFor = (loyalty: -1 | 0 | 1): string => {
     let from = '';
