@@ -11,7 +11,9 @@ import type { RecordKind } from './identity';
 export interface ServerFile {
   /** Full name incl. extension, e.g. `account_balance_4821.db`. */
   name: string;
-  /** Display size in KB — purely cosmetic. */
+  /** Size in KB. Drives bandwidth-gated exfil (#156): a bigger file takes more
+   *  ticks to pull and the trace climbs the whole way, so a fat haul on a slow
+   *  modem is a real gamble. Also shown on the file row. */
   sizeKb: number;
   /**
    * What kind of asset this becomes when stolen. Almost always `file`; the
