@@ -45,6 +45,9 @@ export const IMAGE_STALE_TICKS = 900;
 /** Heat charged for pulling an image — quiet, but not free. */
 export const IMAGE_PULL_HEAT = 3;
 
+/** How many reconstructions may run at once — enough to plan a night ahead. */
+export const COLD_JOB_CAP = 3;
+
 /**
  * Noise thresholds. Enumeration noise is the only pressure in a room with no
  * trace bar: reading everything is *possible*, and that is the point — it is
@@ -1043,6 +1046,26 @@ export const ColdEngine = {
     };
     const lvl = Math.max(0, Math.min(5, Math.floor(scannerLevel)));
     return table[lvl] ?? 1;
+  },
+
+  /**
+   * How long a reconstruction takes, in ticks, by scanner level. Mirrors the
+   * scanner probe's shape (a better rig assembles the picture faster) but runs
+   * longer — this is a whole disk image, not resolving one ghost. Monotone:
+   * a higher scanner is never slower. The shortest is a brief wait, the longest
+   * a "start it and go do something else," never a wall.
+   */
+  reconstructionTicksFor(scannerLevel: number): number {
+    const table: Record<number, number> = {
+      0: 70,
+      1: 55,
+      2: 42,
+      3: 30,
+      4: 22,
+      5: 16,
+    };
+    const lvl = Math.max(0, Math.min(5, Math.floor(scannerLevel)));
+    return table[lvl] ?? 55;
   },
 
   /**

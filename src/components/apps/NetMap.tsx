@@ -11,7 +11,7 @@ import * as AgentEngine from '../../engine/AgentEngine';
 import * as SensorEngine from '../../engine/SensorEngine';
 import { ArchetypeEngine } from '../../engine/ArchetypeEngine';
 import { PhishingEngine } from '../../engine/PhishingEngine';
-import { ColdEngine } from '../../engine/ColdEngine';
+import { ColdEngine, IMAGE_PULL_HEAT } from '../../engine/ColdEngine';
 import { LoadoutPicker } from '../hacking/LoadoutPicker';
 import { useLoadoutBudget } from '../hacking/useLoadoutBudget';
 import { SECTOR_META } from '../../types/sector';
@@ -1684,6 +1684,28 @@ export function NetMap() {
               SoundEngine.uiClick();
               openCold(targetServer.id);
             }}
+            onColdStart={() => {
+              SoundEngine.scannerProbe();
+              const tick = useNetworkStore.getState().currentTick;
+              const { job, reason } = usePlayerStore
+                .getState()
+                .startColdJob(targetServer.id, tick);
+              if (job) {
+                useUIStore.getState().pushToast({
+                  kind: 'info',
+                  title: 'RECONSTRUCTION STARTED',
+                  body: `Assembling an offline image of ${targetServer.name} — ${job.doneTick - tick}t. No trace runs; heat +${IMAGE_PULL_HEAT}.`,
+                  ttl: 5000,
+                });
+              } else if (reason === 'queue_full') {
+                useUIStore.getState().pushToast({
+                  kind: 'warning',
+                  title: 'RECON QUEUE FULL',
+                  body: 'Your rig is already reconstructing all it can at once. Wait for one to finish.',
+                  ttl: 5000,
+                });
+              }
+            }}
             knownAgents={knownAgents}
           />
         ) : route.length === 1 ? (
@@ -1959,6 +1981,7 @@ function RouteSummary({
   onConnect,
   onPhish,
   onCold,
+  onColdStart,
   knownAgents,
 }: {
   target: WorldServer;
@@ -1967,6 +1990,7 @@ function RouteSummary({
   onConnect: () => void;
   onPhish: () => void;
   onCold: () => void;
+  onColdStart: () => void;
   /** Operators the traffic monitor resolves well enough to plan around. */
   knownAgents: NpcAgent[];
 }) {
@@ -1979,6 +2003,10 @@ function RouteSummary({
   const coldHeld = usePlayerStore((s) =>
     s.coldImages.find((i) => i.serverId === target.id),
   );
+  const coldJob = usePlayerStore((s) =>
+    s.coldJobs.find((j) => j.serverId === target.id),
+  );
+  const coldJobRemaining = coldJob ? Math.max(0, coldJob.doneTick - currentTick) : 0;
   const cred = usePlayerStore((s) =>
     s.credentials.find((c) => c.serverId === target.id),
   );
@@ -2087,26 +2115,36 @@ function RouteSummary({
           [ PHISH ]
         </button>
         {/* The expert path. Opt-in, and absent entirely when it is switched
-            off — a control you cannot use is worse than no control. */}
-        {coldEnabled && ColdEngine.hasImage(target) && (
-          <button
-            type="button"
-            onClick={onCold}
-            title={
-              coldHeld
-                ? `Resume the offline image — ${coldHeld.found.length} flaw${coldHeld.found.length === 1 ? '' : 's'} logged, noise ${coldHeld.noise}`
-                : 'Pull an offline image of this host and enumerate it by hand. No trace runs; loud enumeration costs heat.'
-            }
-            className={[
-              'px-3 py-1 text-[11px] tracking-[0.3em] uppercase border',
-              coldHeld
-                ? 'border-primary text-primary hover:bg-primary hover:text-background'
-                : 'border-accent/70 text-accent hover:bg-accent hover:text-background',
-            ].join(' ')}
-          >
-            [ ENUM{coldHeld ? ` ${coldHeld.found.length}` : ''} ]
-          </button>
-        )}
+            off — a control you cannot use is worse than no control. The button
+            is stateful: a ready image opens, a reconstruction in flight shows
+            its T-minus, and an un-imaged host starts a scan. */}
+        {coldEnabled && ColdEngine.hasImage(target) &&
+          (coldJob ? (
+            <span
+              title={`Your rig is reconstructing an image of this host — ${coldJobRemaining}t left. No trace; a better scanner reconstructs faster and deeper.`}
+              className="px-3 py-1 text-[11px] tracking-[0.3em] uppercase border border-border-hot text-[#ffb020]"
+            >
+              [ RECON {coldJobRemaining}t ]
+            </span>
+          ) : (
+            <button
+              type="button"
+              onClick={coldHeld ? onCold : onColdStart}
+              title={
+                coldHeld
+                  ? `Resume the offline image — ${coldHeld.found.length} flaw${coldHeld.found.length === 1 ? '' : 's'} logged, noise ${coldHeld.noise}`
+                  : 'Reconstruct an offline image of this host from what leaks — a background scan (no trace, costs heat). How complete it is depends on your scanner.'
+              }
+              className={[
+                'px-3 py-1 text-[11px] tracking-[0.3em] uppercase border',
+                coldHeld
+                  ? 'border-primary text-primary hover:bg-primary hover:text-background'
+                  : 'border-accent/70 text-accent hover:bg-accent hover:text-background',
+              ].join(' ')}
+            >
+              {coldHeld ? `[ ENUM ${coldHeld.found.length} ]` : '[ RECON ]'}
+            </button>
+          ))}
         <button
           type="button"
           onClick={onConnect}

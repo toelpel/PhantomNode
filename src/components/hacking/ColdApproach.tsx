@@ -8,7 +8,6 @@ import { SoundEngine } from '../../engine/SoundEngine';
 import { ShellEngine, type ShellLine } from '../../engine/ShellEngine';
 import {
   ColdEngine,
-  IMAGE_PULL_HEAT,
   NOISE_BURN,
   NOISE_THRESHOLDS,
 } from '../../engine/ColdEngine';
@@ -116,19 +115,14 @@ export function ColdApproach() {
       ]),
   );
 
-  // ── Acquire the image on open ────────────────────────────────────────────
+  // ── Boot the window on open ───────────────────────────────────────────────
+  // The image is reconstructed by a background job (started from the NetMap) and
+  // already banked by the time this window opens — so there is nothing to pull
+  // here. The window is only reached with a ready capture in hand.
   useEffect(() => {
     if (!targetId || !server || !image) return;
     if (bootedFor.current === targetId) return;
     bootedFor.current = targetId;
-
-    const player = usePlayerStore.getState();
-    const existing = player.coldImageFor(targetId);
-    const wasStale = existing && ColdEngine.isStale(existing, tick);
-    if (wasStale) player.discardColdImage(targetId);
-
-    const fresh = !existing || wasStale;
-    if (fresh) player.pullColdImage(targetId, tick);
     SoundEngine.scannerProbe();
 
     setCwd('/');
@@ -137,18 +131,8 @@ export function ColdApproach() {
       {
         lines: [
           { text: `◈ COLD APPROACH — ${server.name} (${server.ip})`, tone: 'accent' },
-          ...(wasStale
-            ? [
-                {
-                  text: 'the previous capture had aged out — pulled a fresh one.',
-                  tone: 'muted' as const,
-                },
-              ]
-            : []),
           {
-            text: fresh
-              ? `image pulled · ${image.files.length} files · heat +${IMAGE_PULL_HEAT}`
-              : `resuming an image you already hold · ${found.length} / ${image.chain.length} flaws logged`,
+            text: `offline image · ${image.files.length} files · ${found.length} / ${image.chain.length} flaws logged`,
             tone: 'muted',
           },
           { text: `${image.hostname} — ${image.os}, kernel ${image.kernel}`, tone: 'default' },
@@ -293,6 +277,9 @@ export function ColdApproach() {
 
   if (!targetId || !enabled) return null;
   if (!server || !image) return null;
+  // The window is only ever opened on a ready capture; a lingering open with no
+  // banked image (stale-pruned out from under it) has nothing to enumerate.
+  if (!held) return null;
 
   const outcome = ColdEngine.outcomeFor(image.chain, found);
   const capturedDepth = image.capturedDepth ?? image.chain.length;

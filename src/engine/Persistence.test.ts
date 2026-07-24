@@ -378,6 +378,27 @@ describe('save/load round-trip fidelity', () => {
     expect(view.capturedDepth).toBe(img.chain.length);
   });
 
+  it('carries a reconstruction in flight, and loads a pre-part-3 save with none', () => {
+    usePlayerStore.setState({
+      coldJobs: [{ serverId: 'corp-vantage', startTick: 10, doneTick: 55, completeness: 0.6 }],
+    });
+    const id = Persistence.createSlot('Job in flight');
+    usePlayerStore.setState({ coldJobs: [] });
+    expect(Persistence.load(id)).toBe(true);
+    expect(usePlayerStore.getState().coldJobs).toEqual([
+      { serverId: 'corp-vantage', startTick: 10, doneTick: 55, completeness: 0.6 },
+    ]);
+
+    const raw = JSON.parse(storage.getItem(`phantomnode_slot_v2_${id}`)!);
+    delete raw.player.coldJobs;
+    storage.setItem(`phantomnode_slot_v2_${id}`, JSON.stringify(raw));
+    usePlayerStore.setState({
+      coldJobs: [{ serverId: 'x', startTick: 0, doneTick: 1, completeness: 1 }],
+    });
+    expect(Persistence.load(id)).toBe(true);
+    expect(usePlayerStore.getState().coldJobs).toEqual([]);
+  });
+
   it('loads a pre-cold-approach save with no images held', () => {
     const id = Persistence.createSlot('Old save');
     const raw = JSON.parse(storage.getItem(`phantomnode_slot_v2_${id}`)!);

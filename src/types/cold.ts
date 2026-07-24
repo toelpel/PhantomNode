@@ -180,6 +180,21 @@ export interface ColdPayout {
   rotatesAtTick?: number;
 }
 
+/**
+ * A reconstruction in progress. `[ ENUM ]` no longer hands over an image — it
+ * starts one of these, and your rig assembles the picture over ticks (duration
+ * set by the scanner). On completion it banks a `ColdImage` at `completeness`.
+ * Persisted, so a queued job survives a reload.
+ */
+export interface ColdJob {
+  serverId: string;
+  startTick: number;
+  doneTick: number;
+  /** Completeness the finished capture will have, fixed by the scanner at
+   *  start — a mid-job upgrade doesn't retro-improve a scrape already running. */
+  completeness: number;
+}
+
 export type ColdTier = 'fail' | 'partial' | 'full';
 
 export interface ColdOutcome {
