@@ -380,6 +380,9 @@ interface NetworkState {
   /** Wipe the player's footprints from a host (LogViewer reconnect). Cancels
    *  any pending notice and clears its trace preload. */
   scrubServerLogs: (serverId: string) => void;
+  /** Overwrite (falsify) your prints on a host — retarget the source to `decoyIp`,
+   *  surviving undelete and diverting a tracer. Needs the LogForge tool. */
+  overwriteServerLogs: (serverId: string, decoyIp: string) => void;
 
   /** Burn every live foothold at once — GHOST_7 rips your implants on a
    *  counter-hack. Returns how many were live so the caller can flavour it. */
@@ -1705,6 +1708,23 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
               ...srv,
               logs: srv.logs.map((l) =>
                 l.player && !l.deleted ? { ...l, deleted: true } : l,
+              ),
+            }
+          : srv,
+      ),
+    })),
+
+  overwriteServerLogs: (serverId, decoyIp) =>
+    set((s) => ({
+      servers: s.servers.map((srv) =>
+        srv.id === serverId
+          ? {
+              ...srv,
+              // Falsify every live player print here: retarget the source to the
+              // decoy and mark it overwritten. Survives an elite pursuer's
+              // undelete and diverts an ordinary tracer onto the decoy.
+              logs: srv.logs.map((l) =>
+                l.player && !l.deleted ? LogEngine.falsify(l, decoyIp) : l,
               ),
             }
           : srv,

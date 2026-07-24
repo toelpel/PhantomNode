@@ -123,6 +123,21 @@ export const SOFTWARE_CATALOG: Software[] = [
     price: 5600,
     description: 'Cleans logs 4x faster, hides metadata.',
   },
+  // Log Forge — premium: overwrite a footprint's source instead of deleting it.
+  // A plain delete is undeleted by an elite (high-heat) pursuer; an overwritten
+  // log survives that AND retargets the source, diverting an ordinary tracer onto
+  // a decoy. The mechanical basis for framing (frame_user).
+  {
+    id: 'log-forge',
+    name: 'LogForge',
+    version: 1,
+    category: 'log_forge',
+    cpuCost: 2,
+    ramCost: 8,
+    price: 9000,
+    description:
+      'Overwrite an access log\'s source instead of deleting it — survives undelete and pins the blame elsewhere.',
+  },
   // Trace Tracker
   {
     id: 'trace-1',
