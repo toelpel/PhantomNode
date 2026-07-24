@@ -173,3 +173,56 @@ describe('LootForge.unlockFor (D1 data-as-key)', () => {
     );
   });
 });
+
+describe('LootForge.assetLane (Vault shelves)', () => {
+  const asset = (over: Partial<import('../types/loot').StolenAsset> = {}) =>
+    ({
+      id: 'a1',
+      kind: 'file',
+      filename: 'x.db',
+      sourceServerId: 'srv-loot',
+      sourceServerName: 'Loot Node',
+      acquiredTick: 0,
+      contents: '...',
+      saleValue: 500,
+      sold: false,
+      fromMissionType: null,
+      ...over,
+    }) as import('../types/loot').StolenAsset;
+
+  it('precedence is contract > recon > sell', () => {
+    // Ordinary sellable data.
+    expect(
+      LootForge.assetLane(asset(), { wantedByContract: false, hasNonCashUse: false }),
+    ).toBe('sell');
+    // A non-cash use makes it recon.
+    expect(
+      LootForge.assetLane(asset(), { wantedByContract: false, hasNonCashUse: true }),
+    ).toBe('recon');
+    // A contract wanting it wins over everything.
+    expect(
+      LootForge.assetLane(asset(), { wantedByContract: true, hasNonCashUse: true }),
+    ).toBe('contract');
+    expect(
+      LootForge.assetLane(asset(), { wantedByContract: true, hasNonCashUse: false }),
+    ).toBe('contract');
+  });
+
+  it('a cold_dump reads as recon via its structural use', () => {
+    // (the Vault computes hasNonCashUse = kind==='cold_dump' || structuralUnlock)
+    expect(
+      LootForge.assetLane(asset({ kind: 'cold_dump' }), {
+        wantedByContract: false,
+        hasNonCashUse: true,
+      }),
+    ).toBe('recon');
+  });
+
+  it('structuralUnlock survives a spent flag (so used recon stays recon)', () => {
+    const server = makeServer({ type: 'isp', connections: ['nbr'] });
+    const used = asset({ used: true });
+    // unlockFor nulls out once spent; structuralUnlock does not.
+    expect(LootForge.unlockFor(used, server)).toBeNull();
+    expect(LootForge.structuralUnlock(used, server)).not.toBeNull();
+  });
+});

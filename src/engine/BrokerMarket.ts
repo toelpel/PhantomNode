@@ -37,6 +37,12 @@ const BROKER_WINDOW = 240;
 const HOT_MULT = 1.6;
 const WARM_MULT = 1.25;
 const COLD_MULT = 0.55;
+/**
+ * Broker resale is a fraction of raw value — freelance stolen data is a trickle
+ * of income, deliberately worse than fulfilling a contract. Delivering a payload
+ * to its employer pays the full contract reward; dumping it here does not.
+ */
+export const FREELANCE_RESALE_MULT = 0.6;
 
 interface Spike {
   untilTick: number;
@@ -111,6 +117,21 @@ export const BrokerMarket = {
     if (ageTicks <= FRESH) return 1;
     const decay = (ageTicks - FRESH) * 0.001;
     return Math.max(0.6, 1 - decay);
+  },
+
+  /**
+   * What the broker actually pays for a freelance stolen asset — the single
+   * source of truth for resale value, so desktop and mobile can never quote
+   * different numbers. Freelance resale is a deliberate trickle
+   * (`FREELANCE_RESALE_MULT`), worse than delivering to an employer.
+   */
+  resaleValue(saleValue: number, sector: Sector, acquiredTick: number, tick: number): number {
+    return Math.round(
+      saleValue *
+        this.multiplierFor(tick, sector) *
+        this.heatMultiplier(tick - acquiredTick) *
+        FREELANCE_RESALE_MULT,
+    );
   },
 
   /** Force a sector HOT (or to a given multiplier) until untilTick. */
