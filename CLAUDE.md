@@ -484,6 +484,25 @@ The obvious fix ("let expert players hack via the command line instead of the mi
 
 Test suite at **1107 tests across 66 files** (adds `ColdEngine` — the solvability matrix, seed stability, cross-seed variety, chain resolution, the noise ladder including the brute-force-burns case — `ShellEngine.cold`, `playerStore.cold`, Persistence round-trips, and the settings default). Verified end to end in the browser: image pulled, chain walked by deduction, `[ EXPLOIT ]` clicked from the browser panel, credential banked at `quality 1` with the image discarded and the overlay closed — plus the burn path driven to completion.
 
+### Phase 5.18 — Cold Approach part 2: the flaw you end on decides the door ✅ DONE (2026-07-24)
+
+Part 1 shipped the Cold Approach with one payout: every chain ended in a login, and the login pre-solved the auth phase. Two problems followed from the single ending — the twelve flaw primitives were decoration (an exposed `.git`, a world-writable cron and a debug port all resolved to the same reward, so recognising *which* misconfiguration you had gained nothing), and a play-tester who built a FULL exploit, connected, and was handed the ProxyBreaker anyway asked what the offline work had bought them. (PRD #141, slices #144–#146.)
+
+**The last flaw in the chain now decides what the exploit opens.** `ColdEngine` binds every `FlawKind` to one of three `PayoutKind`s in a single table (the only place a flaw is tied to a door), and chain composition *chooses* the terminal flaw deliberately instead of taking the tail of a shuffle:
+- **`auth`** (credential-shaped flaws) — a login, pre-solving the password phase. Unchanged from part 1.
+- **`proxy`** (perimeter-shaped: debug port, served VCS) — a foldout that pre-decodes ProxyBreaker positions.
+- **`file`** (data-shaped: verbose error, config backup, key-in-config) — the name of the record the contract wants, so the live hack skips the read-the-files-under-trace search (M1).
+
+Each door lands on machinery that already existed — no new hack phase, no new consume path. The proxy foldout is a third term in the ProxyBreaker's existing `preSolved` sum, capped by the same `MAX_PRESOLVE` that already guarantees ≥2 positions stay hand-solved (so even a full foldout never auto-passes the layer, M4-consistent). The file answer is derived live from `FileSystemEngine.targetFileFor(target, activeMission.id)` — the authority — so the revealed record and the contract can never disagree.
+
+**One image opens exactly one door, and it is enforced twice over.** `bankColdExploit` is the single bank; banking any cold door for a server first clears every other cold door it held (a *phished* credential survives — the rule is scoped to cold doors). But the deeper guarantee is structural: a server's chain, and therefore its door, is **fixed for the whole run** (derived from the seeded `worldSeed ^ server.id`), so generation cannot even produce two kinds for one server — you do not choose the door, the machine you captured has one. The bank-level exclusion is the belt-and-suspenders guard, asserted directly.
+
+**The door is a derived property, never persisted** (recomputable from the seed, carried on `SystemImage` so the shell and browser read it without re-deriving). The non-login doors are new persisted `playerStore.coldPayouts` state, keyed by server, rotating on the credential clock (pruned in `gameStore.tick`) and consumed only when the deed actually lands — a bailed hack keeps the door, exactly like the auth credential. Every consuming surface names the source ("cold-approach exploit"), the same `credSourceLabel` fix already applied to the auth readout.
+
+Archetype tilts the odds via one bias table — a fortress more often yields the login that skips its hard front door, a maze more often opens its perimeter — but every door stays reachable on every archetype (asserted from generated output over 120 seeds per archetype, the WorldSeed discipline, not assumed from the RNG). The masthead, evidence list and shell all name the door before you commit to `exploit`; you never build blind.
+
+Test suite at **1128 tests across 67 files** (+20): payout-kind maps to the terminal flaw across seeds × archetype × security; the distribution reaches all three doors on every archetype; the archetype bias tilts it in the stated direction; the one-door rule and phished-credential survival; consume; rotation; and Persistence round-trips both ways. Verified end-to-end in the browser per slice: all three doors generate and render (masthead chip + shell line agree); a full proxy foldout mounts the ProxyBreaker with two positions pre-decoded and the label shown, leaving two to solve; a file door names and marks the wanted record in the AccessTerminal with its subject shown unpeeked while the other records stay unread.
+
 ### Phase 6+ — Polish & Live
 Save/load: **localStorage persistence is live** (`engine/Persistence.ts`, `Persistence.load()` on boot) — IndexedDB migration still pending. Remaining: multiple agent slots, async ghost data, Steam/itch deploy, mobile/touch. (Achievements already exist, see Phase 5.)
 
