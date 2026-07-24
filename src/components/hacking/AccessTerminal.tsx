@@ -20,6 +20,8 @@ import { ServerSigil } from '../ui/Sigil';
 import { useUIStore } from '../../store/uiStore';
 import { SECTOR_META, SECTOR_SIDE_CHANNELS } from '../../types/sector';
 import { SideChannelEngine } from '../../engine/SideChannelEngine';
+import { ScreenGraph, type ScreenId } from '../../engine/ScreenGraph';
+import { ownerIdentityFor, getPopulation } from '../../engine/IdentityEngine';
 import type { MissionType } from '../../types/game';
 
 const ALL_ACTIONS: Array<{ type: MissionType; label: string }> = [
@@ -130,6 +132,10 @@ export function AccessTerminal() {
   const wrongActionsRef = useRef(0);
   const autopilotRef = useRef(false);
   const masteryGrantedRef = useRef(false);
+  // Screen-graph navigation: a hacked host is a small graph of screens (#157).
+  const [screen, setScreen] = useState<ScreenId>(() => ScreenGraph.defaultScreen());
+  const discoveredServerIds = useNetworkStore((s) => s.discoveredServerIds);
+  const discoverServer = useNetworkStore((s) => s.discoverServer);
   const [peeked, setPeeked] = useState<Set<string>>(() => new Set());
   // Files the player has ever opened this session (peek is a toggle, so the
   // open-set alone forgets — this remembers so a read record stays marked).
@@ -660,6 +666,36 @@ export function AccessTerminal() {
         </div>
       )}
 
+      {/* Screen-graph nav — a hacked host is a place you navigate (#157). A
+          locked door (ADMIN) is shown dimmed, not hidden. */}
+      <div className="flex items-center gap-1 mb-3 border-b border-border pb-1 text-[10px] tracking-widest">
+        {ScreenGraph.screensFor(target).map((s) => (
+          <button
+            key={s.id}
+            type="button"
+            disabled={s.locked}
+            onClick={() => {
+              if (s.locked) return;
+              SoundEngine.uiClick();
+              setScreen(s.id);
+            }}
+            title={s.locked ? 'requires deeper access — not yet' : undefined}
+            className={[
+              'px-2 py-0.5 border',
+              s.locked
+                ? 'border-border/50 text-muted opacity-40 cursor-not-allowed'
+                : screen === s.id
+                  ? 'border-primary text-primary'
+                  : 'border-border text-muted hover:border-accent hover:text-accent',
+            ].join(' ')}
+          >
+            {s.locked ? `◇ ${s.label}` : s.label}
+          </button>
+        ))}
+      </div>
+
+      {screen === 'files' && (
+        <>
       <div className="border border-border bg-background p-3 text-[11px] text-primary font-mono mb-4">
         <div className="text-muted mb-1">
           {'> '}ls {path}/
@@ -789,6 +825,102 @@ export function AccessTerminal() {
         you're inside — reading is free, each grab/deed spikes the trace. look
         around, then disconnect when you're done.
       </div>
+        </>
+      )}
+
+      {screen === 'links' && (
+        <div className="border border-border bg-background p-3 text-[11px] mb-4">
+          <div className="text-muted mb-2">{'> '}links — hosts {target.name} talks to</div>
+          {target.connections.length === 0 ? (
+            <div className="text-muted italic">no outbound links on this host.</div>
+          ) : (
+            target.connections.map((id) => {
+              const nb = getServerById(id);
+              const known = discoveredServerIds.includes(id);
+              return (
+                <div key={id} className="flex items-center justify-between px-1 py-1">
+                  <span className={known ? 'text-primary' : 'text-accent'}>
+                    {known ? '  ' : '◈ '}
+                    {nb?.name ?? id}
+                    <span className="text-muted ml-2 text-[9px]">{nb?.ip ?? '?.?.?.?'}</span>
+                  </span>
+                  {known ? (
+                    <span className="text-muted text-[9px] tracking-widest">◈ ON MAP</span>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        SoundEngine.uiClick();
+                        discoverServer(id);
+                      }}
+                      className="tap border border-accent text-accent px-2 py-1 min-h-[32px] text-[10px] hover:bg-accent hover:text-background"
+                    >
+                      [ STORE ]
+                    </button>
+                  )}
+                </div>
+              );
+            })
+          )}
+          <div className="mt-2 text-muted text-[9px] italic">
+            store a link to add it to your NetMap — this is how the map grows.
+          </div>
+        </div>
+      )}
+
+      {screen === 'admin' && (() => {
+        const owner = ownerIdentityFor(target.id);
+        const civil = owner ? getPopulation().civil(owner.id) : undefined;
+        return (
+          <div className="border border-border bg-background p-3 text-[11px] mb-4">
+            <div className="text-muted mb-2">{'> '}admin — who runs {target.name}</div>
+            {owner ? (
+              <div className="space-y-1">
+                <div>
+                  <span className="text-muted">administered by:</span>{' '}
+                  <span className="text-primary">{owner.name}</span>
+                  {owner.handle && <span className="text-accent"> · aka {owner.handle}</span>}
+                </div>
+                {civil && (
+                  <div className="text-muted text-[10px]">
+                    civil id {civil.ssn} · dob {civil.dob} · {civil.status}
+                  </div>
+                )}
+                <div className="mt-2 text-muted text-[9px] italic">
+                  a real person — pull their full record on the Civil / Criminal / Academic
+                  registries, or make them your next relay.
+                </div>
+              </div>
+            ) : (
+              <div className="text-muted italic">administrator record unavailable.</div>
+            )}
+          </div>
+        );
+      })()}
+
+      {screen === 'logs' && (
+        <div className="border border-border bg-background p-3 text-[11px] mb-4">
+          <div className="text-muted mb-2">{'> '}last — access log on {target.name}</div>
+          <div className="max-h-44 overflow-y-auto space-y-0.5">
+            {target.logs.filter((l) => !l.deleted).length === 0 ? (
+              <div className="text-muted italic">log is clean — nothing recorded.</div>
+            ) : (
+              target.logs
+                .filter((l) => !l.deleted)
+                .map((l) => (
+                  <div key={l.id} className={l.player ? 'text-[#e0a020]' : 'text-muted'}>
+                    {l.player ? '⚠ ' : '  '}
+                    {l.action} — logged as {l.sourceIp}
+                    {l.player ? ' (your ghost hop)' : ''}
+                  </div>
+                ))
+            )}
+          </div>
+          <div className="mt-2 text-muted text-[9px] italic">
+            your prints are logged as your last bounce hop — scrub them on the way out.
+          </div>
+        </div>
+      )}
 
       <button
         type="button"
