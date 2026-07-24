@@ -175,28 +175,44 @@ function followTheWhiteRabbit(): EggOutcome {
   return { note: `${pick.name} (${pick.ip}) is flagged on your map` };
 }
 
-/** The `ttl=0` reply. A real address, on the map, for a while. */
+/**
+ * The `ttl=0` reply — an anomaly on the map, for a while.
+ *
+ * Unlike `matrix`, this does NOT reveal a host: the whole fiction is that
+ * nothing is behind the address. So the echo is a free-floating phantom marker
+ * placed in the player's own known space, offset from the gateway so it lands
+ * in view on any map (the gateway is always framed). It reads as an intruder in
+ * the room rather than as a server on the wire — which is exactly what a reply
+ * that never travelled should be.
+ *
+ * The earlier version pinned the echo to an *undiscovered* host's node, which
+ * usually is not even rendered, so the toast pointed at something the player
+ * could not see. This is the fix for that.
+ */
 function ghostEcho(): EggOutcome {
   const net = useNetworkStore.getState();
   const tick = useGameStore.getState().clock.tick;
-  const candidates = net.servers.filter(
-    (s) => s.id !== 'gateway' && !net.discoveredServerIds.includes(s.id),
-  );
-  const host = candidates.length > 0 ? candidates[tick % candidates.length]! : null;
-  const ip = host ? host.ip : `10.${tick % 254}.${(tick * 7) % 254}.0`;
-  net.setMapMark({
-    ip,
-    serverId: host?.id ?? null,
-    kind: 'echo',
-    untilTick: tick + MAP_MARK_TICKS,
-  });
+
+  // A plausible-but-unfamiliar address. Deliberately not a real host's IP —
+  // the point is that it belongs to nothing.
+  const ip = `${100 + (tick % 150)}.${(tick * 7) % 254}.${(tick * 13) % 254}.0`;
+
+  // Place it near the gateway on a seeded angle, so every echo lands somewhere
+  // visible but the position varies run to run.
+  const gw = net.servers.find((s) => s.id === 'gateway');
+  const angle = (tick % 360) * (Math.PI / 180);
+  const pos = gw
+    ? { x: gw.x + Math.cos(angle) * 230, y: gw.y + Math.sin(angle) * 150 }
+    : { x: 0, y: 0 };
+
+  net.setMapMark({ ip, serverId: null, kind: 'echo', pos, untilTick: tick + MAP_MARK_TICKS });
   useUIStore.getState().pushToast({
     kind: 'warning',
     title: `echo from ${ip}`,
-    body: `ttl=0 — it is on your map for ${MAP_MARK_TICKS} ticks. it should not be.`,
+    body: `ttl=0 — a marker is on your map for ${MAP_MARK_TICKS} ticks. nothing is behind it. it should not be there.`,
     ttl: 9000,
   });
-  return { note: `${ip} marked on the map · ${MAP_MARK_TICKS}t` };
+  return { note: `${ip} is flagged on your map · nothing is behind it · ${MAP_MARK_TICKS}t` };
 }
 
 /** One skipped intrusion. Does not stack, and moves no beat of her ladder. */

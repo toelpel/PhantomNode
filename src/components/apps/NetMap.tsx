@@ -436,19 +436,30 @@ export function NetMap() {
    */
   const lastMarkRef = useRef<string | null>(null);
   useEffect(() => {
-    const id = mapMark?.serverId ?? null;
-    if (id === lastMarkRef.current) return;
-    lastMarkRef.current = id;
-    if (!id) return;
-    const node = placedServers.find((s) => s.id === id);
-    if (!node) return;
+    if (!mapMark) {
+      lastMarkRef.current = null;
+      return;
+    }
+    // A stable key per mark instance — the rabbit is identified by its host,
+    // the echo (which has no host) by its own address, so a fresh echo always
+    // re-pans even though every echo has serverId === null.
+    const key = mapMark.serverId ?? `echo:${mapMark.ip}`;
+    if (key === lastMarkRef.current) return;
+    lastMarkRef.current = key;
+    // Where to look: the rabbit's now-visible host node, or the echo's own
+    // free-floating position.
+    const target =
+      mapMark.kind === 'rabbit' && mapMark.serverId
+        ? placedServers.find((s) => s.id === mapMark.serverId) ?? null
+        : mapMark.pos ?? null;
+    if (!target) return;
     const onScreen =
-      node.x > cam.x + CARD_W && node.x < cam.x + cam.w - CARD_W &&
-      node.y > cam.y + CARD_H && node.y < cam.y + cam.h - CARD_H;
+      target.x > cam.x + CARD_W && target.x < cam.x + cam.w - CARD_W &&
+      target.y > cam.y + CARD_H && target.y < cam.y + cam.h - CARD_H;
     if (onScreen) return;
-    setCam((c) => ({ ...c, x: node.x - c.w / 2, y: node.y - c.h / 2 }));
+    setCam((c) => ({ ...c, x: target.x - c.w / 2, y: target.y - c.h / 2 }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mapMark?.serverId, placedServers]);
+  }, [mapMark?.serverId, mapMark?.ip, placedServers]);
 
   const wheelEventHandler = (e: WheelEvent) => {
     if (!svgRef.current) return;
@@ -1010,21 +1021,15 @@ export function NetMap() {
               }
             }
             // Goes on FIRST so it reads before the wear/foothold chips — the
-            // player just asked a question and this is the answer to it.
-            if (mapMark && mapMark.serverId === s.id) {
-              chips.push(
-                mapMark.kind === 'rabbit'
-                  ? {
-                      label: '◈ WHITE RABBIT',
-                      color: '#33ff99',
-                      title: `The rain surfaced this host. It was in the fog until you typed the word — it is yours now, the flag is just so you can find it.`,
-                    }
-                  : {
-                      label: '⌁ ttl=0',
-                      color: '#ff3355',
-                      title: `${mapMark.ip} answered a ping with a hop count of zero. That means it never travelled. It reveals nothing and unlocks nothing — it is simply here, and it should not be.`,
-                    },
-              );
+            // player just asked a question and this is the answer to it. Only
+            // `rabbit` attaches to a node; `echo` is a free-floating anomaly
+            // drawn separately (it has no serverId).
+            if (mapMark && mapMark.kind === 'rabbit' && mapMark.serverId === s.id) {
+              chips.push({
+                label: '◈ WHITE RABBIT',
+                color: '#33ff99',
+                title: `The rain surfaced this host. It was in the fog until you typed the word — it is yours now, the flag is just so you can find it.`,
+              });
             }
             if (monitored) {
               chips.push({
@@ -1089,7 +1094,7 @@ export function NetMap() {
                     but the player has to find the card before they can read
                     it, and by the time this draws the cue that created it is
                     long gone. */}
-                {mapMark && mapMark.serverId === s.id && (
+                {mapMark && mapMark.kind === 'rabbit' && mapMark.serverId === s.id && (
                   <g pointerEvents="none">
                     {[0, 1].map((i) => (
                       <rect
@@ -1099,7 +1104,7 @@ export function NetMap() {
                         width={CARD_W + 12}
                         height={CARD_H + 12}
                         fill="none"
-                        stroke={mapMark.kind === 'rabbit' ? '#33ff99' : '#ff3355'}
+                        stroke="#33ff99"
                         strokeWidth={1.2}
                       >
                         <animate
@@ -1448,6 +1453,31 @@ export function NetMap() {
               </g>
             );
           })}
+
+          {/* The `ping` echo — a free-floating anomaly, not a server. It draws
+              itself here rather than on a node because the whole point is that
+              nothing is behind the address: a red crosshair with expanding
+              rings and the IP, sitting in the player's space being wrong. */}
+          {mapMark && mapMark.kind === 'echo' && mapMark.pos && (
+            <g transform={`translate(${mapMark.pos.x}, ${mapMark.pos.y})`} pointerEvents="none">
+              {[0, 1, 2].map((i) => (
+                <circle key={i} cx={0} cy={0} r={6} fill="none" stroke="#ff3355" strokeWidth={1.1}>
+                  <animate attributeName="r" values="6;40" dur="2.4s" begin={`${i * 0.8}s`} repeatCount="indefinite" />
+                  <animate attributeName="opacity" values="0.85;0" dur="2.4s" begin={`${i * 0.8}s`} repeatCount="indefinite" />
+                </circle>
+              ))}
+              {/* Crosshair — reads as a fix on a location, not a host. */}
+              <line x1={-13} y1={0} x2={13} y2={0} stroke="#ff3355" strokeWidth={1.2} />
+              <line x1={0} y1={-13} x2={0} y2={13} stroke="#ff3355" strokeWidth={1.2} />
+              <circle cx={0} cy={0} r={4} fill="#ff3355">
+                <animate attributeName="opacity" values="1;0.3;1" dur="1.1s" repeatCount="indefinite" />
+              </circle>
+              <rect x={10} y={-9} width={mapMark.ip.length * 4.3 + 20} height={16} fill="#0b0d12" stroke="#ff3355" strokeWidth={0.6} />
+              <text x={16} y={2} fill="#ff3355" fontSize={8} className="font-mono" dominantBaseline="middle">
+                ⌁ {mapMark.ip} · ttl=0
+              </text>
+            </g>
+          )}
 
           {trace.active && liveRoute.length > 1 && (() => {
             // Investigator dot crawls *backwards* through the bounce route

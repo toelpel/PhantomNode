@@ -8,7 +8,11 @@ import type {
   TraceState,
   WorldServer,
 } from '../types/network';
-import { WORLD_SERVERS, getServerById } from '../data/servers';
+import {
+  WORLD_SERVERS,
+  getServerById,
+  publishRuntimeServers,
+} from '../data/servers';
 import { NPC_COLORS, NPC_HANDLES } from '../data/npc';
 import { TraceEngine } from '../engine/TraceEngine';
 import {
@@ -183,19 +187,38 @@ interface NetworkState {
    * map looks exactly as it did before. The mark is what is still there when
    * the player can see again.
    *
-   * `rabbit` — the host the rain surfaced. `echo` — the address that answered
-   * `ping` with a hop count of zero, which reveals nothing and unlocks nothing;
-   * it just sits on the map being wrong for a while.
+   * `rabbit` — the host the rain surfaced. It attaches to that host's node,
+   * which `matrix` has just made visible, so it draws on a real named card.
+   *
+   * `echo` — the address that answered `ping` with a hop count of zero. It
+   * reveals nothing and unlocks nothing, so it deliberately does NOT sit on a
+   * server: it is a free-floating anomaly with its own `pos`, an intruder in
+   * your known space rather than a host on the wire. (A host that isn't
+   * discovered has no visible node, so an echo pinned to a `serverId` would
+   * have had nothing to draw on — which is exactly the bug this shape fixes.)
    *
    * Deliberately not persisted: it is a moment, and a moment restored from disk
    * is a haunting.
    */
   mapMark:
-    | { ip: string; serverId: string | null; kind: 'rabbit' | 'echo'; untilTick: number }
+    | {
+        ip: string;
+        serverId: string | null;
+        kind: 'rabbit' | 'echo';
+        untilTick: number;
+        /** World position for a free-floating mark (echo). Absent for rabbit. */
+        pos?: { x: number; y: number };
+      }
     | null;
   setMapMark: (
     mark:
-      | { ip: string; serverId: string | null; kind: 'rabbit' | 'echo'; untilTick: number }
+      | {
+          ip: string;
+          serverId: string | null;
+          kind: 'rabbit' | 'echo';
+          untilTick: number;
+          pos?: { x: number; y: number };
+        }
       | null,
   ) => void;
   /** Retire the mark once its window closes. Called from the game tick. */
@@ -1490,6 +1513,23 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
     return c;
   },
 }));
+
+// Publish the live server list to data/servers so getServerById() can resolve
+// procgen nodes (cloud/IoT/exchange) that only ever exist at runtime. Without
+// this the hack UI, phishing and cold-approach overlays all resolved their
+// target from the hand-placed WORLD_SERVERS only, found nothing for a spawned
+// node, and rendered against a missing server while the trace — computed by the
+// engine from the *live* store — kept climbing. Kept in sync on every change to
+// the servers reference (hardening, logs, spawns, load, reset); the reference
+// guard keeps this off the hot per-tick path.
+publishRuntimeServers(useNetworkStore.getState().servers);
+let lastPublishedServers = useNetworkStore.getState().servers;
+useNetworkStore.subscribe((state) => {
+  if (state.servers !== lastPublishedServers) {
+    lastPublishedServers = state.servers;
+    publishRuntimeServers(state.servers);
+  }
+});
 
 /** Nudge a host one security notch tighter, capped at mil-grade. */
 function bumpSecurity(level: SecurityLevel): SecurityLevel {

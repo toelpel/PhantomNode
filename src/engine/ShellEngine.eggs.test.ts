@@ -163,12 +163,24 @@ describe('world consequences', () => {
     expect(mark!.untilTick - useGameStore.getState().clock.tick).toBeGreaterThan(100);
   });
 
-  it('ping marks a ttl=0 address on the map with a bounded window', () => {
+  it('ping marks a ttl=0 anomaly on the map with a bounded window', () => {
     gateway('ping');
     const echo = useNetworkStore.getState().mapMark;
     expect(echo).not.toBeNull();
+    expect(echo!.kind).toBe('echo');
+    expect(echo!.pos).toBeTruthy();
     expect(echo!.untilTick).toBeGreaterThan(useGameStore.getState().clock.tick);
     expect(text('ping')).toContain('ttl=0');
+  });
+
+  it('quotes the marked address in the ping output rather than a stale null', () => {
+    // The command reads the mark fresh — `land` sets it and zustand hands back
+    // a new state object, so the outer snapshot would be the previous value.
+    const out = gateway('ping');
+    const echo = useNetworkStore.getState().mapMark!;
+    const ttlLine = out.lines.find((l) => l.text.includes('ttl=0'));
+    expect(ttlLine?.text).toContain(echo.ip);
+    expect(ttlLine?.text).not.toContain('???');
   });
 
   it('elbereth raises a ward and refuses to stack it', () => {
