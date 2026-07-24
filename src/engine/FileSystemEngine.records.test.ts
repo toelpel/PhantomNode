@@ -84,3 +84,35 @@ describe('FileSystemEngine — records surfaced on database hosts', () => {
     expect(FileSystemEngine.targetFileFor(srv('corp-helix'), 'x')?.subject).toBeTruthy();
   });
 });
+
+describe('FileSystemEngine — LLM-authored record prose (slice 5)', () => {
+  it('falls back to the structured record when the pool has no body', () => {
+    // Default pool is empty for record_* bases → no preamble, structured render.
+    const recs = FileSystemEngine.recordFilesFor(srv('db-civil'), 'civil', {});
+    expect(recs.length).toBeGreaterThan(0);
+    for (const f of recs.slice(0, 5)) {
+      expect(f.contents).toContain('CIVIL REGISTRY RECORD');
+      expect(f.contents).not.toContain('{{'); // no un-substituted placeholder
+    }
+  });
+
+  it('dresses the record with an authored body when the pool has one', () => {
+    const pop = getPopulation();
+    const person = pop.identities[0]!;
+    const recs = FileSystemEngine.recordFilesFor(srv('db-civil'), 'civil', {
+      government: [
+        {
+          templateBase: 'record_civil',
+          body: 'DOSSIER — flagged for review of {{SUBJECT}}.',
+          hash: 'test',
+        },
+      ],
+    });
+    const file = recs.find((f) => f.identityId === person.id)!;
+    // Authored preamble is present, {{SUBJECT}} substituted to the real name,
+    // and the structured fields still follow beneath it.
+    expect(file.contents).toContain(`review of ${person.name}`);
+    expect(file.contents).toContain('CIVIL REGISTRY RECORD');
+    expect(file.contents).not.toContain('{{');
+  });
+});

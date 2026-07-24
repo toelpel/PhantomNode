@@ -8,6 +8,7 @@ import type {
   FinancialRecord,
 } from '../types/identity';
 import { PLACEHOLDER_RE } from '../types/fileContent';
+import type { FileContentPool } from '../types/fileContent';
 import { FILE_CONTENT_POOL } from '../data/fileContentPool.generated';
 import { mulberry32, hashString } from './rng';
 import { TRACKS } from '../data/tracks';
@@ -708,28 +709,57 @@ function renderFinancialRecord(
 }
 
 /**
+ * An optional LLM-authored preamble that dresses a record, drawn from the Phase
+ * 5.9 pool under the synthetic template base `record_<kind>`. The structured
+ * fields are still engine-rendered below it; the pool only adds flavour prose,
+ * and the subject-of-record stays engine-injected. Empty pool → no preamble, so
+ * the game reads fine with or without a generated pool.
+ */
+function recordPreamble(
+  serverType: ServerType,
+  kind: RecordKind,
+  subject: string,
+  rng: Rng,
+  pool: FileContentPool,
+): string {
+  const bodies = (pool[serverType] ?? []).filter(
+    (b) => b.templateBase === `record_${kind}`,
+  );
+  if (bodies.length === 0) return '';
+  return substitutePlaceholders(pick(rng, bodies).body, { subject, rng }) + `\n\n${rule()}\n`;
+}
+
+/**
  * The record files a database / bank host surfaces. Deterministic: it reads the
  * live seeded population, so the same host shows the same records across a
  * session. Financial records are scoped to the account-holders of THIS bank.
+ * The `pool` seam defaults to the generated content pool; tests inject their own.
  */
-function recordFilesFor(server: WorldServer, kind: RecordKind): ServerFile[] {
+function recordFilesFor(
+  server: WorldServer,
+  kind: RecordKind,
+  pool: FileContentPool = FILE_CONTENT_POOL,
+): ServerFile[] {
   const pop = getPopulation();
   const nameOf = (id: string) => pop.byId.get(id)?.name ?? '[unknown]';
   const files: ServerFile[] = [];
   for (const person of pop.identities) {
-    let contents: string | null = null;
+    let body: string | null = null;
     if (kind === 'civil') {
-      contents = renderCivilRecord(person.name, pop.civil(person.id)!);
+      body = renderCivilRecord(person.name, pop.civil(person.id)!);
     } else if (kind === 'criminal') {
-      contents = renderCriminalRecord(person.name, pop.criminal(person.id)!);
+      body = renderCriminalRecord(person.name, pop.criminal(person.id)!);
     } else if (kind === 'academic') {
-      contents = renderAcademicRecord(person.name, pop.academic(person.id)!);
+      body = renderAcademicRecord(person.name, pop.academic(person.id)!);
     } else if (kind === 'financial') {
       const fin = pop.financial(person.id)!;
       if (fin.bankServerId !== server.id) continue; // only this bank's holders
-      contents = renderFinancialRecord(server, person.name, fin, nameOf);
+      body = renderFinancialRecord(server, person.name, fin, nameOf);
     }
-    if (contents === null) continue;
+    if (body === null) continue;
+    // A per-record seeded rng keeps the pool pick + decoy substitution stable.
+    const rng = mulberry32(hashString(`${person.id}:${kind}:rec`));
+    const contents = recordPreamble(server.type, kind, person.name, rng, pool) + body;
     files.push({
       name: `${slug(person.name)}_${person.id.slice(-4)}.rec`,
       sizeKb: 2,
@@ -848,6 +878,16 @@ export const FileSystemEngine = {
   findFile(server: WorldServer, name: string): ServerFile | undefined {
     const lower = name.toLowerCase();
     return this.filesFor(server).find((f) => f.name.toLowerCase() === lower);
+  },
+
+  /** The record files a database/bank host surfaces. Exposed for tests that
+   *  inject a custom content pool; production reads the generated pool. */
+  recordFilesFor(
+    server: WorldServer,
+    kind: RecordKind,
+    pool?: FileContentPool,
+  ): ServerFile[] {
+    return recordFilesFor(server, kind, pool);
   },
 
   /**

@@ -11,9 +11,25 @@ import type { ContentSpec } from '../engine/FileContentGen';
  * types fall back to the templates until/unless the pool is extended.
  */
 const BASES: Record<string, string[]> = {
-  bank: ['account_balance', 'wire_transfers', 'audit_q3', 'beneficiary'],
-  government: ['classified_index', 'surveillance_q3', 'personnel'],
-  academic: ['student_records', 'thesis_draft', 'grades_2026', 'disciplinary'],
+  // `record_*` bases dress the identity-graph records surfaced on the global
+  // database / bank hosts (FileSystemEngine.recordPreamble). The structured
+  // fields stay engine-rendered; a pool body only adds flavour prose above them,
+  // and may reference the record via {{SUBJECT}}. Empty pool → no preamble.
+  bank: ['account_balance', 'wire_transfers', 'audit_q3', 'beneficiary', 'record_financial'],
+  government: [
+    'classified_index',
+    'surveillance_q3',
+    'personnel',
+    'record_civil',
+    'record_criminal',
+  ],
+  academic: [
+    'student_records',
+    'thesis_draft',
+    'grades_2026',
+    'disciplinary',
+    'record_academic',
+  ],
   corporate: ['employee_records', 'executive_contracts', 'rd_phase4', 'payroll_q3'],
   isp: ['routing_table', 'session_log', 'peer_handshake'],
   darknet: ['drop_manifest', 'broker_ledger', 'ghost_routes', 'safe_keys'],

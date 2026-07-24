@@ -110,3 +110,22 @@ npm run gen:files -- --only bank
 
 Cost scales down with the smaller batch (a single sector is a few templates,
 well under a dollar).
+
+## Identity-record prose (`record_*` templates)
+
+The identity graph's records (civil / criminal / academic / financial) surfaced
+on the global-database and bank hosts can carry an optional LLM-authored
+*preamble* above their engine-rendered structured fields. These live in
+`data/contentSpecs.ts` as extra template bases:
+
+- `record_civil`, `record_criminal` under `government`
+- `record_academic` under `academic`
+- `record_financial` under `bank`
+
+They generate exactly like any other template. The structured record fields
+(SSN, convictions, balance, …) and the subject-of-record stay **engine-injected**
+— a pool body only adds flavour prose and may reference the record via
+`{{SUBJECT}}`. With an empty pool (the shipped default) records render with no
+preamble, so the game plays fine before any generation run.
+
+Regenerate just these with, e.g., `npm run gen:files -- --only government,academic,bank`.
