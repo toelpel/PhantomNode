@@ -12,6 +12,8 @@ import type { Faction, StockTicker } from '../types/game';
 import type { StolenAsset } from '../types/loot';
 import type { Credential, PhishPretext } from '../types/phishing';
 import type { ColdImage, ColdJob, ColdPayout, PayoutKind } from '../types/cold';
+import type { CapturedRecord } from '../types/intel';
+import type { RecordKind } from '../types/identity';
 import { ColdEngine, IMAGE_PULL_HEAT, NOISE_BURN_HEAT, COLD_JOB_CAP } from '../engine/ColdEngine';
 import { SOFTWARE_CATALOG, STARTER_SOFTWARE_IDS, getSoftwareById } from '../data/software';
 import {
@@ -182,6 +184,19 @@ interface PlayerState {
    * image itself is regenerated from (server id, world seed) on demand, per
    * §10 "save the seed, not the output". Persisted.
    */
+  /**
+   * Captured Intel — the seen set of identity records the player has read. We
+   * persist the KEYS (identityId + kind + host); the dossier content is
+   * re-derived from IdentityEngine at render. Idempotent by (identityId, kind).
+   */
+  capturedIntel: CapturedRecord[];
+  /** Remember an identity record the player just read. First-seen tick wins. */
+  captureRecord: (
+    identityId: string,
+    kind: RecordKind,
+    serverId: string,
+    tick: number,
+  ) => void;
   coldImages: ColdImage[];
   /** Pull an image of a target. Costs heat, never trace. Idempotent per host. */
   pullColdImage: (serverId: string, currentTick: number) => ColdImage;
@@ -383,6 +398,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
   pretextFlags: [],
   coldImages: [],
   coldJobs: [],
+  capturedIntel: [],
   coldPayouts: [],
 
   gainMastery: (category, targetSecurity, perfect) => {
@@ -630,6 +646,21 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
   },
 
   hasTrack: (id) => get().unlockedTrackIds.includes(id),
+
+  captureRecord: (identityId, kind, serverId, tick) => {
+    // Idempotent by (identityId, kind): re-reading a record you've already seen
+    // never duplicates it and never overwrites the first-seen tick/host.
+    if (
+      get().capturedIntel.some(
+        (r) => r.identityId === identityId && r.kind === kind,
+      )
+    ) {
+      return;
+    }
+    set((s) => ({
+      capturedIntel: [...s.capturedIntel, { identityId, kind, serverId, tick }],
+    }));
+  },
 
   sellAsset: (id) => {
     const asset = get().vault.find((a) => a.id === id);
@@ -972,6 +1003,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
       pretextFlags: [],
       coldImages: [],
       coldJobs: [],
+      capturedIntel: [],
       coldPayouts: [],
     });
   },

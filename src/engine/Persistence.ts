@@ -97,6 +97,8 @@ interface SaveBlob {
     coldImages?: ReturnType<typeof usePlayerStore.getState>['coldImages'];
     /** Reconstructions in progress. Absent on pre-part-3 saves. */
     coldJobs?: ReturnType<typeof usePlayerStore.getState>['coldJobs'];
+    /** Captured Intel seen set. Absent on pre-Intel saves. */
+    capturedIntel?: ReturnType<typeof usePlayerStore.getState>['capturedIntel'];
     /** Banked non-login cold-approach doors. Absent on pre-part-2 saves. */
     coldPayouts?: ReturnType<typeof usePlayerStore.getState>['coldPayouts'];
   };
@@ -244,6 +246,7 @@ function snapshot(): SaveBlob {
       pretextFlags: player.pretextFlags,
       coldImages: player.coldImages,
       coldJobs: player.coldJobs,
+      capturedIntel: player.capturedIntel,
       coldPayouts: player.coldPayouts,
     },
     network: {
@@ -373,6 +376,7 @@ function restore(blob: AnyBlob): void {
     pretextFlags: blob.player.pretextFlags ?? [],
     coldImages: blob.player.coldImages ?? [],
     coldJobs: blob.player.coldJobs ?? [],
+    capturedIntel: blob.player.capturedIntel ?? [],
     coldPayouts: blob.player.coldPayouts ?? [],
   });
   // Republish the rap sheet to the file system (setState doesn't run the store

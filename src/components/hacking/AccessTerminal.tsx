@@ -185,8 +185,28 @@ export function AccessTerminal() {
     activeMission?.type === 'frame_user' &&
     !!activeMission.frameTarget &&
     target?.id === 'db-criminal';
+  // Reading an identity record remembers it in Captured Intel — the honest
+  // "what I've seen" semantic. Idempotent, so a second peek is a no-op.
+  const captureIfRecord = (file: ServerFile) => {
+    if (file.identityId && file.recordKind) {
+      usePlayerStore
+        .getState()
+        .captureRecord(
+          file.identityId,
+          file.recordKind,
+          target.id,
+          useGameStore.getState().clock.tick,
+        );
+    }
+  };
+
   const togglePeek = (name: string) => {
     SoundEngine.keyThock?.();
+    const opening = !peeked.has(name);
+    if (opening) {
+      const file = files.find((f) => f.name === name);
+      if (file) captureIfRecord(file);
+    }
     setSeenPeeks((prev) => (prev.has(name) ? prev : new Set(prev).add(name)));
     setPeeked((prev) => {
       const next = new Set(prev);
@@ -415,6 +435,8 @@ export function AccessTerminal() {
   // problem: the asset is forged straight from the file the player picked.
   const grabFile = (file: ServerFile) => {
     SoundEngine.uiClick();
+    // Stealing a record reads it too — remember it in Captured Intel.
+    captureIfRecord(file);
     // A music release branches out BEFORE the verb check. It is not the
     // contracted deed and never counts as a wrong one — it is a thing you
     // took because you wanted it, which is the whole point of it existing.
