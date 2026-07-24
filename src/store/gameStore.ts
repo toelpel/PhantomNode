@@ -329,6 +329,8 @@ export const useGameStore = create<GameState>((set, get) => ({
     // A captured system image stops matching the live host after a while. It
     // goes quietly: the whole point of the cold approach is that nothing is
     // hurrying you, so this is a shelf life rather than a deadline.
+    // Banked cold-approach doors rotate on the same clock as credentials.
+    player.pruneStaleColdPayouts(nextTick);
     const aged = player.pruneStaleColdImages(nextTick);
     if (aged.length > 0) {
       ui.pushToast({

@@ -12,7 +12,6 @@ import {
   NOISE_BURN,
   NOISE_THRESHOLDS,
 } from '../../engine/ColdEngine';
-import { CREDENTIAL_ROTATE_TICKS } from '../../engine/PhishingEngine';
 import { useShellCompletion } from '../../hooks/useShellCompletion';
 import type { SystemImage } from '../../types/cold';
 
@@ -238,23 +237,17 @@ export function ColdApproach() {
       if (cold?.exploit) {
         const chain = image.chain;
         const outcome = ColdEngine.outcomeFor(chain, live.found);
-        const kind = image.payoutKind;
-        // Slice 1 wires the `auth` door only: every chain banks the login, and
-        // the payout kind is declared and shown. The `proxy` and `file` doors
-        // get their own consume sites in #145 / #146; until then those chains
-        // fall back to the login, so nothing is broken — only not yet special.
-        player.addCredential({
-          serverId: targetId,
-          quality: outcome.quality,
-          rotatesAtTick: useGameStore.getState().clock.tick + CREDENTIAL_ROTATE_TICKS,
-          coldSourceId: `cold:${targetId}`,
-        });
+        const now = useGameStore.getState().clock.tick;
+        // `file` still falls back to the login until its consume site lands in
+        // #146; `auth` and `proxy` are wired. The bank enforces the one-door rule.
+        const kind = image.payoutKind === 'file' ? 'auth' : image.payoutKind;
+        player.bankColdExploit(targetId, kind, outcome.quality, now);
         player.discardColdImage(targetId);
         SoundEngine.missionComplete();
         useUIStore.getState().pushToast({
           kind: 'success',
           title: outcome.tier === 'full' ? 'EXPLOIT BUILT' : 'PARTIAL EXPLOIT',
-          body: `${outcome.found}/${outcome.total} flaws chained on ${server.name} — opens ${ColdEngine.payoutTag(kind)}.`,
+          body: `${outcome.found}/${outcome.total} flaws chained on ${server.name} — opens ${ColdEngine.payoutTag(image.payoutKind)}.`,
           ttl: 7000,
         });
         close();

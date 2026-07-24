@@ -1,5 +1,6 @@
 import { beforeEach, describe, it, expect } from 'vitest';
 import { usePlayerStore } from './playerStore';
+import { CREDENTIAL_ROTATE_TICKS } from '../engine/PhishingEngine';
 import {
   ColdEngine,
   IMAGE_PULL_HEAT,
@@ -141,6 +142,82 @@ describe('playerStore — a cold credential is just a credential', () => {
       coldSourceId: 'cold:corp-a',
     });
     expect(player().isMaintainerPhished('corp-a', 100)).toBe(true);
+  });
+});
+
+describe('playerStore — banked exploit doors (one door per image)', () => {
+  beforeEach(() => {
+    usePlayerStore.setState({ coldImages: [], coldPayouts: [], credentials: [], heat: 0 });
+  });
+
+  it('an auth door lands as a cold credential, not a payout', () => {
+    player().bankColdExploit('corp-a', 'auth', 1, 100);
+    expect(player().credentialFor('corp-a')?.coldSourceId).toBe('cold:corp-a');
+    expect(player().coldPayoutFor('corp-a', 100)).toBeUndefined();
+  });
+
+  it('a proxy door lands as a payout, not a credential', () => {
+    player().bankColdExploit('corp-a', 'proxy', 1, 100);
+    const p = player().coldPayoutFor('corp-a', 100);
+    expect(p).toMatchObject({ serverId: 'corp-a', kind: 'proxy', quality: 1 });
+    expect(player().credentialFor('corp-a')).toBeUndefined();
+  });
+
+  it('a file door carries its detail', () => {
+    player().bankColdExploit('corp-a', 'file', 0.5, 100, 'ledger_2027.db');
+    expect(player().coldPayoutFor('corp-a', 100)).toMatchObject({
+      kind: 'file',
+      detail: 'ledger_2027.db',
+    });
+  });
+
+  it('banking any door for a server clears every other door it held', () => {
+    // The one-door rule, enforced at the single point it can break. Generation
+    // can't actually produce two kinds for one server (the door is fixed per
+    // run), so this is the belt-and-suspenders guard, asserted directly.
+    player().bankColdExploit('corp-a', 'auth', 1, 100);
+    player().bankColdExploit('corp-a', 'proxy', 1, 100);
+    expect(player().credentialFor('corp-a')).toBeUndefined();
+    expect(player().coldPayoutFor('corp-a', 100)?.kind).toBe('proxy');
+
+    player().bankColdExploit('corp-a', 'file', 1, 100, 'x.db');
+    expect(player().coldPayouts.filter((p) => p.serverId === 'corp-a')).toHaveLength(1);
+    expect(player().coldPayoutFor('corp-a', 100)?.kind).toBe('file');
+  });
+
+  it('a phished credential for the same server is left alone', () => {
+    // The one-door rule is scoped to COLD doors. A credential the player
+    // phished is a different approach and must survive.
+    player().addCredential({ serverId: 'corp-a', quality: 0.5 });
+    player().bankColdExploit('corp-a', 'proxy', 1, 100);
+    expect(player().credentialFor('corp-a')?.quality).toBe(0.5);
+    expect(player().coldPayoutFor('corp-a', 100)?.kind).toBe('proxy');
+  });
+
+  it('consuming a payout removes it', () => {
+    player().bankColdExploit('corp-a', 'proxy', 1, 100);
+    expect(player().consumeColdPayout('corp-a')?.kind).toBe('proxy');
+    expect(player().coldPayoutFor('corp-a', 100)).toBeUndefined();
+  });
+
+  it('a payout rotates on the credential clock', () => {
+    player().bankColdExploit('corp-a', 'proxy', 1, 100);
+    // Fresh right up to the rotation tick, cold after.
+    expect(player().coldPayoutFor('corp-a', 100 + CREDENTIAL_ROTATE_TICKS - 1)).toBeDefined();
+    const dropped = player().pruneStaleColdPayouts(100 + CREDENTIAL_ROTATE_TICKS);
+    expect(dropped).toEqual(['corp-a']);
+    expect(player().coldPayouts).toHaveLength(0);
+  });
+
+  it('a stale payout no longer resolves via the fresh lookup', () => {
+    player().bankColdExploit('corp-a', 'proxy', 1, 100);
+    expect(player().coldPayoutFor('corp-a', 100 + CREDENTIAL_ROTATE_TICKS + 5)).toBeUndefined();
+  });
+
+  it('a new identity keeps no payouts', () => {
+    player().bankColdExploit('corp-a', 'proxy', 1, 100);
+    player().resetAll();
+    expect(player().coldPayouts).toEqual([]);
   });
 });
 

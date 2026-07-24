@@ -149,6 +149,22 @@ export interface ColdImage {
   spent?: boolean;
 }
 
+/**
+ * A banked non-login exploit — the `proxy` or `file` door. The `auth` door is
+ * a `Credential` and lives with the others in `playerStore.credentials`; these
+ * two are their own state. Perishable on the credential clock, one per server.
+ */
+export interface ColdPayout {
+  serverId: string;
+  kind: Exclude<PayoutKind, 'auth'>;
+  /** 0..1 — how complete the chain was; scales how much the door opens. */
+  quality: number;
+  /** Kind-specific detail: the target file name for `file`; unused for `proxy`. */
+  detail?: string;
+  /** Game-tick the intel goes cold, on the same clock as a credential. */
+  rotatesAtTick?: number;
+}
+
 export type ColdTier = 'fail' | 'partial' | 'full';
 
 export interface ColdOutcome {

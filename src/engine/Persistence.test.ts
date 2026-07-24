@@ -323,6 +323,32 @@ describe('save/load round-trip fidelity', () => {
     ]);
   });
 
+  it('carries a banked exploit door and clears it on a new-part save gap', () => {
+    usePlayerStore.setState({
+      coldPayouts: [
+        { serverId: 'corp-vantage', kind: 'proxy', quality: 1, rotatesAtTick: 9999 },
+      ],
+    });
+    const id = Persistence.createSlot('Has a foldout');
+    usePlayerStore.setState({ coldPayouts: [] });
+    expect(Persistence.load(id)).toBe(true);
+    expect(usePlayerStore.getState().coldPayouts).toEqual([
+      { serverId: 'corp-vantage', kind: 'proxy', quality: 1, rotatesAtTick: 9999 },
+    ]);
+  });
+
+  it('loads a pre-part-2 save with no exploit doors held', () => {
+    const id = Persistence.createSlot('Old save');
+    const raw = JSON.parse(storage.getItem(`phantomnode_slot_v2_${id}`)!);
+    delete raw.player.coldPayouts;
+    storage.setItem(`phantomnode_slot_v2_${id}`, JSON.stringify(raw));
+    usePlayerStore.setState({
+      coldPayouts: [{ serverId: 'x', kind: 'file', quality: 1 }],
+    });
+    expect(Persistence.load(id)).toBe(true);
+    expect(usePlayerStore.getState().coldPayouts).toEqual([]);
+  });
+
   it('loads a pre-cold-approach save with no images held', () => {
     const id = Persistence.createSlot('Old save');
     const raw = JSON.parse(storage.getItem(`phantomnode_slot_v2_${id}`)!);

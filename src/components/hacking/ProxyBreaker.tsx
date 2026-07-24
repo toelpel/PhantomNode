@@ -98,14 +98,33 @@ export function ProxyBreaker() {
   const allDone = layerCount === 0 || currentLayer >= layerCount;
 
   const mastery = usePlayerStore((s) => s.mastery.proxy_bypass);
-  // How many code positions the tool + muscle memory pre-decode for you.
+
+  // A perimeter foldout from a Cold Approach (the `proxy` door) pre-decodes
+  // extra positions. Read once at mount and consumed when the phase resolves,
+  // mirroring how PasswordCracker reads and consumes a phished credential.
+  const [foldout] = useState(() => {
+    if (!target) return undefined;
+    const p = usePlayerStore
+      .getState()
+      .coldPayoutFor(target.id, useNetworkStore.getState().currentTick);
+    return p?.kind === 'proxy' ? p : undefined;
+  });
+  const foldoutConsumedRef = useRef(false);
+  // Full foldout decodes two positions, a partial one. The MAX_PRESOLVE cap
+  // below still guarantees ≥2 positions are left to solve by hand, so even a
+  // full foldout never auto-passes the layer (M4: how you play, never whether).
+  const foldoutDecode = foldout ? Math.max(1, Math.round(foldout.quality * 2)) : 0;
+
+  // How many code positions the tool + muscle memory + a foldout pre-decode.
   const preSolved = useMemo(
     () =>
       Math.min(
         MAX_PRESOLVE,
-        Math.max(0, version - 2) + MasteryEngine.proxyPreSolveBonus(mastery),
+        Math.max(0, version - 2) +
+          MasteryEngine.proxyPreSolveBonus(mastery) +
+          foldoutDecode,
       ),
-    [version, mastery],
+    [version, mastery, foldoutDecode],
   );
   const eligibility = useMemo(
     () =>
@@ -214,10 +233,16 @@ export function ProxyBreaker() {
             errorsRef.current === 0,
           );
       }
+      // Spend the foldout here, once the layers are actually cleared — a bailed
+      // connection keeps it, exactly like the auth credential.
+      if (foldout && target && !foldoutConsumedRef.current) {
+        foldoutConsumedRef.current = true;
+        usePlayerStore.getState().consumeColdPayout(target.id);
+      }
       const t = setTimeout(() => setPhase('password'), 400);
       return () => clearTimeout(t);
     }
-  }, [allDone, autopilot, layerCount, setPhase, target]);
+  }, [allDone, autopilot, layerCount, setPhase, target, foldout]);
 
   if (!target) return null;
 
@@ -232,6 +257,9 @@ export function ProxyBreaker() {
             <>
               {' '}
               · <span className="text-primary">{preSolved}</span> pre-decoded
+              {foldout && (
+                <span className="text-accent"> (cold-approach exploit)</span>
+              )}
             </>
           )}{' '}
           · tool:{' '}

@@ -10,7 +10,7 @@ import { LoadoutEngine } from '../engine/LoadoutEngine';
 import type { Faction, StockTicker } from '../types/game';
 import type { StolenAsset } from '../types/loot';
 import type { Credential, PhishPretext } from '../types/phishing';
-import type { ColdImage } from '../types/cold';
+import type { ColdImage, ColdPayout, PayoutKind } from '../types/cold';
 import { ColdEngine, IMAGE_PULL_HEAT, NOISE_BURN_HEAT } from '../engine/ColdEngine';
 import { SOFTWARE_CATALOG, STARTER_SOFTWARE_IDS, getSoftwareById } from '../data/software';
 import {
@@ -21,7 +21,7 @@ import {
 } from '../data/stocks';
 import { MasteryEngine } from '../engine/MasteryEngine';
 import { RequirementsEngine } from '../engine/RequirementsEngine';
-import { PhishingEngine } from '../engine/PhishingEngine';
+import { PhishingEngine, CREDENTIAL_ROTATE_TICKS } from '../engine/PhishingEngine';
 import { useUIStore } from './uiStore';
 import { useNetworkStore } from './networkStore';
 
@@ -181,6 +181,31 @@ interface PlayerState {
   discardColdImage: (serverId: string) => void;
   /** Drop images the host has since moved on from; returns the ids dropped. */
   pruneStaleColdImages: (currentTick: number) => string[];
+  /**
+   * Non-login exploits (the `proxy` / `file` doors) banked from a finished
+   * Cold Approach. The `auth` door is a credential and lives in `credentials`.
+   * Perishable on the credential clock. Persisted.
+   */
+  coldPayouts: ColdPayout[];
+  /**
+   * Bank a finished exploit. Enforces the one-door rule at the single point it
+   * can be broken: banking any door for a server first clears every other cold
+   * door (credential or payout) for that server. `auth` lands as a credential;
+   * `proxy` / `file` land as a ColdPayout.
+   */
+  bankColdExploit: (
+    serverId: string,
+    kind: PayoutKind,
+    quality: number,
+    currentTick: number,
+    detail?: string,
+  ) => void;
+  /** Non-consuming lookup of a fresh non-login door for a server. */
+  coldPayoutFor: (serverId: string, currentTick: number) => ColdPayout | undefined;
+  /** Take + remove a non-login door (consumed at its minigame). */
+  consumeColdPayout: (serverId: string) => ColdPayout | undefined;
+  /** Rotate out aged cold payouts; returns the server ids that just went cold. */
+  pruneStaleColdPayouts: (currentTick: number) => string[];
   /** Set the tool kit for the next hack (picker), or null to fall back to default. */
   setPendingLoadout: (loadout: LoadoutEntry[] | null) => void;
   /** Best-affordable default kit for the current software + hardware. */
@@ -302,6 +327,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
   unlockedTrackIds: [],
   pretextFlags: [],
   coldImages: [],
+  coldPayouts: [],
 
   gainMastery: (category, targetSecurity, perfect) => {
     const prev = get().mastery[category];
@@ -682,6 +708,55 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
     return stale.map((i) => i.serverId);
   },
 
+  bankColdExploit: (serverId, kind, quality, currentTick, detail) => {
+    const rotatesAtTick = currentTick + CREDENTIAL_ROTATE_TICKS;
+    // The one-door rule, enforced at the single place it could break: whatever
+    // door this server opens, it replaces every other door already held for it.
+    set((s) => ({
+      credentials: s.credentials.filter(
+        (c) => !(c.serverId === serverId && c.coldSourceId),
+      ),
+      coldPayouts: s.coldPayouts.filter((p) => p.serverId !== serverId),
+    }));
+    if (kind === 'auth') {
+      get().addCredential({
+        serverId,
+        quality,
+        rotatesAtTick,
+        coldSourceId: `cold:${serverId}`,
+      });
+      return;
+    }
+    set((s) => ({
+      coldPayouts: [...s.coldPayouts, { serverId, kind, quality, detail, rotatesAtTick }],
+    }));
+  },
+
+  coldPayoutFor: (serverId, currentTick) =>
+    get().coldPayouts.find(
+      (p) => p.serverId === serverId && PhishingEngine.credentialFresh(p, currentTick),
+    ),
+
+  consumeColdPayout: (serverId) => {
+    const payout = get().coldPayouts.find((p) => p.serverId === serverId);
+    if (!payout) return undefined;
+    set((s) => ({ coldPayouts: s.coldPayouts.filter((p) => p.serverId !== serverId) }));
+    return payout;
+  },
+
+  pruneStaleColdPayouts: (currentTick) => {
+    const stale = get().coldPayouts.filter(
+      (p) => !PhishingEngine.credentialFresh(p, currentTick),
+    );
+    if (stale.length === 0) return [];
+    set((s) => ({
+      coldPayouts: s.coldPayouts.filter((p) =>
+        PhishingEngine.credentialFresh(p, currentTick),
+      ),
+    }));
+    return stale.map((p) => p.serverId);
+  },
+
   setPendingLoadout: (loadout) => set({ pendingLoadout: loadout }),
 
   defaultLoadout: () =>
@@ -755,5 +830,6 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
       unlockedTrackIds: [],
       pretextFlags: [],
       coldImages: [],
+      coldPayouts: [],
     }),
 }));
