@@ -794,7 +794,12 @@ function runCold(
           line(`  ${link.fact}`, 'primary'),
           ...(link.yields
             ? [line(`  lead: ${link.yields}  → try \`grep ${link.yields} /\``, 'accent')]
-            : [line('  that is the login. `exploit` to build it.', 'accent')]),
+            : [
+                line(
+                  `  that is the last flaw — it opens ${ColdEngine.payoutTag(image.payoutKind)}. \`exploit\` to build it.`,
+                  'accent',
+                ),
+              ]),
         ],
         cold: { noise, read: true, banked: link.id },
       };
@@ -951,16 +956,26 @@ function runCold(
     case 'evidence':
     case 'notes': {
       const out = ColdEngine.outcomeFor(image.chain, found);
+      // The door this chain opens is a property of the image, known before you
+      // read a single file — so it heads the readout even when empty.
+      const doorLine = line(
+        `door: this chain opens ${ColdEngine.payoutLabel(image.payoutKind)}`,
+        'accent',
+      );
       if (found.length === 0) {
         return {
           lines: [
+            doorLine,
             line(`0 / ${out.total} flaws logged`, 'muted'),
             line('Start where the host advertises itself: `netstat`, `ps`, then', 'muted'),
             line('`ls` whatever they point at.', 'muted'),
           ],
         };
       }
-      const lines: ShellLine[] = [line(`${out.found} / ${out.total} flaws logged`, 'accent')];
+      const lines: ShellLine[] = [
+        doorLine,
+        line(`${out.found} / ${out.total} flaws logged`, 'accent'),
+      ];
       for (const l of image.chain) {
         if (!found.includes(l.id)) continue;
         lines.push(line(`  ◈ ${l.label}  (${l.path})`, 'primary'));
@@ -982,8 +997,8 @@ function runCold(
       lines.push(
         line(
           out.tier === 'full'
-            ? '  chain complete — `exploit` to build the login.'
-            : `  \`exploit\` now would yield: ${out.tier.toUpperCase()}`,
+            ? `  chain complete — \`exploit\` to open ${ColdEngine.payoutTag(image.payoutKind)}.`
+            : `  \`exploit\` now would yield: ${out.tier.toUpperCase()} · ${ColdEngine.payoutTag(image.payoutKind)}`,
           out.tier === 'full' ? 'primary' : 'muted',
         ),
       );

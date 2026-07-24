@@ -238,7 +238,11 @@ export function ColdApproach() {
       if (cold?.exploit) {
         const chain = image.chain;
         const outcome = ColdEngine.outcomeFor(chain, live.found);
-        const cred = ColdEngine.finalCredential(chain);
+        const kind = image.payoutKind;
+        // Slice 1 wires the `auth` door only: every chain banks the login, and
+        // the payout kind is declared and shown. The `proxy` and `file` doors
+        // get their own consume sites in #145 / #146; until then those chains
+        // fall back to the login, so nothing is broken — only not yet special.
         player.addCredential({
           serverId: targetId,
           quality: outcome.quality,
@@ -250,10 +254,7 @@ export function ColdApproach() {
         useUIStore.getState().pushToast({
           kind: 'success',
           title: outcome.tier === 'full' ? 'EXPLOIT BUILT' : 'PARTIAL EXPLOIT',
-          body:
-            outcome.tier === 'full'
-              ? `${outcome.found}/${outcome.total} flaws chained — ${cred?.user ?? 'root'} on ${server.name}. Auth will fall.`
-              : `${outcome.found}/${outcome.total} flaws — a lesser account on ${server.name}. Auth will be easier, not free.`,
+          body: `${outcome.found}/${outcome.total} flaws chained on ${server.name} — opens ${ColdEngine.payoutTag(kind)}.`,
           ttl: 7000,
         });
         close();
@@ -319,6 +320,14 @@ export function ColdApproach() {
             </div>
           </div>
           <div className="flex items-center gap-3 shrink-0">
+            {/* The door this image opens — a property of the capture, known
+                before you read a file, so it sits in the masthead. */}
+            <span
+              title={`This chain opens ${ColdEngine.payoutLabel(image.payoutKind)}.`}
+              className="text-[10px] tracking-[0.25em] border border-accent/60 text-accent px-2 py-0.5"
+            >
+              ◈ {ColdEngine.payoutTag(image.payoutKind)}
+            </span>
             <span className="text-[10px] tracking-[0.25em] border border-primary/60 text-primary px-2 py-0.5">
               ⏻ NO TRACE
             </span>
