@@ -26,6 +26,8 @@ function stamp(tick: number): string {
 export function LogViewer() {
   const servers = useNetworkStore((s) => s.servers);
   const scrubServerLogs = useNetworkStore((s) => s.scrubServerLogs);
+  const overwriteServerLogs = useNetworkStore((s) => s.overwriteServerLogs);
+  const ownsLogForge = usePlayerStore((s) => !!s.hasSoftware('log_forge'));
   const tick = useGameStore((s) => s.clock.tick);
   const pushToast = useUIStore((s) => s.pushToast);
   const convictions = usePlayerStore((s) => s.convictions);
@@ -51,6 +53,20 @@ export function LogViewer() {
       title: 'LOGS SCRUBBED',
       body: `Your footprints on ${name} are gone. Host no longer on alert.`,
       ttl: 3000,
+    });
+  };
+
+  const handleOverwrite = (serverId: string, name: string) => {
+    SoundEngine.uiClick();
+    // A plausible decoy source — the blame lands on a bogus address (frame_user
+    // supplies a real target instead).
+    const decoy = `${41 + (serverId.length % 60)}.${serverId.length * 7 % 254}.0.${serverId.length % 254}`;
+    overwriteServerLogs(serverId, decoy);
+    pushToast({
+      kind: 'success',
+      title: 'LOGS OVERWRITTEN',
+      body: `Your prints on ${name} now point elsewhere. Survives an undelete — the blame is somebody else's.`,
+      ttl: 4000,
     });
   };
 
@@ -133,6 +149,16 @@ export function LogViewer() {
                         className="px-2 py-0.5 border border-accent text-accent hover:bg-accent hover:text-background text-[10px] tracking-widest"
                       >
                         SCRUB
+                      </button>
+                    )}
+                    {hasPrints && ownsLogForge && (
+                      <button
+                        type="button"
+                        onClick={() => handleOverwrite(server.id, server.name)}
+                        title="Overwrite the source instead of deleting — survives an elite pursuer's undelete and pins the blame on a decoy."
+                        className="px-2 py-0.5 border border-[#e0a020] text-[#e0a020] hover:brightness-125 text-[10px] tracking-widest"
+                      >
+                        OVERWRITE
                       </button>
                     )}
                   </div>

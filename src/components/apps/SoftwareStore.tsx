@@ -15,6 +15,7 @@ const CATEGORY_LABEL: Record<SoftwareCategory, string> = {
   proxy_bypass: 'PROXY',
   password_cracker: 'CRACKER',
   log_deleter: 'LOG',
+  log_forge: 'FORGE',
   trace_tracker: 'TRACE',
   ip_spoofer: 'SPOOF',
   file_copier: 'FILE',

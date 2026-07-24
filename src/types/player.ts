@@ -39,6 +39,7 @@ export type SoftwareCategory =
   | 'proxy_bypass'
   | 'password_cracker'
   | 'log_deleter'
+  | 'log_forge'
   | 'trace_tracker'
   | 'ip_spoofer'
   | 'file_copier'
