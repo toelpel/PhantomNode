@@ -21,6 +21,7 @@ import { useUIStore } from '../../store/uiStore';
 import { SECTOR_META, SECTOR_SIDE_CHANNELS } from '../../types/sector';
 import { SideChannelEngine } from '../../engine/SideChannelEngine';
 import { ScreenGraph, type ScreenId } from '../../engine/ScreenGraph';
+import { MonitorEngine, MONITOR_CATCH_TRACE } from '../../engine/MonitorEngine';
 import { ownerIdentityFor, getPopulation } from '../../engine/IdentityEngine';
 import type { MissionType } from '../../types/game';
 
@@ -136,6 +137,8 @@ export function AccessTerminal() {
   const [screen, setScreen] = useState<ScreenId>(() => ScreenGraph.defaultScreen());
   const discoveredServerIds = useNetworkStore((s) => s.discoveredServerIds);
   const discoverServer = useNetworkStore((s) => s.discoverServer);
+  // Live tick, so the rotating monitor indicator re-renders as the beam sweeps.
+  const currentTick = useNetworkStore((s) => s.currentTick);
   const [peeked, setPeeked] = useState<Set<string>>(() => new Set());
   // Files the player has ever opened this session (peek is a toggle, so the
   // open-set alone forgets — this remembers so a read record stays marked).
@@ -161,6 +164,15 @@ export function AccessTerminal() {
   const fileIntelConsumedRef = useRef(false);
 
   if (!target) return null;
+
+  // Rotating in-connection monitor (#155): the beam sweeps this host's screens,
+  // one at a time. Acting on the screen under its active dwell RIGHT NOW spikes
+  // the trace — so watch the beam, wait for it to rotate off, then act.
+  const screens = ScreenGraph.screensFor(target);
+  const elapsedTicks = currentTick - (session?.startedAtTick ?? currentTick);
+  const monitorView = MonitorEngine.viewAt(elapsedTicks, screens.length);
+  const watchedScreen = screens[monitorView.index];
+  const onWatchedScreen = watchedScreen?.id === screen;
 
   // Has this record already been copied/deleted/traced/planted/drained?
   const rowActed = (name: string) =>
@@ -264,6 +276,23 @@ export function AccessTerminal() {
             )
         : ACTION_TRACE_COST.deed,
     );
+    // The rotating monitor: if the beam is dwelling on the screen you just acted
+    // on, you were caught in the open — an extra spike on top of the action cost.
+    // Read the tick live so the catch reflects the moment of the click, not the
+    // last render. Independent of the Sentinel by construction.
+    const liveElapsed =
+      useNetworkStore.getState().currentTick - (session?.startedAtTick ?? 0);
+    const screenIndex = screens.findIndex((sc) => sc.id === screen);
+    if (screenIndex >= 0 && MonitorEngine.catches(liveElapsed, screenIndex, screens.length)) {
+      bumpTrace(MONITOR_CATCH_TRACE);
+      SoundEngine.traceWarning();
+      useUIStore.getState().pushToast({
+        kind: 'warning',
+        title: 'MONITOR CAUGHT YOU',
+        body: `${target.name}'s monitor was watching ${watchedScreen?.label} — trace +${MONITOR_CATCH_TRACE}%. Time your moves for when the beam rotates off.`,
+        ttl: 4500,
+      });
+    }
     const isObjective =
       !!activeMission && isRightTarget && asset.forMissionId === activeMission.id;
     if (isObjective) markObjectiveDone();
@@ -667,31 +696,58 @@ export function AccessTerminal() {
       )}
 
       {/* Screen-graph nav — a hacked host is a place you navigate (#157). A
-          locked door (ADMIN) is shown dimmed, not hidden. */}
+          locked door (ADMIN) is shown dimmed, not hidden. The rotating monitor
+          (#155) marks whichever screen its beam is on right now. */}
       <div className="flex items-center gap-1 mb-3 border-b border-border pb-1 text-[10px] tracking-widest">
-        {ScreenGraph.screensFor(target).map((s) => (
-          <button
-            key={s.id}
-            type="button"
-            disabled={s.locked}
-            onClick={() => {
-              if (s.locked) return;
-              SoundEngine.uiClick();
-              setScreen(s.id);
-            }}
-            title={s.locked ? 'requires deeper access — not yet' : undefined}
-            className={[
-              'px-2 py-0.5 border',
-              s.locked
-                ? 'border-border/50 text-muted opacity-40 cursor-not-allowed'
-                : screen === s.id
-                  ? 'border-primary text-primary'
-                  : 'border-border text-muted hover:border-accent hover:text-accent',
-            ].join(' ')}
-          >
-            {s.locked ? `◇ ${s.label}` : s.label}
-          </button>
-        ))}
+        {screens.map((s) => {
+          const watched = watchedScreen?.id === s.id;
+          const hot = watched && monitorView.dwelling;
+          return (
+            <button
+              key={s.id}
+              type="button"
+              disabled={s.locked}
+              onClick={() => {
+                if (s.locked) return;
+                SoundEngine.uiClick();
+                setScreen(s.id);
+              }}
+              title={
+                s.locked
+                  ? 'requires deeper access — not yet'
+                  : hot
+                    ? 'the monitor is watching this screen right now — acting here spikes the trace'
+                    : undefined
+              }
+              className={[
+                'px-2 py-0.5 border',
+                s.locked
+                  ? 'border-border/50 text-muted opacity-40 cursor-not-allowed'
+                  : hot
+                    ? 'border-danger text-danger'
+                    : screen === s.id
+                      ? 'border-primary text-primary'
+                      : 'border-border text-muted hover:border-accent hover:text-accent',
+              ].join(' ')}
+            >
+              {s.locked ? `◇ ${s.label}` : hot ? `◉ ${s.label}` : watched ? `◌ ${s.label}` : s.label}
+            </button>
+          );
+        })}
+        <span className="ml-auto flex items-center gap-1">
+          {monitorView.dwelling ? (
+            <span
+              className={onWatchedScreen ? 'text-danger glitch' : 'text-[#ffaa00]'}
+              title="Rotating system monitor — it dwells on one screen at a time. Act on the watched screen while it dwells and it spikes your trace."
+            >
+              ◉ MONITOR ▸ {watchedScreen?.label}
+            </span>
+          ) : (
+            <span className="text-muted" title="The monitor's beam is between dwells — a safe moment to act.">
+              ◌ monitor ▸ next {monitorView.ticksUntilShift}t
+            </span>
+          )}
+        </span>
       </div>
 
       {screen === 'files' && (
