@@ -39,4 +39,13 @@ export interface ServerFile {
   isTrack?: boolean;
   /** Catalogue id this release unlocks. Only set alongside `isTrack`. */
   trackId?: string;
+  /**
+   * A leaked full-disk dump of another host — the fuller alternative to a
+   * scanner reconstruction. Grabbing it banks a `cold_dump` Vault asset that,
+   * applied, gives a complete Cold Approach image of `dumpServerId`. Like a
+   * track it carries no `subject`, so it can never be a contract's target file.
+   */
+  isColdDump?: boolean;
+  /** Which host this is a dump of. Only set alongside `isColdDump`. */
+  dumpServerId?: string;
 }

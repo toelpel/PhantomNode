@@ -137,6 +137,10 @@ function generateContent(
       return `TRACE DOSSIER\n${'─'.repeat(60)}\n  subject: ${pickRandom(rng, ['GHOST_7', 'SHARD', 'ECHO_3', 'OBLIVIA'])}\n  last known bounce route:\n${['gw-unknown', server.id, 'isp-?', 'corp-?']
         .map((s) => '    → ' + s)
         .join('\n')}\n  delivered to: tipline://anon-fsb`;
+    // A cold_dump asset is built directly from the leaked `.img` file (see
+    // AccessTerminal.grabDump), never forged here — its body is the dump's own.
+    case 'cold_dump':
+      return `FULL-DISK DUMP\n${'─'.repeat(60)}\n  captured on: ${server.name}`;
   }
 }
 

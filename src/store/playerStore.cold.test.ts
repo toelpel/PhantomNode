@@ -198,6 +198,49 @@ describe('playerStore — reconstruction jobs', () => {
   });
 });
 
+describe('playerStore — applying a found full-disk dump', () => {
+  beforeEach(() => {
+    usePlayerStore.setState({ coldImages: [], coldJobs: [] });
+  });
+
+  it('banks a complete image where nothing was held', () => {
+    expect(player().applyFoundDump('corp-a', 100)).toBe(true);
+    const img = player().coldImageFor('corp-a');
+    expect(img?.completeness).toBe(1);
+    expect(img?.acquiredTick).toBe(100);
+  });
+
+  it('replaces a shallower held capture but keeps its progress', () => {
+    usePlayerStore.setState({
+      coldImages: [
+        { serverId: 'corp-a', acquiredTick: 0, found: ['l0'], noise: 12, completeness: 0.45 },
+      ],
+    });
+    expect(player().applyFoundDump('corp-a', 200)).toBe(true);
+    const img = player().coldImageFor('corp-a');
+    expect(img?.completeness).toBe(1);
+    expect(img?.found).toEqual(['l0']); // evidence already gathered survives
+    expect(img?.noise).toBe(12);
+  });
+
+  it('never downgrades a capture already full', () => {
+    usePlayerStore.setState({
+      coldImages: [{ serverId: 'corp-a', acquiredTick: 5, found: [], noise: 0, completeness: 1 }],
+    });
+    expect(player().applyFoundDump('corp-a', 300)).toBe(false);
+    expect(player().coldImageFor('corp-a')!.acquiredTick).toBe(5); // untouched
+  });
+
+  it('cancels a reconstruction still in flight for that host', () => {
+    usePlayerStore.setState({
+      coldJobs: [{ serverId: 'corp-a', startTick: 0, doneTick: 999, completeness: 0.6 }],
+    });
+    expect(player().applyFoundDump('corp-a', 50)).toBe(true);
+    expect(player().coldJobFor('corp-a')).toBeUndefined();
+    expect(player().coldImageFor('corp-a')?.completeness).toBe(1);
+  });
+});
+
 describe('playerStore — a cold credential is just a credential', () => {
   beforeEach(() => {
     usePlayerStore.setState({ coldImages: [], heat: 0, credentials: [] });

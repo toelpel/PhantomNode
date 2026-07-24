@@ -48,12 +48,14 @@ describe('FileSystemEngine', () => {
     expect(a.map((f) => f.name)).not.toEqual(b.map((f) => f.name));
   });
 
-  it('every file has readable contents and a positive sale value', () => {
+  it('every document has readable contents and a positive sale value', () => {
     const files = FileSystemEngine.filesFor(makeServer({ id: 'content-check' }));
     for (const f of files) {
       expect(f.contents.length).toBeGreaterThan(10);
-      expect(f.saleValue).toBeGreaterThan(0);
       expect(f.name).toMatch(/\.\w+$/); // has an extension
+      // Collectibles (tracks) and leaked dumps are deliberately not for sale.
+      if (f.isTrack || f.isColdDump) continue;
+      expect(f.saleValue).toBeGreaterThan(0);
     }
   });
 
@@ -72,7 +74,9 @@ describe('FileSystemEngine', () => {
 
   it('gives every ordinary file a subject embedded only in the contents', () => {
     const files = FileSystemEngine.filesFor(makeServer({ id: 'subject-check' }));
-    for (const f of files.filter((x) => !x.isEasterEgg)) {
+    // Ordinary documents only — eggs, tracks and leaked dumps deliberately have
+    // no subject, which is what keeps them out of `targetFileFor`.
+    for (const f of files.filter((x) => !x.isEasterEgg && !x.isTrack && !x.isColdDump)) {
       expect(f.subject).toBeTruthy();
       // The subject is in the body (so cat reveals it)...
       expect(f.contents).toContain(f.subject!);
@@ -138,6 +142,63 @@ describe('substitutePlaceholders', () => {
     const a = substitutePlaceholders(body, { subject: 's', rng: mulberry32(7) });
     const b = substitutePlaceholders(body, { subject: 's', rng: mulberry32(7) });
     expect(a).toBe(b);
+  });
+});
+
+// ── leaked full-disk dumps ─────────────────────────────────────────────────────
+// A rare `.img` dump of a peer host — the fuller alternative to a scanner
+// reconstruction. Like a release it must never be a contract's target file.
+
+describe('leaked dumps in the world', () => {
+  const dumpsOn = (s: WorldServer) =>
+    FileSystemEngine.filesFor(s).filter((f) => f.isColdDump);
+
+  it('appears on some hosts and not most', () => {
+    const hosts = Array.from({ length: 300 }, (_, i) =>
+      makeServer({ id: `dump-corpus-${i}`, type: 'corporate', connections: ['peer-x', 'peer-y'] }),
+    );
+    const rate = hosts.filter((s) => dumpsOn(s).length > 0).length / hosts.length;
+    expect(rate).toBeGreaterThan(0.02);
+    expect(rate).toBeLessThan(0.35);
+  });
+
+  it('images a peer it is wired to, and names that host', () => {
+    // Scan a corpus until one drops (deterministic per id), then check it points
+    // at a connection rather than itself.
+    for (let i = 0; i < 400; i++) {
+      const s = makeServer({ id: `dump-peer-${i}`, type: 'cloud', connections: ['peer-a', 'peer-b'] });
+      const dump = dumpsOn(s)[0];
+      if (!dump) continue;
+      expect(dump.dumpServerId).toBeDefined();
+      expect(['peer-a', 'peer-b']).toContain(dump.dumpServerId);
+      expect(dump.name).toContain(dump.dumpServerId!);
+      return;
+    }
+    throw new Error('no dump dropped across the corpus');
+  });
+
+  it('carries no subject, so it can never be a contract target file', () => {
+    for (let i = 0; i < 400; i++) {
+      const s = makeServer({ id: `dump-sub-${i}`, type: 'darknet', connections: ['p'] });
+      const dump = dumpsOn(s)[0];
+      if (!dump) continue;
+      expect(dump.subject).toBeUndefined();
+      expect(dump.saleValue).toBe(0);
+      // targetFileFor filters on `!isEasterEgg && subject`, so a dump is excluded.
+      const target = FileSystemEngine.targetFileFor(s, 'any-mission');
+      expect(target?.isColdDump).not.toBe(true);
+      return;
+    }
+    throw new Error('no dump dropped across the corpus');
+  });
+
+  it('is deterministic for a given host', () => {
+    const mk = () => makeServer({ id: 'dump-stable', type: 'cloud', connections: ['p1', 'p2'] });
+    FileSystemEngine.clearCache();
+    const a = FileSystemEngine.filesFor(mk()).filter((f) => f.isColdDump).map((f) => f.name);
+    FileSystemEngine.clearCache();
+    const b = FileSystemEngine.filesFor(mk()).filter((f) => f.isColdDump).map((f) => f.name);
+    expect(a).toEqual(b);
   });
 });
 

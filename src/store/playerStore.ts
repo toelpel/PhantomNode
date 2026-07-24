@@ -185,6 +185,13 @@ interface PlayerState {
   /** Advance reconstructions; banks the finished ones. Returns their ids. */
   tickColdJobs: (currentTick: number) => string[];
   /**
+   * Apply a found full-disk dump: bank a complete (completeness 1) image of the
+   * host it captures, above whatever the scanner would reconstruct. Replaces a
+   * shallower held capture; never downgrades a fuller one already held, and
+   * cancels any reconstruction still in flight for it. Returns whether it took.
+   */
+  applyFoundDump: (serverId: string, currentTick: number) => boolean;
+  /**
    * Charge enumeration noise. Applies any threshold heat, and burns the image
    * (discarding it) at the ceiling. Returns what happened so the caller can
    * say so on screen — the cost of a sweep must never be silent.
@@ -729,6 +736,29 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
       ],
     }));
     return done.map((j) => j.serverId);
+  },
+
+  applyFoundDump: (serverId, currentTick) => {
+    const held = get().coldImages.find((i) => i.serverId === serverId);
+    // A found dump is a complete capture. Never downgrade a fuller one already
+    // held (belt-and-suspenders — a full dump can't be beaten, but the rule is
+    // explicit rather than assumed).
+    if (held && (held.completeness ?? 1) >= 1) return false;
+    set((s) => ({
+      coldJobs: s.coldJobs.filter((j) => j.serverId !== serverId),
+      coldImages: [
+        ...s.coldImages.filter((i) => i.serverId !== serverId),
+        {
+          serverId,
+          acquiredTick: currentTick,
+          found: held?.found ?? [],
+          noise: held?.noise ?? 0,
+          reads: held?.reads ?? 0,
+          completeness: 1,
+        },
+      ],
+    }));
+    return true;
   },
 
   addColdNoise: (serverId, amount, wasRead = false) => {

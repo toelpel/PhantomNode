@@ -546,6 +546,48 @@ function trackFileFor(server: WorldServer, rng: Rng): ServerFile | null {
   };
 }
 
+// ── leaked full-disk dumps ────────────────────────────────────────────────────
+// The fuller alternative to a scanner reconstruction: a real backup of a peer
+// host, found on this one. Rare, and biased toward the hosts that plausibly
+// hold other machines' backups.
+
+const DUMP_DROP_RATE = 0.1;
+const DUMP_DROP_BIAS: Partial<Record<ServerType, number>> = {
+  corporate: 1.6, // DR backups of the fleet
+  cloud: 2, // buckets full of everyone's snapshots
+  government: 1.4,
+  darknet: 1.8, // somebody else already breached it and dumped it
+};
+
+/**
+ * A leaked dump this host carries, if any. It images a *peer* — a host this one
+ * is wired to (`connections`) — so it hands you recon on the next target rather
+ * than the one you're already in. Falls back to imaging this host itself when
+ * it has no peers. Deterministic per (server, seed).
+ */
+function dumpFileFor(server: WorldServer, rng: Rng): ServerFile | null {
+  const chance = DUMP_DROP_RATE * (DUMP_DROP_BIAS[server.type] ?? 1);
+  if (rng() >= chance) return null;
+  const peers = server.connections ?? [];
+  const dumpServerId =
+    peers.length > 0 ? peers[hashString(`dump:${server.id}`) % peers.length]! : server.id;
+  const stamp = `${num(rng, 2024, 2027)}${String(num(rng, 1, 12)).padStart(2, '0')}${String(num(rng, 1, 28)).padStart(2, '0')}`;
+  return {
+    name: `dr-backup-${dumpServerId}-${stamp}.img`,
+    sizeKb: num(rng, 240000, 1800000),
+    kind: 'file',
+    contents: [
+      `# full-disk image · ${dumpServerId} · captured ${stamp}`,
+      '# disaster-recovery snapshot — should never have left the vault host.',
+      '# a complete capture: no reconstruction gaps. apply it from the Vault.',
+      `[[ ${num(rng, 4, 64)} GB raw image — not a document ]]`,
+    ].join('\n'),
+    saleValue: 0,
+    isColdDump: true,
+    dumpServerId,
+  };
+}
+
 // ── engine ──────────────────────────────────────────────────────────────────
 
 const cache = new Map<string, ServerFile[]>();
@@ -637,6 +679,13 @@ function buildFiles(server: WorldServer): ServerFile[] {
   // theirs, gesturing at a door in the previous owner's gateway.
   const hint = hintFileFor(rng);
   if (hint) files.splice(num(rng, 1, files.length + 1), 0, hint);
+
+  // Rolled LAST, on purpose: a leaked full-disk dump of a peer this host syncs
+  // with — full recon on the next target, sitting on this one. It draws from
+  // the rng only after every other placement, so adding it does not shift the
+  // seeded streams the eggs / releases / hint notes depend on.
+  const dump = dumpFileFor(server, rng);
+  if (dump) files.splice(num(rng, 1, files.length + 1), 0, dump);
 
   return files;
 }

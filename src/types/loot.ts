@@ -6,7 +6,8 @@ export type AssetKind =
   | 'evidence'
   | 'transfer'
   | 'sabotage'
-  | 'trace';
+  | 'trace'
+  | 'cold_dump';
 
 export interface StolenAsset {
   id: string;
@@ -43,6 +44,10 @@ export interface StolenAsset {
    * .unlockFor + the Vault "Use" action.
    */
   used?: boolean;
+  /** For a `cold_dump` asset: which host the leaked dump images. */
+  dumpServerId?: string;
+  /** For a `cold_dump` asset: that host's name, for the Vault card. */
+  dumpServerName?: string;
 }
 
 /** What a stolen asset unlocks beyond cash — the "sell vs keep as key" choice. */

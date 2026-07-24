@@ -337,6 +337,55 @@ export function AccessTerminal() {
     });
   };
 
+  /**
+   * A leaked full-disk dump → a `cold_dump` Vault asset. Never touches the
+   * contract, `exfiltratedFiles` or the flooded-resale rule; it is recon on
+   * another host, held until you choose to apply it (from the Vault). Costs the
+   * normal download spike; re-grabbing one you already hold is a harmless no-op.
+   */
+  const grabDump = (file: ServerFile) => {
+    bumpTrace(
+      ACTION_TRACE_COST.download *
+        TraceEngine.modemTransferFactor(
+          usePlayerStore.getState().hardware.modemSpeed,
+        ),
+    );
+    const player = usePlayerStore.getState();
+    const dumpId = file.dumpServerId!;
+    if (player.vault.some((a) => a.kind === 'cold_dump' && a.dumpServerId === dumpId && !a.used)) {
+      useUIStore.getState().pushToast({
+        kind: 'info',
+        title: 'ALREADY IN THE VAULT',
+        body: `You already hold a dump of that host. Bandwidth spent for nothing.`,
+        ttl: 3500,
+      });
+      return;
+    }
+    const dumpName = getServerById(dumpId)?.name ?? dumpId;
+    const now = useGameStore.getState().clock.tick;
+    player.addAsset({
+      id: `dump-${dumpId}-${now}`,
+      kind: 'cold_dump',
+      filename: file.name,
+      sourceServerId: target.id,
+      sourceServerName: target.name,
+      acquiredTick: now,
+      contents: file.contents,
+      saleValue: 0,
+      sold: false,
+      fromMissionType: null,
+      dumpServerId: dumpId,
+      dumpServerName: dumpName,
+    });
+    SoundEngine.creditGain();
+    useUIStore.getState().pushToast({
+      kind: 'success',
+      title: 'FULL-DISK DUMP ACQUIRED',
+      body: `A complete image of ${dumpName} — apply it from the Vault for full cold-approach recon, no reconstruction gaps.`,
+      ttl: 6500,
+    });
+  };
+
   // Download a *specific* chosen file — solves the "always a random file"
   // problem: the asset is forged straight from the file the player picked.
   const grabFile = (file: ServerFile) => {
@@ -346,6 +395,14 @@ export function AccessTerminal() {
     // took because you wanted it, which is the whole point of it existing.
     if (file.isTrack && file.trackId) {
       grabTrack(file);
+      return;
+    }
+    // A leaked full-disk dump branches out the same way: it's recon on another
+    // host, not this contract's deed. It goes to the Vault as a cold_dump asset
+    // to be applied later, and still costs the download spike (you pulled a big
+    // image over the wire).
+    if (file.isColdDump && file.dumpServerId) {
+      grabDump(file);
       return;
     }
     // Copying a file == the COPY FILE verb. If the contract wants something

@@ -15,6 +15,7 @@ const KIND_LABEL: Record<AssetKind, string> = {
   transfer: 'WIRE',
   sabotage: 'SBT',
   trace: 'TRACE',
+  cold_dump: 'DUMP',
 };
 const KIND_COLOR: Record<AssetKind, string> = {
   file: 'text-accent',
@@ -23,6 +24,7 @@ const KIND_COLOR: Record<AssetKind, string> = {
   transfer: 'text-primary',
   sabotage: 'text-danger',
   trace: 'text-muted',
+  cold_dump: 'text-primary',
 };
 
 /**
