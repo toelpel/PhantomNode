@@ -4,6 +4,7 @@ import { AppHeader, HeaderPill } from '../ui/AppHeader';
 import { SegmentMeter } from '../ui/Meter';
 import { useNetworkStore } from '../../store/networkStore';
 import { usePlayerStore } from '../../store/playerStore';
+import { usePlotStore } from '../../store/plotStore';
 import { useUIStore } from '../../store/uiStore';
 import { MissionEngine } from '../../engine/MissionEngine';
 import { SoundEngine } from '../../engine/SoundEngine';
@@ -38,6 +39,8 @@ export function MissionBoard() {
   const activeMission = useGameStore((s) => s.activeMission);
   const openOrFocusApp = useGameStore((s) => s.openOrFocusApp);
   const pushToast = useUIStore((s) => s.pushToast);
+  const loyalty = usePlotStore((s) => s.loyalty);
+  const race = usePlotStore((s) => s.raceVars);
   // Which contract's negotiation asks are expanded (one at a time).
   const [negotiating, setNegotiating] = useState<string | null>(null);
 
@@ -76,6 +79,19 @@ export function MissionBoard() {
           {available.length} OPEN · TIER {tier}
         </HeaderPill>
       </AppHeader>
+
+      {loyalty !== 0 && (
+        <div className="text-[10px] tracking-widest text-muted border-b border-border px-1 pb-1 mb-1">
+          SEASON ·{' '}
+          <span className={loyalty === 1 ? 'text-primary' : ''}>
+            CONTROL {race.backdoorControl}
+          </span>{' '}
+          ·{' '}
+          <span className={loyalty === -1 ? 'text-primary' : ''}>
+            PURGE {race.purgeProgress}
+          </span>
+        </div>
+      )}
 
       <div className="flex-1 overflow-y-auto pr-1">
         {available.length === 0 ? (

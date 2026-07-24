@@ -45,6 +45,16 @@ export interface PlotState {
   /** Set a passive action-gate flag (recruitment scenes branch on these). */
   setFlag: (key: string, value?: boolean) => void;
   /**
+   * Nudge the number-race toward your committed side (helix purges the phantom,
+   * vance controls it). No-op while uncommitted — there's no side to advance.
+   */
+  nudgeRace: (amount: number) => void;
+  /**
+   * Resolve the season by comparing the race vars; the ethics axis colours the
+   * ending (clean vs compromised). Pure read — the caller posts the ending.
+   */
+  resolveFinale: (ethics: number) => { outcome: 'control' | 'purge' | 'draw'; clean: boolean };
+  /**
    * Align (or defect) from taking a faction contract. Commits if uncommitted;
    * flips + provokes GHOST_7 if you switch sides. No-op if you re-take your own
    * side. Returns what happened so the caller can telegraph it.
@@ -126,6 +136,28 @@ export const usePlotStore = create<PlotState>((set, get) => ({
   },
 
   setFlag: (key, value = true) => set((s) => ({ flags: { ...s.flags, [key]: value } })),
+
+  nudgeRace: (amount) => {
+    const side = get().loyalty;
+    if (side === 0 || amount <= 0) return;
+    set((s) => ({
+      raceVars:
+        side === -1
+          ? { ...s.raceVars, purgeProgress: s.raceVars.purgeProgress + amount }
+          : { ...s.raceVars, backdoorControl: s.raceVars.backdoorControl + amount },
+    }));
+  },
+
+  resolveFinale: (ethics) => {
+    const { backdoorControl, purgeProgress } = get().raceVars;
+    const outcome =
+      backdoorControl > purgeProgress
+        ? 'control'
+        : purgeProgress > backdoorControl
+          ? 'purge'
+          : 'draw';
+    return { outcome, clean: ethics >= 0 };
+  },
 
   alignLoyalty: (faction) => {
     const side = sideOf(faction);
