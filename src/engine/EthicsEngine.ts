@@ -30,6 +30,12 @@ export const ETHICS_DELTA: Record<MissionType, number> = {
   trace_hacker: -20,
   // Financial forensics for a client — exposing where someone's money went.
   trace_transfer: -6,
+  // Record-edit verbs: helping a client (clear a record, boost a transcript,
+  // fake a death, resurrect an identity) — tampering with a person's paper life.
+  clear_record: -8,
+  boost_transcript: -5,
+  mark_deceased: -18,
+  resurrect: -4,
 };
 
 export const EthicsEngine = {

@@ -161,6 +161,12 @@ function kindForMission(type: MissionType | null): AssetKind {
       lan_infil: 'file',
       // Tracing a transfer delivers a person's record — a file.
       trace_transfer: 'file',
+      // Record-edit verbs resolve in-place on the registry (no vault asset), but
+      // the map stays exhaustive.
+      clear_record: 'record_wipe',
+      boost_transcript: 'file',
+      mark_deceased: 'record_wipe',
+      resurrect: 'file',
     } satisfies Record<MissionType, AssetKind>
   )[type];
 }

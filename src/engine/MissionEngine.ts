@@ -85,6 +85,22 @@ export class MissionEngine {
         `Financial-forensics probe follows a suspicious transfer`,
         `Anonymous dossier links a laundered transfer to a named account`,
       ],
+      clear_record: [
+        `Criminal Database audit finds records quietly expunged`,
+        `Convictions vanish from the Global Criminal Database`,
+      ],
+      boost_transcript: [
+        `Academic Registry flags anomalous grade revisions`,
+        `Qualifications appear on a record that never earned them`,
+      ],
+      mark_deceased: [
+        `Civil Registry error declares a living person dead`,
+        `Identity marked deceased in a suspected records intrusion`,
+      ],
+      resurrect: [
+        `A "deceased" citizen reappears in the Civil Registry`,
+        `Death record reversed in a Civil Registry tamper`,
+      ],
     };
     const options = templates[type];
     return options[Math.floor(Math.random() * options.length)] ?? `Incident at ${owner}`;
@@ -109,6 +125,11 @@ export class MissionEngine {
       // trace_transfer is read-and-deliver (financial forensics), not an
       // AccessTerminal verb — the mapping stays exhaustive.
       trace_transfer: 'TRACE TRANSFER',
+      // Record-edit verbs resolve with a confirm on the matching registry host.
+      clear_record: 'CLEAR RECORD',
+      boost_transcript: 'EDIT TRANSCRIPT',
+      mark_deceased: 'MARK DECEASED',
+      resurrect: 'RESTORE IDENTITY',
     }[type];
   }
 
@@ -228,6 +249,74 @@ export class MissionEngine {
           receiverId: receiver.id,
           receiverName: receiver.name,
           payerName: payer.name,
+        },
+      };
+    }
+    return null;
+  }
+
+  /**
+   * A record-edit contract (#169): help a client by altering an identity record
+   * on the matching global-database registry. The subject is selected from the
+   * identity graph so the job always makes sense (a clear-record targets someone
+   * who actually has convictions). Returns null if no valid subject exists or the
+   * needed registry isn't in the world. `pop` injectable for tests.
+   */
+  static generateRecordEdit(opts: {
+    rating: number;
+    world: WorldServer[];
+    tick: number;
+    pop?: Population;
+  }): Mission | null {
+    const pop = opts.pop ?? getPopulation();
+    const worldIds = new Set(opts.world.map((s) => s.id));
+    // Verb → (precondition query, registry host, overlay field/value).
+    const specs: {
+      type: MissionType;
+      query: string;
+      registry: string;
+      field: string;
+      value: string | number;
+    }[] = [
+      { type: 'clear_record', query: 'convictions ! None', registry: 'db-criminal', field: 'criminal.cleared', value: 1 },
+      { type: 'boost_transcript', query: 'degree = 1 ; degreeClass ! 1', registry: 'db-academic', field: 'academic.degreeClass', value: '1st' },
+      { type: 'mark_deceased', query: 'status ! deceased', registry: 'db-civil', field: 'civil.deceased', value: 1 },
+      { type: 'resurrect', query: 'status = deceased', registry: 'db-civil', field: 'civil.status', value: 'employed' },
+    ];
+    // Try verbs in a rotated order so the board isn't monotone.
+    const order = [...specs].sort(() => Math.random() - 0.5);
+    for (const spec of order) {
+      if (!worldIds.has(spec.registry)) continue;
+      const registry = opts.world.find((s) => s.id === spec.registry)!;
+      const matches = pop.query(spec.query);
+      if (matches.length === 0) continue;
+      const subject = matches[Math.floor(Math.random() * matches.length)]!;
+      const reward = Math.round(1000 + registry.securityLevel * 1500 + Math.random() * 500);
+      return {
+        id: `mp-${opts.tick}-${Math.random().toString(36).slice(2, 7)}`,
+        title: buildTitle(spec.type, registry),
+        employer:
+          EMPLOYERS_BY_FACTION.independent[
+            Math.floor(Math.random() * EMPLOYERS_BY_FACTION.independent.length)
+          ]!,
+        description: `${buildDesc(spec.type, registry)}\n\nSubject: ${subject.name}.`,
+        targetServerId: registry.id,
+        type: spec.type,
+        reward,
+        reputationGain: Math.max(3, registry.securityLevel * 4),
+        securityLevel: registry.securityLevel,
+        deadline: null,
+        completed: false,
+        failed: false,
+        accepted: false,
+        faction: 'independent',
+        maxpayment: Math.round(reward * 1.15),
+        recordEdit: {
+          identityId: subject.id,
+          subjectName: subject.name,
+          registryServerId: registry.id,
+          field: spec.field,
+          value: spec.value,
         },
       };
     }
@@ -382,6 +471,14 @@ function buildTitle(type: MissionType, server: WorldServer): string {
       return `Infiltrate ${server.owner}'s internal ${sectorLabel} network`;
     case 'trace_transfer':
       return `Trace a laundered transfer through ${server.owner}`;
+    case 'clear_record':
+      return `Wipe a criminal record on ${server.owner}`;
+    case 'boost_transcript':
+      return `Upgrade a client's transcript on ${server.owner}`;
+    case 'mark_deceased':
+      return `Erase an identity on ${server.owner}`;
+    case 'resurrect':
+      return `Revive a dead identity on ${server.owner}`;
   }
 }
 
@@ -406,5 +503,13 @@ function buildDesc(type: MissionType, server: WorldServer): string {
       return `Get inside ${server.name} (${server.ip}) and go deep. Past auth it opens into an internal network — scan, probe, and force/spoof your way to the mainframe.`;
     case 'trace_transfer':
       return `Follow the money out of ${server.name}. Read the account's transfers, find who received it, and deliver the recipient's record.`;
+    case 'clear_record':
+      return `Break into ${server.name} and wipe the named subject's convictions. They walk clean.`;
+    case 'boost_transcript':
+      return `Break into ${server.name} and lift the named subject's degree to a first. No one checks twice.`;
+    case 'mark_deceased':
+      return `Break into ${server.name} and flag the named subject deceased. Erase them, on paper.`;
+    case 'resurrect':
+      return `Break into ${server.name} and restore a "deceased" identity to the living. Part of building a new person.`;
   }
 }

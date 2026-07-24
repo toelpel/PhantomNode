@@ -58,7 +58,12 @@ export type MissionType =
   | 'trace_hacker'
   | 'phish'
   | 'lan_infil'
-  | 'trace_transfer';
+  | 'trace_transfer'
+  // Identity-record edits on the global-database registries (#169).
+  | 'clear_record'
+  | 'boost_transcript'
+  | 'mark_deceased'
+  | 'resurrect';
 
 export interface Mission {
   id: string;
@@ -110,6 +115,19 @@ export interface Mission {
    * by MissionEngine.generateTraceTransfer.
    */
   traceTarget?: { receiverId: string; receiverName: string; payerName: string };
+  /**
+   * Record-edit verbs (#169): the exact identity-graph edit that fulfils this
+   * contract, applied on the matching registry host. `field` is a `<kind>.<field>`
+   * overlay path (e.g. `criminal.cleared`, `academic.degreeClass`). Completion is
+   * immediate once the edit lands on the named subject.
+   */
+  recordEdit?: {
+    identityId: string;
+    subjectName: string;
+    registryServerId: string;
+    field: string;
+    value: string | number;
+  };
 }
 
 export interface StockTicker {

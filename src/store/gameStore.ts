@@ -107,6 +107,9 @@ interface GameState {
   /** Resolve the Season-1 finale (number-race outcome + ethics flavour) into a
    *  diegetic ending (mail + news). Called when m-S1-finale completes. */
   resolveSeasonFinale: () => void;
+  /** Apply a record-edit contract's edit on the registry host and complete it.
+   *  Returns false if it's not a record-edit contract. */
+  applyRecordEdit: (missionId: string) => boolean;
   failMission: (id: string) => void;
   /** A rival beat you to a contract — fail it with a mail + toast. */
   scoopMission: (id: string) => void;
@@ -234,6 +237,14 @@ export const DELIVERABLE_TYPES: ReadonlySet<MissionType> = new Set<MissionType>(
   'trace_hacker',
   'plant_evidence',
   'trace_transfer',
+]);
+
+/** Verbs that edit an identity record in place on the matching registry host. */
+export const RECORD_EDIT_TYPES: ReadonlySet<MissionType> = new Set<MissionType>([
+  'clear_record',
+  'boost_transcript',
+  'mark_deceased',
+  'resurrect',
 ]);
 
 let WINDOW_SEQ = 0;
@@ -489,6 +500,20 @@ export const useGameStore = create<GameState>((set, get) => ({
             tick: nextTick,
           });
           if (tt) newOnes.push(tt);
+        }
+        // And occasionally a record-edit contract (identity-graph driven) once
+        // the registries are worth breaking into.
+        if (
+          player.rating >= 12 &&
+          !open.some((x) => RECORD_EDIT_TYPES.has(x.type)) &&
+          Math.random() < 0.5
+        ) {
+          const re = MissionEngine.generateRecordEdit({
+            rating: player.rating,
+            world: net.servers,
+            tick: nextTick,
+          });
+          if (re) newOnes.push(re);
         }
         if (newOnes.length > 0) {
           set((s) => ({ missions: [...s.missions, ...newOnes] }));
@@ -812,6 +837,15 @@ export const useGameStore = create<GameState>((set, get) => ({
       credits: s.credits + outcome.upfrontPaid,
     }));
     return outcome.success;
+  },
+
+  applyRecordEdit: (missionId) => {
+    const mission = get().missions.find((m) => m.id === missionId);
+    if (!mission?.recordEdit || mission.completed) return false;
+    const { identityId, field, value } = mission.recordEdit;
+    useNetworkStore.getState().editRecord(identityId, field, value);
+    get().completeMission(missionId, 999);
+    return true;
   },
 
   resolveSeasonFinale: () => {
