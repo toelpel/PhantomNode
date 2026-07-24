@@ -64,7 +64,28 @@ export interface Software {
   gpuCost?: number;
   price: number;
   description: string;
+  /**
+   * What a higher VERSION buys for this tool (Uplink gave version three
+   * meanings). Optional per-tool override; the default comes from the tool's
+   * family in ToolResolution.CATEGORY_META (the single tunable source).
+   *   gate  — buys *reach*: at/below the target level it works, above it fails.
+   *   speed — buys *tempo*: always resolves, faster with the over-level margin.
+   *   both  — fails below level (a gate) and the over-level margin is its speed.
+   */
+  versionRole?: VersionRole;
+  /**
+   * guaranteed — always resolves on a valid target (CPU-bound but sure).
+   * gamble     — fast, but only bites a target soft enough for it (Uplink's
+   *              Dictionary_Hacker vs Password_Breaker). Per-tool override.
+   */
+  resolveClass?: ResolveClass;
+  /** Loud tools are what a rotating monitor can catch; quiet ones slip. */
+  detection?: DetectionClass;
 }
+
+export type VersionRole = 'gate' | 'speed' | 'both';
+export type ResolveClass = 'guaranteed' | 'gamble';
+export type DetectionClass = 'loud' | 'quiet';
 
 export interface HardwareSlot {
   type: 'cpu' | 'ram' | 'modem' | 'encryption';

@@ -85,6 +85,21 @@ export const SOFTWARE_CATALOG: Software[] = [
     price: 13000,
     description: 'GPU-accelerated, breaks mil-grade keys.',
   },
+  {
+    // The gamble partner to the guaranteed Password-Cracker (Uplink's
+    // Dictionary_Hacker): dirt cheap and fast, but it only lands when the target
+    // is soft enough for a wordlist — bounce off anything above its version and
+    // the attempt just wastes trace. Reliability vs. gamble, same job (story #4).
+    id: 'dict-hacker',
+    name: 'Dictionary-Hacker v2',
+    version: 2,
+    category: 'password_cracker',
+    resolveClass: 'gamble',
+    cpuCost: 1,
+    price: 700,
+    description:
+      'Fast wordlist bet — cracks soft (≤v2) auth in a blink, whiffs on anything harder.',
+  },
   // Log Deleter
   {
     id: 'log-1',

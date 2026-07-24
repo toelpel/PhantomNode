@@ -7,8 +7,9 @@ import {
   RequirementsEngine,
   type RequirementCheck,
 } from '../../engine/RequirementsEngine';
+import { ToolResolution } from '../../engine/ToolResolution';
 import { SoundEngine } from '../../engine/SoundEngine';
-import type { Software, SoftwareCategory } from '../../types/player';
+import type { Software, SoftwareCategory, VersionRole } from '../../types/player';
 
 const CATEGORY_LABEL: Record<SoftwareCategory, string> = {
   ai_disrupter: 'AI',
@@ -22,6 +23,39 @@ const CATEGORY_LABEL: Record<SoftwareCategory, string> = {
   bank_tool: 'BANK',
   lan: 'LAN',
 };
+
+// What a higher version buys, spelled out per role so a purchase is a decision
+// about reach vs. tempo rather than a "bigger number" reflex (#156).
+const ROLE_TAG: Record<VersionRole, { label: string; buys: string; cls: string }> = {
+  gate: { label: 'GATE', buys: 'buys reach — works at/below the target level, fails above', cls: 'text-accent border-accent/50' },
+  speed: { label: 'SPEED', buys: 'buys tempo — resolves faster the further you over-level', cls: 'text-primary border-primary/50' },
+  both: { label: 'GATE+SPEED', buys: 'reach to touch the target and tempo from the over-level margin', cls: 'text-helix border-helix/50' },
+};
+
+/** Small badge: what this tool's version means (reach / tempo / both / gamble). */
+function RoleTag({ tool }: { tool: Software }) {
+  const role = ToolResolution.roleOf(tool);
+  const gamble = ToolResolution.resolveClassOf(tool) === 'gamble';
+  const t = ROLE_TAG[role];
+  return (
+    <span className="inline-flex items-center gap-1">
+      <span
+        className={`type-micro px-1 border tracking-widest ${t.cls}`}
+        title={t.buys}
+      >
+        {t.label}
+      </span>
+      {gamble && (
+        <span
+          className="type-micro px-1 border tracking-widest text-trace-warm border-trace-warm/50"
+          title="Gamble tool — fast, but only lands on a target soft enough for its version; whiffs (and wastes trace) on anything harder."
+        >
+          GAMBLE
+        </span>
+      )}
+    </span>
+  );
+}
 
 /**
  * Per-axis requirement chips.
@@ -243,10 +277,11 @@ export function SoftwareStore() {
               </div>
 
               <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2 flex-wrap">
                   <span className={isOwned ? 'text-muted' : 'text-text'}>
                     {s.name}
                   </span>
+                  <RoleTag tool={s} />
                   {!check.met && (
                     <span className="type-micro text-danger tracking-widest">
                       ⚠ {isOwned ? "CAN'T RUN" : 'NEEDS UPGRADE'}
