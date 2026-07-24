@@ -784,6 +784,15 @@ describe('the ethics axis', () => {
     Persistence.load(imported);
     expect(usePlayerStore.getState().ethics).toBe(0);
   });
+
+  it('the rap sheet round-trips (your record survives a reload)', () => {
+    usePlayerStore.getState().resetAll();
+    usePlayerStore.getState().addConviction('Unauthorised systems access', 5);
+    const id = Persistence.createSlot('Convicted');
+    usePlayerStore.getState().scrubConvictions();
+    expect(Persistence.load(id)).toBe(true);
+    expect(usePlayerStore.getState().convictions).toHaveLength(1);
+  });
 });
 
 // ── plot arc ─────────────────────────────────────────────────────────────────

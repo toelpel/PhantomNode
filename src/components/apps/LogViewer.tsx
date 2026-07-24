@@ -1,6 +1,7 @@
 import { useNetworkStore } from '../../store/networkStore';
 import { AppHeader, HeaderPill } from '../ui/AppHeader';
 import { useGameStore } from '../../store/gameStore';
+import { usePlayerStore } from '../../store/playerStore';
 import { useUIStore } from '../../store/uiStore';
 import { SoundEngine } from '../../engine/SoundEngine';
 import { LogEngine } from '../../engine/LogEngine';
@@ -27,6 +28,8 @@ export function LogViewer() {
   const scrubServerLogs = useNetworkStore((s) => s.scrubServerLogs);
   const tick = useGameStore((s) => s.clock.tick);
   const pushToast = useUIStore((s) => s.pushToast);
+  const convictions = usePlayerStore((s) => s.convictions);
+  const scrubConvictions = usePlayerStore((s) => s.scrubConvictions);
 
   // Hosts with at least one non-deleted log (player prints or seeded lore).
   const hosts = servers
@@ -60,6 +63,33 @@ export function LogViewer() {
       </AppHeader>
 
       <div className="flex-1 overflow-y-auto space-y-2">
+        {convictions.length > 0 && (
+          <div className="border border-danger p-2 bg-background flex items-center justify-between">
+            <div className="text-danger">
+              <div className="tracking-widest">⚖ YOUR CRIMINAL RECORD</div>
+              <div className="text-muted text-[10px] mt-1">
+                {convictions.length} conviction{convictions.length === 1 ? '' : 's'} on the Global
+                Criminal Database. Scrub it before it hardens against you.
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                SoundEngine.uiClick();
+                scrubConvictions();
+                pushToast({
+                  kind: 'success',
+                  title: 'RECORD SCRUBBED',
+                  body: 'Your criminal record is wiped — for now.',
+                  ttl: 3000,
+                });
+              }}
+              className="px-2 py-0.5 border border-danger text-danger hover:brightness-125 text-[10px] tracking-widest"
+            >
+              [SCRUB RECORD]
+            </button>
+          </div>
+        )}
         {hosts.length === 0 ? (
           <EmptyState
             glyph="logs"

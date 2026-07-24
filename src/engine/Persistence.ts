@@ -6,6 +6,7 @@ import { useNemesisStore } from '../store/nemesisStore';
 import { useCheatStore } from '../store/cheatStore';
 import { useLegalStore } from '../store/legalStore';
 import { usePlotStore } from '../store/plotStore';
+import { setPlayerRapSheet } from './FileSystemEngine';
 import { useEggStore } from '../store/eggStore';
 import type { SaveMark } from '../types/cheat';
 import { defaultStorage, type StorageLike } from './storage';
@@ -75,6 +76,8 @@ interface SaveBlob {
     rating: number;
     /** Hidden ethics axis. Absent on pre-ethics saves → loads as 0. */
     ethics?: number;
+    /** Your own rap sheet. Absent on pre-rap-sheet saves → clean record. */
+    convictions?: ReturnType<typeof usePlayerStore.getState>['convictions'];
     faction: ReturnType<typeof usePlayerStore.getState>['faction'];
     completedMissions: string[];
     stocks: ReturnType<typeof usePlayerStore.getState>['stocks'];
@@ -222,6 +225,7 @@ function snapshot(): SaveBlob {
       software: player.software,
       rating: player.rating,
       ethics: player.ethics,
+      convictions: player.convictions,
       faction: player.faction,
       completedMissions: player.completedMissions,
       stocks: player.stocks,
@@ -342,6 +346,7 @@ function restore(blob: AnyBlob): void {
     software: blob.player.software,
     rating: blob.player.rating,
     ethics: blob.player.ethics ?? 0,
+    convictions: blob.player.convictions ?? [],
     faction: blob.player.faction,
     completedMissions: blob.player.completedMissions,
     stocks: blob.player.stocks,
@@ -370,6 +375,10 @@ function restore(blob: AnyBlob): void {
     coldJobs: blob.player.coldJobs ?? [],
     coldPayouts: blob.player.coldPayouts ?? [],
   });
+  // Republish the rap sheet to the file system (setState doesn't run the store
+  // action that would). The world-seed adoption below clears the cache, so the
+  // Criminal DB rebuilds with the restored record.
+  setPlayerRapSheet(blob.player.convictions ?? []);
   useNetworkStore.setState({
     servers: blob.network.servers,
     session: null,

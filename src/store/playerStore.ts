@@ -7,6 +7,7 @@ import type {
   Software,
 } from '../types/player';
 import { LoadoutEngine } from '../engine/LoadoutEngine';
+import { setPlayerRapSheet, FileSystemEngine } from '../engine/FileSystemEngine';
 import type { Faction, StockTicker } from '../types/game';
 import type { StolenAsset } from '../types/loot';
 import type { Credential, PhishPretext } from '../types/phishing';
@@ -155,6 +156,16 @@ interface PlayerState {
   markAssetDelivered: (id: string) => void;
   addHeat: (n: number) => void;
   decayHeat: () => void;
+  /**
+   * Your own rap sheet — convictions the world hangs on you (getting traced home
+   * writes "unauthorised systems access"). Surfaces as a real, growing record on
+   * the Criminal Database that you can reconnect and scrub. The diegetic face of
+   * heat. See FileSystemEngine (player record) + legalStore.openCase.
+   */
+  convictions: { charge: string; tick: number }[];
+  addConviction: (charge: string, tick: number) => void;
+  /** Wipe your own criminal record (reconnect-and-scrub). */
+  scrubConvictions: () => void;
   /** Lose the single best (highest-version) tool as a "burned identity" cost. */
   burnBestSoftware: () => string | null;
   /** Store a phished credential (replaces any existing one for that server). */
@@ -344,12 +355,19 @@ const HARDWARE_BASE_COST: Record<
   soundcard: 1200,
 };
 
+/** Push the rap sheet to the file system so the Criminal DB re-renders it. */
+function publishRapSheet(convictions: { charge: string; tick: number }[]): void {
+  setPlayerRapSheet(convictions);
+  FileSystemEngine.clearCache();
+}
+
 export const usePlayerStore = create<PlayerState>((set, get) => ({
   hardware: { ...DEFAULT_HARDWARE },
   software: [...STARTER_SOFTWARE],
   rating: 4,
   ethics: 0,
   faction: 'neutral',
+  convictions: [],
   completedMissions: [],
   stocks: STOCK_TICKERS.map((s) => ({ ...s })),
   vault: [],
@@ -645,6 +663,16 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
   addHeat: (n) =>
     set((s) => ({ heat: Math.max(0, Math.min(100, s.heat + n)) })),
 
+  addConviction: (charge, tick) => {
+    set((s) => ({ convictions: [...s.convictions, { charge, tick }] }));
+    publishRapSheet(get().convictions);
+  },
+
+  scrubConvictions: () => {
+    set({ convictions: [] });
+    publishRapSheet([]);
+  },
+
   decayHeat: () => set((s) => (s.heat > 0 ? { heat: s.heat - 1 } : s)),
 
   addCredential: (c) =>
@@ -918,13 +946,15 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
     return best.name;
   },
 
-  resetAll: () =>
+  resetAll: () => {
+    publishRapSheet([]); // a new identity has a clean record
     set({
       hardware: { ...DEFAULT_HARDWARE },
       software: [...STARTER_SOFTWARE],
       rating: 4,
       ethics: 0,
       faction: 'neutral',
+      convictions: [],
       completedMissions: [],
       stocks: STOCK_TICKERS.map((s) => ({ ...s })),
       vault: [],
@@ -943,5 +973,6 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
       coldImages: [],
       coldJobs: [],
       coldPayouts: [],
-    }),
+    });
+  },
 }));
