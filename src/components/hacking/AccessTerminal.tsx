@@ -21,6 +21,7 @@ import { useUIStore } from '../../store/uiStore';
 import { SECTOR_META, SECTOR_SIDE_CHANNELS } from '../../types/sector';
 import { SideChannelEngine } from '../../engine/SideChannelEngine';
 import { ScreenGraph, type ScreenId } from '../../engine/ScreenGraph';
+import { ownerIdentityFor, getPopulation } from '../../engine/IdentityEngine';
 import type { MissionType } from '../../types/game';
 
 const ALL_ACTIONS: Array<{ type: MissionType; label: string }> = [
@@ -866,6 +867,36 @@ export function AccessTerminal() {
           </div>
         </div>
       )}
+
+      {screen === 'admin' && (() => {
+        const owner = ownerIdentityFor(target.id);
+        const civil = owner ? getPopulation().civil(owner.id) : undefined;
+        return (
+          <div className="border border-border bg-background p-3 text-[11px] mb-4">
+            <div className="text-muted mb-2">{'> '}admin — who runs {target.name}</div>
+            {owner ? (
+              <div className="space-y-1">
+                <div>
+                  <span className="text-muted">administered by:</span>{' '}
+                  <span className="text-primary">{owner.name}</span>
+                  {owner.handle && <span className="text-accent"> · aka {owner.handle}</span>}
+                </div>
+                {civil && (
+                  <div className="text-muted text-[10px]">
+                    civil id {civil.ssn} · dob {civil.dob} · {civil.status}
+                  </div>
+                )}
+                <div className="mt-2 text-muted text-[9px] italic">
+                  a real person — pull their full record on the Civil / Criminal / Academic
+                  registries, or make them your next relay.
+                </div>
+              </div>
+            ) : (
+              <div className="text-muted italic">administrator record unavailable.</div>
+            )}
+          </div>
+        );
+      })()}
 
       {screen === 'logs' && (
         <div className="border border-border bg-background p-3 text-[11px] mb-4">

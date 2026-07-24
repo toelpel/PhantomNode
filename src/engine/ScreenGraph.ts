@@ -28,8 +28,9 @@ export const ScreenGraph = {
     if (server.connections.length > 0) {
       screens.push({ id: 'links', label: 'LINKS', locked: false });
     }
-    // Admin is always present but locked — the door you can see but not yet open.
-    screens.push({ id: 'admin', label: 'ADMIN', locked: true });
+    // Admin is the deepest room — the host's administrator (a real person in the
+    // identity graph). Reachable once you're root/escalated (i.e. at access).
+    screens.push({ id: 'admin', label: 'ADMIN', locked: false });
     return screens;
   },
 

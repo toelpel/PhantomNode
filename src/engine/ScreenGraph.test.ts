@@ -11,10 +11,9 @@ describe('ScreenGraph.screensFor', () => {
     expect(ids).toContain('admin');
   });
 
-  it('admin is present but locked (a visible door)', () => {
+  it('admin is present and openable (the deepest room — the host owner)', () => {
     const admin = ScreenGraph.screensFor(base).find((s) => s.id === 'admin')!;
-    expect(admin.locked).toBe(true);
-    expect(ScreenGraph.screensFor(base).find((s) => s.id === 'files')!.locked).toBe(false);
+    expect(admin.locked).toBe(false);
   });
 
   it('offers a links screen only when the host has connections', () => {
