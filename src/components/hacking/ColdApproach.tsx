@@ -205,6 +205,25 @@ export function ColdApproach() {
       if (cold?.banked) {
         player.bankColdLink(targetId, cold.banked);
         SoundEngine.proxyBypassed();
+        // Reading a flaw is learning a fact — the login the game used to discard,
+        // an internal host, a token. Keep it in Captured Intel.
+        const link = image.chain.find((l) => l.id === cold.banked);
+        if (link) {
+          const isLogin = link === image.chain[image.chain.length - 1];
+          const cred = isLogin ? ColdEngine.finalCredential(image.chain) : null;
+          const kind: 'login' | 'host' | 'token' = isLogin
+            ? 'login'
+            : link.yieldKind === 'host'
+              ? 'host'
+              : 'token';
+          const value = cred
+            ? `${cred.user} : ${cred.secret}`
+            : link.yields || link.fact;
+          player.captureFact(
+            { serverId: targetId, serverName: server.name, kind, label: link.label, value },
+            useGameStore.getState().clock.tick,
+          );
+        }
       }
 
       // Noise is charged AFTER the output, so a command always shows what it

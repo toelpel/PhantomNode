@@ -25,6 +25,24 @@ export interface CapturedRecord {
   tick: number;
 }
 
+/**
+ * A discrete non-person fact the player learned — the Cold Approach login the
+ * game used to discard, plus the internal hosts and tokens a flaw chain hands
+ * over. Unlike a record dossier (re-derived live so your own edits show), a fact
+ * is a *note you took*: it stores the value as learned. A login you deduced is a
+ * historical fact, not a window onto the current world.
+ */
+export interface CapturedFact {
+  serverId: string;
+  serverName: string;
+  kind: 'login' | 'host' | 'token';
+  /** The flaw that yielded it (the readable label). */
+  label: string;
+  /** The learned value — `user : secret` for a login, the host/token otherwise. */
+  value: string;
+  tick: number;
+}
+
 /** A person assembled from the records the player has actually read. */
 export interface IntelDossier {
   identity: Identity;

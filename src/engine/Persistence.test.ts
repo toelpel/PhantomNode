@@ -412,6 +412,15 @@ describe('save/load round-trip fidelity', () => {
       { identityId: 'id-x', kind: 'civil', serverId: 'db-civil', tick: 5 },
     ]);
 
+    // Cold Approach facts ride the same round-trip.
+    usePlayerStore.setState({
+      capturedFacts: [{ serverId: 's', serverName: 'S', kind: 'login', label: 'x', value: 'u : p', tick: 3 }],
+    });
+    const idF = Persistence.createSlot('Has facts');
+    usePlayerStore.setState({ capturedFacts: [] });
+    expect(Persistence.load(idF)).toBe(true);
+    expect(usePlayerStore.getState().capturedFacts).toHaveLength(1);
+
     const raw = JSON.parse(storage.getItem(`phantomnode_slot_v2_${id}`)!);
     delete raw.player.capturedIntel;
     storage.setItem(`phantomnode_slot_v2_${id}`, JSON.stringify(raw));

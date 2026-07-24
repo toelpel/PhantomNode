@@ -12,7 +12,7 @@ import type { Faction, StockTicker } from '../types/game';
 import type { StolenAsset } from '../types/loot';
 import type { Credential, PhishPretext } from '../types/phishing';
 import type { ColdImage, ColdJob, ColdPayout, PayoutKind } from '../types/cold';
-import type { CapturedRecord } from '../types/intel';
+import type { CapturedRecord, CapturedFact } from '../types/intel';
 import type { RecordKind } from '../types/identity';
 import { ColdEngine, IMAGE_PULL_HEAT, NOISE_BURN_HEAT, COLD_JOB_CAP } from '../engine/ColdEngine';
 import { SOFTWARE_CATALOG, STARTER_SOFTWARE_IDS, getSoftwareById } from '../data/software';
@@ -197,6 +197,13 @@ interface PlayerState {
     serverId: string,
     tick: number,
   ) => void;
+  /**
+   * Discrete non-person facts learned — a Cold Approach login (the one the game
+   * used to throw away), internal hosts, tokens. A note you took: stored as
+   * learned, idempotent by (serverId, kind, value).
+   */
+  capturedFacts: CapturedFact[];
+  captureFact: (fact: Omit<CapturedFact, 'tick'>, tick: number) => void;
   coldImages: ColdImage[];
   /** Pull an image of a target. Costs heat, never trace. Idempotent per host. */
   pullColdImage: (serverId: string, currentTick: number) => ColdImage;
@@ -399,6 +406,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
   coldImages: [],
   coldJobs: [],
   capturedIntel: [],
+  capturedFacts: [],
   coldPayouts: [],
 
   gainMastery: (category, targetSecurity, perfect) => {
@@ -660,6 +668,19 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
     set((s) => ({
       capturedIntel: [...s.capturedIntel, { identityId, kind, serverId, tick }],
     }));
+  },
+
+  captureFact: (fact, tick) => {
+    // Idempotent by (serverId, kind, value): learning the same login twice is
+    // one fact.
+    if (
+      get().capturedFacts.some(
+        (f) => f.serverId === fact.serverId && f.kind === fact.kind && f.value === fact.value,
+      )
+    ) {
+      return;
+    }
+    set((s) => ({ capturedFacts: [...s.capturedFacts, { ...fact, tick }] }));
   },
 
   sellAsset: (id) => {
@@ -1004,6 +1025,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
       coldImages: [],
       coldJobs: [],
       capturedIntel: [],
+      capturedFacts: [],
       coldPayouts: [],
     });
   },

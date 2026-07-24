@@ -32,3 +32,37 @@ describe('playerStore — captured intel (seen set)', () => {
     expect(player().capturedIntel).toEqual([]);
   });
 });
+
+describe('playerStore — captured facts (Cold Approach)', () => {
+  beforeEach(() => usePlayerStore.setState({ capturedFacts: [] }));
+
+  it('captures a login fact', () => {
+    player().captureFact(
+      { serverId: 's', serverName: 'S', kind: 'login', label: 'cred reuse', value: 'r.vaziri : Granite42!' },
+      20,
+    );
+    expect(player().capturedFacts).toEqual([
+      { serverId: 's', serverName: 'S', kind: 'login', label: 'cred reuse', value: 'r.vaziri : Granite42!', tick: 20 },
+    ]);
+  });
+
+  it('is idempotent by (serverId, kind, value)', () => {
+    const f = { serverId: 's', serverName: 'S', kind: 'login' as const, label: 'x', value: 'u : p' };
+    player().captureFact(f, 1);
+    player().captureFact(f, 99);
+    expect(player().capturedFacts).toHaveLength(1);
+    expect(player().capturedFacts[0]!.tick).toBe(1);
+  });
+
+  it('keeps different kinds / values apart', () => {
+    player().captureFact({ serverId: 's', serverName: 'S', kind: 'login', label: 'x', value: 'u : p' }, 1);
+    player().captureFact({ serverId: 's', serverName: 'S', kind: 'host', label: 'mount', value: 'nas-02.local' }, 2);
+    expect(player().capturedFacts.map((f) => f.kind).sort()).toEqual(['host', 'login']);
+  });
+
+  it('a new identity clears captured facts', () => {
+    player().captureFact({ serverId: 's', serverName: 'S', kind: 'login', label: 'x', value: 'u : p' }, 1);
+    player().resetAll();
+    expect(player().capturedFacts).toEqual([]);
+  });
+});
