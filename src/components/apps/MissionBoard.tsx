@@ -1,8 +1,10 @@
+import { useState } from 'react';
 import { useGameStore } from '../../store/gameStore';
 import { AppHeader, HeaderPill } from '../ui/AppHeader';
 import { SegmentMeter } from '../ui/Meter';
 import { useNetworkStore } from '../../store/networkStore';
 import { usePlayerStore } from '../../store/playerStore';
+import { useUIStore } from '../../store/uiStore';
 import { MissionEngine } from '../../engine/MissionEngine';
 import { SoundEngine } from '../../engine/SoundEngine';
 import { getServerById } from '../../data/servers';
@@ -32,8 +34,27 @@ export function MissionBoard() {
   const faction = usePlayerStore((s) => s.faction);
   const completedCount = usePlayerStore((s) => s.completedMissions.length);
   const acceptMission = useGameStore((s) => s.acceptMission);
+  const negotiateMission = useGameStore((s) => s.negotiateMission);
   const activeMission = useGameStore((s) => s.activeMission);
   const openOrFocusApp = useGameStore((s) => s.openOrFocusApp);
+  const pushToast = useUIStore((s) => s.pushToast);
+  // Which contract's negotiation asks are expanded (one at a time).
+  const [negotiating, setNegotiating] = useState<string | null>(null);
+
+  const doNegotiate = (id: string, choice: 'more' | 'half' | 'all') => {
+    SoundEngine.uiClick();
+    const landed = negotiateMission(id, choice);
+    setNegotiating(null);
+    const label = { more: 'More credits', half: 'Half up front', all: 'Full up front' }[choice];
+    pushToast({
+      kind: landed ? 'success' : 'info',
+      title: landed ? 'TERMS AGREED' : 'HELD FIRM',
+      body: landed
+        ? `${label} — the employer folded. Reputation talks.`
+        : `${label} — they wouldn't budge. Take it or leave it.`,
+      ttl: 4000,
+    });
+  };
   // Subscribe so rival ETAs re-render as the rival advances across the NetMap.
   const npcAgents = useNetworkStore((s) => s.npcAgents);
   const rivalEta = (missionId: string): number | null =>
@@ -139,19 +160,60 @@ export function MissionBoard() {
                         [ACCEPTED]
                       </span>
                     ) : (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          SoundEngine.uiClick();
-                          acceptMission(m.id);
-                        }}
-                        className="px-2 py-0.5 border border-border text-muted hover:border-primary hover:text-primary text-[10px] tracking-widest"
-                      >
-                        [ACCEPT]
-                      </button>
+                      <div className="flex flex-col items-end gap-1">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            SoundEngine.uiClick();
+                            acceptMission(m.id);
+                          }}
+                          className="px-2 py-0.5 border border-border text-muted hover:border-primary hover:text-primary text-[10px] tracking-widest"
+                        >
+                          [ACCEPT]
+                        </button>
+                        {m.negotiated ? (
+                          <span className="text-muted text-[9px] tracking-widest">
+                            NEGOTIATED
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              SoundEngine.uiClick();
+                              setNegotiating(negotiating === m.id ? null : m.id);
+                            }}
+                            className="px-2 py-0.5 border border-[#e0a020] text-[#e0a020] hover:brightness-125 text-[9px] tracking-widest"
+                          >
+                            [NEGOTIATE ▸]
+                          </button>
+                        )}
+                      </div>
                     )}
                   </div>
                 </div>
+                {negotiating === m.id && !m.negotiated && (
+                  <div className="mt-2 flex flex-wrap gap-2 border-t border-border pt-2">
+                    <span className="text-muted text-[10px] tracking-widest self-center">
+                      ASK FOR:
+                    </span>
+                    {(
+                      [
+                        ['more', 'MORE CREDITS'],
+                        ['half', 'HALF UP FRONT'],
+                        ['all', 'FULL UP FRONT'],
+                      ] as const
+                    ).map(([choice, label]) => (
+                      <button
+                        key={choice}
+                        type="button"
+                        onClick={() => doNegotiate(m.id, choice)}
+                        className="px-2 py-0.5 border border-[#e0a020] text-[#e0a020] hover:brightness-125 text-[10px] tracking-widest"
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                )}
                 <div className="text-muted text-[10px] mt-2 italic leading-relaxed">
                   {m.description}
                 </div>

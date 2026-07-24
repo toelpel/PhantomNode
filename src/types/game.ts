@@ -92,6 +92,16 @@ export interface Mission {
    * validates against this instead of the deterministic wanted-file pick.
    */
   requiredKey?: { serverId: string; fileName: string };
+  /**
+   * Negotiation (Uplink's Contact screen): reputation buys better terms before
+   * you accept. `maxpayment` is the ceiling a "more money" negotiation can reach;
+   * `upfrontPaid` is credited immediately when an up-front term lands and is
+   * subtracted from the completion payout so it's never double-paid;
+   * `negotiated` locks a contract to one negotiation.
+   */
+  maxpayment?: number;
+  upfrontPaid?: number;
+  negotiated?: boolean;
 }
 
 export interface StockTicker {

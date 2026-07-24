@@ -104,6 +104,39 @@ export class MissionEngine {
   }
 
   /**
+   * Negotiation — reputation buys better terms before you accept (Uplink's
+   * Contact screen). Each choice rolls against `chance = base + rating·step`
+   * (clamped), so higher rating means better odds, and "all up front" is the
+   * hardest ask. Pure: the caller supplies the rng and applies the outcome.
+   *
+   *   more → raise reward to `maxpayment`
+   *   half → pay half of reward up front (rest on completion)
+   *   all  → pay the whole reward up front
+   */
+  static negotiate(
+    mission: Mission,
+    rating: number,
+    choice: 'more' | 'half' | 'all',
+    rng: () => number = Math.random,
+  ): { success: boolean; reward: number; upfrontPaid: number } {
+    const base = { more: 50, half: 30, all: 10 }[choice];
+    const step = { more: 0.8, half: 0.9, all: 0.9 }[choice];
+    const cap = { more: 95, half: 92, all: 88 }[choice];
+    const chance = Math.max(2, Math.min(cap, base + rating * step));
+    const success = rng() * 100 < chance;
+    let reward = mission.reward;
+    let upfrontPaid = mission.upfrontPaid ?? 0;
+    if (success) {
+      // Hand-authored contracts may not carry a ceiling — derive one so every
+      // contract is negotiable for more money.
+      if (choice === 'more') reward = mission.maxpayment ?? Math.round(mission.reward * 1.15);
+      else if (choice === 'half') upfrontPaid = Math.round(reward / 2);
+      else upfrontPaid = reward;
+    }
+    return { success, reward, upfrontPaid };
+  }
+
+  /**
    * Pick a mission verb from the sector-allowed set, weighted by the curriculum
    * for this tier (data/missionCurriculum). A zero-weight verb can't spawn at
    * this tier; if every candidate is zero-weight (shouldn't happen with the
@@ -201,6 +234,8 @@ export class MissionEngine {
       failed: false,
       accepted: false,
       faction,
+      // Negotiation ceiling — a "more money" ask can lift the reward to here.
+      maxpayment: Math.round(reward * 1.15),
     };
   }
 }
