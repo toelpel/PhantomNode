@@ -23,6 +23,7 @@ import {
   type Countermeasure,
 } from '../engine/SentinelEngine';
 import { LogEngine } from '../engine/LogEngine';
+import { TracerEngine, type TracerState } from '../engine/TracerEngine';
 import { LanEngine } from '../engine/LanEngine';
 import { ArchetypeEngine } from '../engine/ArchetypeEngine';
 import { RivalEngine } from '../engine/RivalEngine';
@@ -49,6 +50,17 @@ import { useCheatStore } from './cheatStore';
 import { useFxStore } from './fxStore';
 
 const MAX_ROUTE_LENGTH = 8;
+
+/**
+ * The async tracer is the ELITE escalation, not the routine notice (augment, not
+ * replace — see #154). It only dispatches when you're already hot and the
+ * footprint is serious; its rank scales with heat, so a hot agent draws a
+ * pursuer that can undelete.
+ */
+const TRACER_HEAT_THRESHOLD = 50;
+const TRACER_SERIOUS_SEVERITY = 0.5;
+/** Heat spike when a tracer walks a route all the way to your gateway. */
+const TRACER_CAUGHT_HEAT = 30;
 
 /** Ticks between passive "dwell" tells fed to a live sentinel. */
 const DWELL_TELL_INTERVAL = 3;
@@ -356,6 +368,13 @@ interface NetworkState {
   /** Fire the consequence for any unscrubbed player footprints whose notice
    *  window has elapsed: persistent heat + host goes on alert. */
   tickLogNotices: (currentTick: number) => void;
+  /**
+   * Asynchronous pursuers walking your saved bounce routes (the elite/high-heat
+   * escalation above the routine Phase-5.6 notice). Persisted with the save.
+   */
+  tracers: TracerState[];
+  /** Advance every live tracer; a catch spikes heat + telegraphs. */
+  tickTracers: (currentTick: number) => void;
   /** Wipe the player's footprints from a host (LogViewer reconnect). Cancels
    *  any pending notice and clears its trace preload. */
   scrubServerLogs: (serverId: string) => void;
@@ -413,6 +432,7 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
   discoveredServerIds: [...INITIAL_DISCOVERED],
   layout: {},
   probe: null,
+  tracers: [],
   lastCompletion: null,
 
   setCurrentTick: (tick) => set({ currentTick: tick }),
@@ -1233,6 +1253,8 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
         deleted: false,
         player: true,
         severity,
+        // Stamp the route so a pursuer can walk it if this footprint is noticed.
+        route: [...session.bounceRoute],
         noticeAtTick: LogEngine.noticeAtTick({
           writtenTick: currentTick,
           severity,
@@ -1313,6 +1335,7 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
       warnedAt70: false,
       warnedBail: false,
       probe: null,
+      tracers: [],
       recordMutations: {},
       discoveredServerIds: [...INITIAL_DISCOVERED],
       // A new identity gets the stock map back, hand-arranged nodes included.
@@ -1561,7 +1584,34 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
         : { ...s, logs };
     });
 
-    set({ servers: nextServers });
+    // A serious footprint noticed while you're already hot escalates beyond the
+    // routine heat bump: an FSB pursuer takes the "trace this intruder" job and
+    // starts walking your saved route (the elite layer, per the augment-not-
+    // replace decision). Rank scales with heat, so a hot agent draws an elite
+    // tracer that can undelete. One per footprint (idempotent on log id).
+    const heat = usePlayerStore.getState().heat;
+    const newTracers: TracerState[] = [];
+    if (heat >= TRACER_HEAT_THRESHOLD) {
+      const existing = new Set(get().tracers.map((t) => t.id));
+      for (const s of nextServers) {
+        for (const l of s.logs) {
+          if (
+            l.player &&
+            l.noticed &&
+            l.route &&
+            (l.severity ?? 0) >= TRACER_SERIOUS_SEVERITY &&
+            !existing.has(`tracer-${l.id}`)
+          ) {
+            newTracers.push(TracerEngine.spawn(`tracer-${l.id}`, l.route, heat, currentTick));
+          }
+        }
+      }
+    }
+
+    set({
+      servers: nextServers,
+      tracers: newTracers.length ? [...get().tracers, ...newTracers] : get().tracers,
+    });
     if (heatGained > 0) usePlayerStore.getState().addHeat(heatGained);
     if (noticedHosts.length > 0) {
       SoundEngine.traceWarning();
@@ -1572,6 +1622,54 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
         ttl: 6000,
       });
     }
+    if (newTracers.length > 0) {
+      SoundEngine.traceWarning();
+      useUIStore.getState().pushToast({
+        kind: 'warning',
+        title: 'TRACER DISPATCHED',
+        body: `An FSB tracer took the contract and is walking one of your old routes home. Scrub the hops (LogViewer) before it reaches your gateway.`,
+        ttl: 7000,
+      });
+    }
+  },
+
+  tickTracers: (currentTick) => {
+    const tracers = get().tracers;
+    if (tracers.length === 0) return;
+    const servers = get().servers;
+    // A route hop's state as the pursuer sees it: the worst-for-them of that
+    // host's player logs (an unscrubbed log lets them through; all-deleted stops
+    // an ordinary pursuer; an overwrite diverts them).
+    const stateOf = (id: string) => {
+      const host = servers.find((s) => s.id === id);
+      const logs = (host?.logs ?? []).filter((l) => l.player);
+      if (logs.length === 0) return 'none' as const;
+      if (logs.some((l) => !l.deleted && !l.overwritten)) return 'clean' as const;
+      if (logs.some((l) => l.overwritten)) return 'overwritten' as const;
+      return 'deleted' as const;
+    };
+    let caught = false;
+    const advanced = tracers.map((t) => TracerEngine.advance(t, currentTick, stateOf));
+    const survivors = advanced.filter((t) => {
+      if (t.caught) {
+        caught = true;
+        return false; // retire — consequence applied below
+      }
+      return true;
+    });
+    if (caught) {
+      // Interim consequence until the legal ladder (#154 slice 4): a hard heat
+      // spike and a telegraph. They know where you live.
+      usePlayerStore.getState().addHeat(TRACER_CAUGHT_HEAT);
+      SoundEngine.traceWarning();
+      useUIStore.getState().pushToast({
+        kind: 'warning',
+        title: 'TRACED TO GATEWAY',
+        body: `A tracer walked a route all the way home — heat +${TRACER_CAUGHT_HEAT}. Vary your routes and scrub your hops.`,
+        ttl: 8000,
+      });
+    }
+    set({ tracers: survivors });
   },
 
   scrubServerLogs: (serverId) =>

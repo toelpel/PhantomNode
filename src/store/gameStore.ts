@@ -365,6 +365,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     net.tickProbe(nextTick);
     // Deferred access-log fallout — admins notice unscrubbed footprints.
     net.tickLogNotices(nextTick);
+    net.tickTracers(nextTick);
     // Shell-egg map markers retire on their own.
     net.tickMapMark(nextTick);
 
