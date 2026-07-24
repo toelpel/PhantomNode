@@ -1,4 +1,5 @@
 import type { AssetKind } from './loot';
+import type { RecordKind } from './identity';
 
 /**
  * A file that lives on a server. Unlike the old model — where LootForge
@@ -48,4 +49,13 @@ export interface ServerFile {
   isColdDump?: boolean;
   /** Which host this is a dump of. Only set alongside `isColdDump`. */
   dumpServerId?: string;
+  /**
+   * A person's record surfaced on a global-database / bank host. Carries the
+   * identity it belongs to and which record kind it renders, so the same person
+   * is reachable across the databases. Deliberately has no `subject`, so it can
+   * never be a steal_file contract's target file (M1 is unchanged).
+   */
+  identityId?: string;
+  /** Which record kind this file renders. Only set alongside `identityId`. */
+  recordKind?: RecordKind;
 }
