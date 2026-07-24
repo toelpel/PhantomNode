@@ -11,6 +11,7 @@ import { useCheatStore } from '../store/cheatStore';
 import { useEggStore } from '../store/eggStore';
 import { getWorldSeed } from './FileSystemEngine';
 import { getPopulation } from './IdentityEngine';
+import { usePlotStore } from '../store/plotStore';
 
 // ── Deterministic fixtures ───────────────────────────────────────────────────
 
@@ -782,5 +783,34 @@ describe('the ethics axis', () => {
     const imported = Persistence.importSlot(JSON.stringify(raw), 'no ethics');
     Persistence.load(imported);
     expect(usePlayerStore.getState().ethics).toBe(0);
+  });
+});
+
+// ── plot arc ─────────────────────────────────────────────────────────────────
+
+describe('the Phantom Node arc', () => {
+  it('round-trips its progress, so the story resumes where it left off', () => {
+    usePlotStore.getState().startArc(0);
+    usePlotStore.getState().tickPlot(usePlotStore.getState().pending[0]!.runAtTick);
+    const firedBefore = [...usePlotStore.getState().fired];
+    expect(firedBefore).toContain('1.1');
+    const id = Persistence.createSlot('Arc');
+
+    usePlotStore.getState().reset(); // wander off — arc unstarted
+    expect(usePlotStore.getState().started).toBe(false);
+
+    expect(Persistence.load(id)).toBe(true);
+    expect(usePlotStore.getState().started).toBe(true);
+    expect(usePlotStore.getState().fired).toEqual(firedBefore);
+  });
+
+  it('a pre-plot save loads with the arc unstarted', () => {
+    usePlotStore.getState().reset();
+    const id = Persistence.createSlot('OldNoPlot');
+    const raw = JSON.parse(Persistence.exportSlot(id));
+    delete raw.plot;
+    const imported = Persistence.importSlot(JSON.stringify(raw), 'no plot');
+    Persistence.load(imported);
+    expect(usePlotStore.getState().started).toBe(false);
   });
 });
