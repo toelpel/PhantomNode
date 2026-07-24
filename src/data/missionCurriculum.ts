@@ -37,6 +37,9 @@ export const MISSION_WEIGHTS: Record<MissionType, [number, number, number, numbe
   boost_transcript: [0, 0, 0, 0, 0],
   mark_deceased: [0, 0, 0, 0, 0],
   resurrect: [0, 0, 0, 0, 0],
+  // frame_user is generated separately (identity-graph driven, elite-gated);
+  // weights present only for exhaustiveness.
+  frame_user: [0, 0, 0, 0, 0],
 };
 
 /** Weight for a verb at a given 1-based tier (clamped to the table's bounds). */

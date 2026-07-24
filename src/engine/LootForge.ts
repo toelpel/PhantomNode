@@ -167,6 +167,9 @@ function kindForMission(type: MissionType | null): AssetKind {
       boost_transcript: 'file',
       mark_deceased: 'record_wipe',
       resurrect: 'file',
+      // Framing plants evidence + falsifies a log — resolves in world, no vault
+      // asset, but the map stays exhaustive.
+      frame_user: 'evidence',
     } satisfies Record<MissionType, AssetKind>
   )[type];
 }

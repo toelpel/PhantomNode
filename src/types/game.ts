@@ -63,7 +63,9 @@ export type MissionType =
   | 'clear_record'
   | 'boost_transcript'
   | 'mark_deceased'
-  | 'resurrect';
+  | 'resurrect'
+  // The anti-tollbooth flagship: frame an innocent (#171).
+  | 'frame_user';
 
 export interface Mission {
   id: string;
@@ -127,6 +129,20 @@ export interface Mission {
     registryServerId: string;
     field: string;
     value: string | number;
+  };
+  /**
+   * frame_user (#171): the two-key frame. Complete only when BOTH land — a
+   * conviction (`charge`) planted on the innocent's criminal record, AND a
+   * falsified log on `crimeServerId` whose source is retargeted to `decoyIp`
+   * (via LogForge). Validated against live world state — wrong crime / wrong
+   * party fails. See gameStore.tryCompleteFrame.
+   */
+  frameTarget?: {
+    identityId: string;
+    subjectName: string;
+    crimeServerId: string;
+    charge: string;
+    decoyIp: string;
   };
 }
 

@@ -36,6 +36,8 @@ export const ETHICS_DELTA: Record<MissionType, number> = {
   boost_transcript: -5,
   mark_deceased: -18,
   resurrect: -4,
+  // Framing an innocent — the ugliest verb in the catalogue.
+  frame_user: -25,
 };
 
 export const EthicsEngine = {

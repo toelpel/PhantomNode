@@ -5,6 +5,21 @@ import { ArchetypeEngine } from './ArchetypeEngine';
 import { weightFor } from '../data/missionCurriculum';
 import { getPopulation } from './IdentityEngine';
 import type { Population } from '../types/identity';
+import { hashString } from './rng';
+
+const FRAME_CHARGES = [
+  'High-tech fraud',
+  'Unauthorised systems access',
+  'Willful destruction of data',
+  'Wire fraud',
+];
+
+/** A stable synthetic "IP" standing in for an identity, used as the frame decoy
+ *  so the falsified log and the completion check agree on who's pinned. */
+export function decoyIpFor(identityId: string): string {
+  const h = hashString(identityId);
+  return `198.18.${h % 200}.${(h >> 8) % 254}`;
+}
 
 export class MissionEngine {
   static getAvailableMissions(
@@ -101,6 +116,10 @@ export class MissionEngine {
         `A "deceased" citizen reappears in the Civil Registry`,
         `Death record reversed in a Civil Registry tamper`,
       ],
+      frame_user: [
+        `Innocent named in fabricated intrusion — arrest imminent`,
+        `Planted evidence and forged logs implicate the wrong person`,
+      ],
     };
     const options = templates[type];
     return options[Math.floor(Math.random() * options.length)] ?? `Incident at ${owner}`;
@@ -130,6 +149,9 @@ export class MissionEngine {
       boost_transcript: 'EDIT TRANSCRIPT',
       mark_deceased: 'MARK DECEASED',
       resurrect: 'RESTORE IDENTITY',
+      // Two-key frame: plant the conviction on the Criminal DB, falsify the log
+      // on the crime host (LogForge). No single AccessTerminal verb.
+      frame_user: 'PLANT CONVICTION',
     }[type];
   }
 
@@ -324,6 +346,66 @@ export class MissionEngine {
   }
 
   /**
+   * The anti-tollbooth flagship (#171): frame a clean, living innocent. The
+   * contract names them + a crime host; completion is a two-key check (a planted
+   * conviction on the Criminal DB AND a falsified log pinning them on the crime
+   * host — see gameStore.tryCompleteFrame). Needs the Criminal DB in-world and a
+   * plausible crime scene. `pop` injectable for tests.
+   */
+  static generateFrameUser(opts: {
+    rating: number;
+    world: WorldServer[];
+    tick: number;
+    pop?: Population;
+  }): Mission | null {
+    const pop = opts.pop ?? getPopulation();
+    const worldIds = new Set(opts.world.map((s) => s.id));
+    if (!worldIds.has('db-criminal')) return null; // no registry to plant on
+    // A crime scene: a real org host, not a registry or your gateway.
+    const crimeServer = opts.world.find(
+      (s) =>
+        s.type !== 'gateway' &&
+        !s.recordDb &&
+        s.securityLevel >= 2 &&
+        (s.type === 'corporate' || s.type === 'bank' || s.type === 'government'),
+    );
+    if (!crimeServer) return null;
+    // A clean, living innocent — framing someone who's already dirty isn't a frame.
+    const innocents = pop.query('convictions = None ; status ! deceased');
+    if (innocents.length === 0) return null;
+    const innocent = innocents[Math.floor(Math.random() * innocents.length)]!;
+    const charge = FRAME_CHARGES[Math.floor(Math.random() * FRAME_CHARGES.length)]!;
+    const reward = Math.round(2200 * crimeServer.securityLevel + Math.random() * 1000);
+    return {
+      id: `mp-${opts.tick}-${Math.random().toString(36).slice(2, 7)}`,
+      title: buildTitle('frame_user', crimeServer),
+      employer:
+        EMPLOYERS_BY_FACTION.independent[
+          Math.floor(Math.random() * EMPLOYERS_BY_FACTION.independent.length)
+        ]!,
+      description: `${buildDesc('frame_user', crimeServer)}\n\nSubject to frame: ${innocent.name}. Charge: ${charge}.`,
+      targetServerId: crimeServer.id,
+      type: 'frame_user',
+      reward,
+      reputationGain: Math.max(6, crimeServer.securityLevel * 5),
+      securityLevel: crimeServer.securityLevel,
+      deadline: null,
+      completed: false,
+      failed: false,
+      accepted: false,
+      faction: 'independent',
+      maxpayment: Math.round(reward * 1.15),
+      frameTarget: {
+        identityId: innocent.id,
+        subjectName: innocent.name,
+        crimeServerId: crimeServer.id,
+        charge,
+        decoyIp: decoyIpFor(innocent.id),
+      },
+    };
+  }
+
+  /**
    * Generate one procedural contract targeting a fresh server at tier ≤ rating.
    * Returns null when no suitable server exists (e.g. world is empty).
    */
@@ -479,6 +561,8 @@ function buildTitle(type: MissionType, server: WorldServer): string {
       return `Erase an identity on ${server.owner}`;
     case 'resurrect':
       return `Revive a dead identity on ${server.owner}`;
+    case 'frame_user':
+      return `Frame an innocent for a crime at ${server.owner}`;
   }
 }
 
@@ -511,5 +595,7 @@ function buildDesc(type: MissionType, server: WorldServer): string {
       return `Break into ${server.name} and flag the named subject deceased. Erase them, on paper.`;
     case 'resurrect':
       return `Break into ${server.name} and restore a "deceased" identity to the living. Part of building a new person.`;
+    case 'frame_user':
+      return `Set someone up. Commit a crime on ${server.name} and falsify the log (LogForge) to pin it on the named subject, then plant a matching conviction on the Global Criminal Database. Both, or nothing.`;
   }
 }
