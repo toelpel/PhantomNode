@@ -48,6 +48,7 @@ import { useUIStore } from './uiStore';
 import { useGameStore } from './gameStore';
 import { useCheatStore } from './cheatStore';
 import { useFxStore } from './fxStore';
+import { useLegalStore } from './legalStore';
 
 const MAX_ROUTE_LENGTH = 8;
 
@@ -1658,16 +1659,14 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
       return true;
     });
     if (caught) {
-      // Interim consequence until the legal ladder (#154 slice 4): a hard heat
-      // spike and a telegraph. They know where you live.
+      // A tracer walked a route all the way home — open the legal ladder
+      // (warning → fine → raid). A residual heat bump on top; the case is the
+      // real consequence now. Severity scales with how hot the catch was.
+      const heat = usePlayerStore.getState().heat;
       usePlayerStore.getState().addHeat(TRACER_CAUGHT_HEAT);
-      SoundEngine.traceWarning();
-      useUIStore.getState().pushToast({
-        kind: 'warning',
-        title: 'TRACED TO GATEWAY',
-        body: `A tracer walked a route all the way home — heat +${TRACER_CAUGHT_HEAT}. Vary your routes and scrub your hops.`,
-        ttl: 8000,
-      });
+      useLegalStore
+        .getState()
+        .openCase(Math.max(0.4, Math.min(1, heat / 100)), currentTick);
     }
     set({ tracers: survivors });
   },

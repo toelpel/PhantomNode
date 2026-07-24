@@ -11,6 +11,7 @@ import { TraceFrame } from './TraceFrame';
 import { TraceEscalationOverlay } from './TraceEscalationOverlay';
 import { NewsTicker } from './NewsTicker';
 import { GameOver } from './GameOver';
+import { LegalNotice } from './LegalNotice';
 import { ToastStack } from './ToastStack';
 import { HotkeysOverlay } from './HotkeysOverlay';
 import { GhostInterrupt } from './GhostInterrupt';
@@ -190,6 +191,7 @@ export function Desktop() {
           onQuit={handleQuitToMenu}
         />
       )}
+      <LegalNotice />
       <GameOver />
       {/* CRT stack honours the toggle and stays out of the way during a hack so
           the minigames read clean. Glass (vignette + sheen) sits under the
