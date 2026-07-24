@@ -1,3 +1,7 @@
+import type { Backdoor } from '../types/network';
+import type { Credential } from '../types/phishing';
+import { BackdoorEngine } from './BackdoorEngine';
+
 const TRACE_SPEED_BY_SECURITY = [0, 0.3, 0.6, 1.0, 1.8, 3.0] as const;
 
 /**
@@ -39,6 +43,15 @@ const ACCESS_IDLE_FACTOR = 0.15;
  * the climb, and scrubbing them all shakes the trace off entirely.
  */
 const ESCALATION_STEP_PER_HOP = 3;
+
+/**
+ * Per-hop route-mitigation weights (see routeMitigation). A hop you control
+ * slows the trace hard; a random hop barely helps — the ~10× asymmetry is
+ * Uplink's account-on-hop rule and the reason footholds/credentials are
+ * load-bearing rather than a mild bonus.
+ */
+export const RANDOM_HOP_BONUS = 0.04;
+export const CTRL_HOP_BONUS = 0.4;
 
 /**
  * Discrete trace cost of a noisy action taken while inside a host. Reading
@@ -178,26 +191,52 @@ export class TraceEngine {
   }
 
   /**
-   * Slowdown factor based on bounce-route depth. More legitimate hops slow the
-   * trace; hops you *control* slow it further.
+   * Slowdown factor based on bounce-route depth, dominated by whether you
+   * *control* the hops. Uplink's TimeToTrace: a relay you have an account on is
+   * traced through slowly; a random hop is traced through ~10× faster, so it
+   * barely slows anything. A route of hops you don't own is nearly worthless —
+   * the whole point of routing is to bounce through boxes you hold.
    *
-   * "Controlled" means a live foothold (`BackdoorEngine.isLive`) — you still
-   * have a way in, so you can bend that relay's logging on the way through. It
-   * deliberately does NOT mean `hacked`: that flag is permanent, so every box
-   * you ever cracked would discount every future route forever, which both
-   * ratchets one way and fights the wear system (M3) that pushes you to vary
-   * routes. A foothold expires, dies when your prints are noticed, and is
-   * already telegraphed on the map — so the discount comes and goes with it,
-   * and today's target becomes tomorrow's relay.
+   * "Controlled" means a live foothold (`BackdoorEngine.isLive`) OR a held,
+   * non-cold credential — either way you have a way in, so you can bend that
+   * relay's logging on the way through. It deliberately does NOT mean `hacked`:
+   * that flag is permanent, so every box you ever cracked would discount every
+   * future route forever, ratcheting one way and fighting the wear system (M3).
+   * A foothold/credential expires — so the discount comes and goes with it, and
+   * today's target becomes tomorrow's relay.
    *
-   * (The parameter used to be `ownedCount`, fed from `server.owned`, which is
-   * only ever true for your gateway — and the gateway is excluded from the hop
-   * slice. It was therefore always 0: a bonus the bible promised and the game
-   * never paid.)
+   * The asymmetry (`CTRL_HOP_BONUS` ≈ 10× `RANDOM_HOP_BONUS`) is the whole
+   * mechanic; both are exported so the routing economy is one tuning edit.
    */
+  /** A held credential counts if it hasn't rotated cold. */
+  static isCredentialLive(cred: Credential | undefined, currentTick: number): boolean {
+    return !!cred && (cred.rotatesAtTick == null || currentTick < cred.rotatesAtTick);
+  }
+
+  /**
+   * Do you have a way into this hop right now — a live foothold or a held,
+   * non-cold credential? The single definition of "controlled" shared by
+   * startHack and the pre-hack readouts, so the number quoted is the number
+   * applied.
+   */
+  static hopControlled(
+    backdoor: Backdoor | undefined,
+    cred: Credential | undefined,
+    currentTick: number,
+  ): boolean {
+    return (
+      BackdoorEngine.isLive(backdoor, currentTick) ||
+      this.isCredentialLive(cred, currentTick)
+    );
+  }
+
   static routeMitigation(routeLength: number, controlledCount: number): number {
-    const hopBonus = Math.max(1, routeLength - 1);
-    return 1 / (1 + hopBonus * 0.18 + controlledCount * 0.15);
+    const hopBonus = Math.max(0, routeLength - 1);
+    const controlled = Math.max(0, Math.min(controlledCount, hopBonus));
+    const random = hopBonus - controlled;
+    return (
+      1 / (1 + random * RANDOM_HOP_BONUS + controlled * CTRL_HOP_BONUS)
+    );
   }
 
   /**

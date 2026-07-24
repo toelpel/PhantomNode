@@ -888,13 +888,17 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
     // Connecting = claiming: any rival racing to this target stands down.
     get().cancelRivalFor(targetId);
 
-    // Hops you still hold a live foothold on — you can bend their logging on
-    // the way through, so they slow the trace further. Temporary by design.
+    // Hops you have a way into — a live foothold OR a held, non-cold credential.
+    // Either lets you bend that relay's logging on the way through, so it slows
+    // the trace hard while a random hop barely helps (account-on-hop). Temporary
+    // by design: the discount comes and goes with the foothold/credential.
+    const ps = usePlayerStore.getState();
     const controlledHops = route
       .slice(1, -1)
       .filter((id) =>
-        BackdoorEngine.isLive(
+        TraceEngine.hopControlled(
           get().servers.find((s) => s.id === id)?.backdoor,
+          ps.credentialFor(id),
           currentTick,
         ),
       ).length;
