@@ -95,19 +95,26 @@ describe('NetworkEngine.expandWorld — spawn-once', () => {
     expect(world).toHaveLength(before);
   });
 
-  it('climbing the ladder incrementally yields the same 20 nodes as one jump', () => {
+  it('climbing the ladder incrementally yields the same nodes as one jump', () => {
+    // Data-driven so adding a cluster (a new sector wave) never breaks this:
+    // the expected total is simply the sum of every cluster's node count.
+    const expectedTotal = CLUSTERS.reduce((n, c) => n + c.count, 0);
+    const thresholds = [...new Set(CLUSTERS.map((c) => c.minRating))].sort(
+      (a, b) => a - b,
+    );
+
     // Incremental: cross every threshold one at a time.
     let incremental = freshWorld();
-    for (const r of [4, 10, 16, 22, 28, 34, 44]) {
+    for (const r of thresholds) {
       incremental = grow(incremental, r);
     }
     const addedIncremental = incremental.length - WORLD_SERVERS.length;
 
-    const oneJump = grow(freshWorld(), 60);
+    const oneJump = grow(freshWorld(), thresholds[thresholds.length - 1]! + 100);
     const addedJump = oneJump.length - WORLD_SERVERS.length;
 
-    expect(addedIncremental).toBe(20);
-    expect(addedJump).toBe(20);
+    expect(addedIncremental).toBe(expectedTotal);
+    expect(addedJump).toBe(expectedTotal);
 
     const idsInc = incremental.filter((s) => s.id.startsWith('pg-')).map((s) => s.id).sort();
     const idsJump = oneJump.filter((s) => s.id.startsWith('pg-')).map((s) => s.id).sort();

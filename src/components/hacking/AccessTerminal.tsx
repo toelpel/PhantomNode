@@ -1359,6 +1359,9 @@ function SideChannelStrip({
     useNetworkStore.getState().bumpTrace(channel.traceCost);
     useGameStore.getState().addCredits(channel.reward);
     usePlayerStore.getState().gainRating(1);
+    if (channel.heatBump) {
+      usePlayerStore.getState().addHeat(channel.heatBump);
+    }
     if (channel.stockShockPercent) {
       // Shock the target server's stock if it's tracked.
       usePlayerStore.getState().shockStock(target.id, channel.stockShockPercent);
@@ -1366,7 +1369,7 @@ function SideChannelStrip({
     useUIStore.getState().pushToast({
       kind: 'success',
       title: `[${meta.label}] ${channel.label}`,
-      body: `+¢${channel.reward.toLocaleString()} · +${channel.traceCost}% trace`,
+      body: `+¢${channel.reward.toLocaleString()} · +${channel.traceCost}% trace${channel.heatBump ? ` · +${channel.heatBump} heat` : ''}`,
       ttl: 4000,
     });
     // Spend the channel: it can't be pulled again on THIS host for a while,

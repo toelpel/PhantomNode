@@ -66,6 +66,20 @@ export const CLUSTERS: ClusterSpec[] = [
     owners: ['CityCam', 'TraffSense', 'AeroPark'],
   },
   {
+    id: 'telecom',
+    name: 'carrier network',
+    minRating: 8,
+    type: 'corporate',
+    sector: 'telecom',
+    count: 3,
+    sec: [2, 3],
+    // West band, left of the hand-placed core map.
+    box: { x0: -520, y0: 300, x1: -160, y1: 600 },
+    anchors: ['isp-alpha', 'isp-gamma'],
+    bannerLabel: 'carrier network surfaces',
+    owners: ['NovaCell', 'OrbitTel', 'PacRim Mobile', 'Cellwave'],
+  },
+  {
     id: 'iot-b',
     name: 'IoT sensor grid',
     minRating: 10,

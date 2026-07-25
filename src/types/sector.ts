@@ -23,7 +23,8 @@ export type Sector =
   | 'crypto'
   | 'research'
   | 'civic'
-  | 'underground';
+  | 'underground'
+  | 'telecom';
 
 export interface SectorMeta {
   id: Sector;
@@ -118,6 +119,13 @@ export const SECTOR_META: Record<Sector, SectorMeta> = {
     glyph: '⌖',
     accent: '#aa88ff',
     blurb: 'broker ledgers, drop maps',
+  },
+  telecom: {
+    id: 'telecom',
+    label: 'TELCO',
+    glyph: '☎',
+    accent: '#4ad9c0',
+    blurb: 'subscriber location, SIM registry, call detail records',
   },
 };
 
@@ -305,6 +313,28 @@ export const SECTOR_SIDE_CHANNELS: Record<Sector, SideChannel[]> = {
       blurb: 'broker buys your route data',
       reward: 600,
       traceCost: 3,
+    },
+  ],
+  telecom: [
+    {
+      // The systemic payload (a `telecom` Intel record) is layered on in the
+      // Telecom → Intel synergy slice; here it is a plain resale channel so the
+      // sector pays on its own at the flavour tier.
+      id: 'tel-location',
+      label: 'PULL LOCATION',
+      blurb: 'skim a subscriber location trail — a broker buys movement data',
+      reward: 700,
+      traceCost: 5,
+    },
+    {
+      // The auth-bypass payload (maintainer blind-spot signal) is layered on in
+      // the Telecom → auth-bypass synergy slice.
+      id: 'tel-simswap',
+      label: 'SIM-SWAP',
+      blurb: 'hijack a line — resell the number, they notice fast',
+      reward: 1100,
+      traceCost: 8,
+      heatBump: 4,
     },
   ],
 };
