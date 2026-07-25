@@ -9,6 +9,7 @@ import { ColdEngine, COLD_JOB_CAP } from './ColdEngine';
 import { FileSystemEngine } from './FileSystemEngine';
 import { RequirementsEngine } from './RequirementsEngine';
 import { IntelEngine } from './IntelEngine';
+import { SentinelEngine } from './SentinelEngine';
 import { getPopulation } from './IdentityEngine';
 import type { IntelDossier } from '../types/intel';
 import { SOFTWARE_CATALOG } from '../data/software';
@@ -55,7 +56,10 @@ export type ShellAction =
   | { kind: 'buySoftware'; id: string }
   | { kind: 'upgradeHardware'; slot: HwSlot }
   | { kind: 'scrub'; host: string }
-  | { kind: 'startColdJob'; host: string };
+  | { kind: 'startColdJob'; host: string }
+  | { kind: 'setAlias'; name: string; body: string }
+  | { kind: 'removeAlias'; name: string }
+  | { kind: 'deployDisrupt'; version: number };
 
 /** The hardware axes `upgrade <axis>` can raise. */
 export type HwSlot = keyof typeof HARDWARE_CAPS;
@@ -66,6 +70,12 @@ export interface ShellResult {
   clear?: boolean;
   /** A gameplay action the caller dispatches to the matching store call. */
   action?: ShellAction;
+  /**
+   * Sub-commands the caller must run sequentially — an expanded alias (#208).
+   * The caller runs each through the full pipeline (so intra-alias state changes
+   * are visible to later commands) with a depth cap against runaway recursion.
+   */
+  expand?: string[];
   /** Remote mode: the file the player asked to download. */
   download?: ServerFile;
   /** Remote mode: player typed `disconnect`. */
@@ -485,6 +495,10 @@ function runGateway(cmd: string, args: string[]): ShellResult {
           line('  dossier <id>      open a captured identity by id'),
           line('  vault             stolen assets held'),
           line('  <list> | grep <term>   filter any listing (scan · vault · intel …)'),
+          line('power-user', 'accent'),
+          line('  run disrupt       deploy the AI-Disrupter mid-hack'),
+          line('  alias name = "…"  save a ;-separated routine (persists)'),
+          line('  unalias name      forget one'),
           line('system', 'accent'),
           line('  ifconfig          gateway interface + bounce route'),
           line('  ls [-a] · cat <file>   gateway files'),
@@ -714,6 +728,80 @@ function runGateway(cmd: string, args: string[]): ShellResult {
       return {
         lines: [line(`◈ starting cold-approach reconstruction of ${host.name} …`, 'primary')],
         action: { kind: 'startColdJob', host: host.id },
+      };
+    }
+
+    case 'alias': {
+      const aliases = p.shellAliases;
+      const rest = args.join(' ').trim();
+      if (rest === '') {
+        const names = Object.keys(aliases);
+        if (names.length === 0) {
+          return {
+            lines: [
+              line('no aliases — define one with:', 'muted'),
+              line('  alias hit = "bounce add isp-alpha; connect"', 'muted'),
+            ],
+          };
+        }
+        return {
+          lines: [
+            line('aliases', 'accent'),
+            line(RULE, 'muted'),
+            ...names.sort().map((n) => line(`  ${n.padEnd(12)} = ${aliases[n]}`)),
+          ],
+        };
+      }
+      const m = rest.match(/^(\S+)\s*=\s*(.+)$/);
+      if (!m) return fail('alias: usage: alias <name> = "<cmd; cmd>"');
+      const name = m[1]!.toLowerCase();
+      const body = m[2]!.trim().replace(/^["']|["']$/g, '');
+      // An alias can never shadow a built-in or a debug hook — those resolve
+      // first by design, so an alias that looked like one would silently never
+      // run. Refuse it up front instead.
+      if (GATEWAY_COMMANDS.includes(name) || CheatEngine.resolve(name)) {
+        return fail(`alias: '${name}' is a reserved command — pick another name`);
+      }
+      if (!body) return fail('alias: empty body');
+      return {
+        lines: [line(`◈ alias ${name} = ${body}`, 'primary')],
+        action: { kind: 'setAlias', name, body },
+      };
+    }
+
+    case 'unalias': {
+      const name = (arg ?? '').toLowerCase();
+      if (!name) return fail('unalias: which alias?');
+      if (!p.shellAliases[name]) return fail(`unalias: no such alias '${name}'`);
+      return {
+        lines: [line(`◈ removed alias ${name}`, 'primary')],
+        action: { kind: 'removeAlias', name },
+      };
+    }
+
+    case 'run': {
+      // The only tool with a LIVE in-hack deploy is the AI-Disrupter (the HUD
+      // panic button). There is no drag-onto-a-tile affordance to mirror, so
+      // `run` mirrors exactly that one deploy — anything else is a loadout
+      // decision made before you connect (House Rule §10).
+      const what = (arg ?? '').toLowerCase();
+      const session = net.session;
+      if (!session) return fail('run: not connected — start a hack first');
+      const isDisrupter = ['disrupt', 'disrupter', 'ai', 'ai-disrupter', 'ai-1', 'ai-2'].includes(what);
+      if (!isDisrupter) {
+        return fail(
+          `run: '${what || '?'}' isn't deployable mid-hack — bring it in your loadout before you connect. Only the AI-Disrupter deploys live: \`run disrupt\``,
+        );
+      }
+      if (!session.sentinel) return fail('run: no sentinel on this target — nothing to disrupt');
+      const disrupter = p.usableSoftware('ai_disrupter')[0];
+      if (!disrupter) return fail("run: no AI-Disrupter in this loadout");
+      if (!SentinelEngine.canDisrupt(session.sentinel, net.currentTick)) {
+        return fail('run: AI-Disrupter is recharging');
+      }
+      return {
+        lines: [line('⚡ deploying AI-Disrupter …', 'primary')],
+        action: { kind: 'deployDisrupt', version: disrupter.version },
       };
     }
 
@@ -1185,8 +1273,16 @@ function runGateway(cmd: string, args: string[]): ShellResult {
 
     case '':
       return { lines: [] };
-    default:
+    default: {
+      // A bare alias name expands to its body — resolved here, AFTER every
+      // built-in and (in run()) after hooks/eggs, so an alias can never shadow
+      // one. The caller runs the sub-commands sequentially, depth-capped.
+      const body = p.shellAliases[cmd];
+      if (body) {
+        return { lines: [], expand: body.split(';').map((s) => s.trim()).filter(Boolean) };
+      }
       return { lines: [line(`${cmd}: command not found — type 'help'`, 'danger')] };
+    }
   }
 }
 
@@ -1640,6 +1736,7 @@ function runCold(
 export const GATEWAY_COMMANDS = [
   'open', 'mission', 'bounce', 'connect', 'buy', 'upgrade', 'scrub', 'enum',
   'intel', 'whois', 'trace', 'dossier', 'vault',
+  'run', 'alias', 'unalias',
   'help', 'ls', 'cat', 'less', 'more', 'whoami', 'hostname', 'id', 'pwd',
   'status', 'rep', 'wallet', 'cash', 'balance', 'tools', 'software', 'ps',
   'ifconfig', 'ip', 'scan', 'nmap', 'targets', 'neofetch', 'motd', 'echo',
@@ -1797,6 +1894,12 @@ function candidatesFor(
     matches = capturedDossiers()
       .map((d) => d.identity.id)
       .filter((id) => id.toLowerCase().startsWith(lower));
+  } else if (!cold && verb === 'unalias' && preceding.length === 1) {
+    matches = Object.keys(usePlayerStore.getState().shellAliases).filter((n) =>
+      n.startsWith(lower),
+    );
+  } else if (!cold && verb === 'run' && preceding.length === 1) {
+    matches = ['disrupt'].filter((n) => n.startsWith(lower));
   } else if (cold) {
     // Paths, resolved against the working directory so `cat .e<Tab>` behaves.
     matches = COLD_PATH_COMMANDS.has(firstToken.toLowerCase())

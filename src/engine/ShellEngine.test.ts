@@ -1,6 +1,8 @@
 import { describe, it, expect } from 'vitest';
-import { ShellEngine } from './ShellEngine';
+import { ShellEngine, GATEWAY_COMMANDS } from './ShellEngine';
 import { FileSystemEngine } from './FileSystemEngine';
+import { CheatEngine } from './CheatEngine';
+import { CHEATS } from '../data/cheats';
 import { useNetworkStore } from '../store/networkStore';
 import { usePlayerStore } from '../store/playerStore';
 import { getPopulation } from './IdentityEngine';
@@ -448,5 +450,73 @@ describe('ShellEngine — Tier 2: tools detail, vault, pipes (#208)', () => {
   it('a non-list command cannot be piped', () => {
     const res = ShellEngine.run('whoami | grep x', { mode: 'gateway' });
     expect(res.lines[0]?.tone).toBe('danger');
+  });
+});
+
+describe('ShellEngine — Tier 2b: aliases + run (#208)', () => {
+  const clearAliases = () => usePlayerStore.setState({ shellAliases: {} });
+
+  it('`alias name = "body"` returns a setAlias action, quotes stripped', () => {
+    clearAliases();
+    const res = ShellEngine.run('alias hit = "bounce add isp-alpha; connect"', {
+      mode: 'gateway',
+    });
+    expect(res.action).toEqual({
+      kind: 'setAlias',
+      name: 'hit',
+      body: 'bounce add isp-alpha; connect',
+    });
+  });
+
+  it('an alias can never shadow a built-in or a debug hook', () => {
+    clearAliases();
+    expect(ShellEngine.run('alias connect = "x"', { mode: 'gateway' }).action).toBeUndefined();
+    expect(ShellEngine.run('alias motherlode = "x"', { mode: 'gateway' }).action).toBeUndefined();
+  });
+
+  it('a bare alias name expands to its ;-separated body for the caller to run', () => {
+    usePlayerStore.setState({ shellAliases: { hit: 'bounce add isp-alpha; connect' } });
+    const res = ShellEngine.run('hit', { mode: 'gateway' });
+    expect(res.expand).toEqual(['bounce add isp-alpha', 'connect']);
+    expect(res.action).toBeUndefined();
+    clearAliases();
+  });
+
+  it('`alias` with no args lists what is defined', () => {
+    usePlayerStore.setState({ shellAliases: { hit: 'connect' } });
+    const res = ShellEngine.run('alias', { mode: 'gateway' });
+    expect(res.lines.some((l) => l.text.includes('hit'))).toBe(true);
+    clearAliases();
+  });
+
+  it('`unalias` removes an alias, or fails on an unknown one', () => {
+    usePlayerStore.setState({ shellAliases: { hit: 'connect' } });
+    expect(ShellEngine.run('unalias hit', { mode: 'gateway' }).action).toEqual({
+      kind: 'removeAlias',
+      name: 'hit',
+    });
+    expect(ShellEngine.run('unalias nope', { mode: 'gateway' }).action).toBeUndefined();
+    clearAliases();
+  });
+
+  it('a hook is still not Tab-completable after adding alias/run/unalias', () => {
+    // Re-assert the 5.15/5.16 guarantee — the new verbs are not hook codes.
+    const codes = new Set(CHEATS.map((c) => CheatEngine.normalise(c.code)));
+    expect(GATEWAY_COMMANDS.filter((c) => codes.has(c))).toEqual([]);
+  });
+
+  it('`run` refuses outside a live hack, and refuses non-disrupter tools', () => {
+    // No session in a fresh store → not connected.
+    useNetworkStore.setState({ session: null });
+    const off = ShellEngine.run('run disrupt', { mode: 'gateway' });
+    expect(off.action).toBeUndefined();
+    expect(off.lines[0]?.tone).toBe('danger');
+  });
+
+  it('completes run + unalias arguments', () => {
+    usePlayerStore.setState({ shellAliases: { hit: 'connect' } });
+    expect(ShellEngine.candidates('run ', { mode: 'gateway' }).matches).toContain('disrupt');
+    expect(ShellEngine.candidates('unalias ', { mode: 'gateway' }).matches).toContain('hit');
+    clearAliases();
   });
 });

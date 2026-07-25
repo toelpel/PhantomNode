@@ -204,6 +204,14 @@ interface PlayerState {
    */
   capturedFacts: CapturedFact[];
   captureFact: (fact: Omit<CapturedFact, 'tick'>, tick: number) => void;
+  /**
+   * Power-user shell aliases (#208): `name → body`, where a body is one or more
+   * `;`-separated commands. Persisted so a routine survives a reload — the
+   * previous owner's scripts, left on the gateway. Set/cleared from the shell.
+   */
+  shellAliases: Record<string, string>;
+  setAlias: (name: string, body: string) => void;
+  removeAlias: (name: string) => void;
   coldImages: ColdImage[];
   /** Pull an image of a target. Costs heat, never trace. Idempotent per host. */
   pullColdImage: (serverId: string, currentTick: number) => ColdImage;
@@ -407,6 +415,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
   coldJobs: [],
   capturedIntel: [],
   capturedFacts: [],
+  shellAliases: {},
   coldPayouts: [],
 
   gainMastery: (category, targetSecurity, perfect) => {
@@ -682,6 +691,16 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
     }
     set((s) => ({ capturedFacts: [...s.capturedFacts, { ...fact, tick }] }));
   },
+
+  setAlias: (name, body) =>
+    set((s) => ({ shellAliases: { ...s.shellAliases, [name]: body } })),
+
+  removeAlias: (name) =>
+    set((s) => {
+      const next = { ...s.shellAliases };
+      delete next[name];
+      return { shellAliases: next };
+    }),
 
   sellAsset: (id) => {
     const asset = get().vault.find((a) => a.id === id);
@@ -1026,6 +1045,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
       coldJobs: [],
       capturedIntel: [],
       capturedFacts: [],
+      shellAliases: {},
       coldPayouts: [],
     });
   },

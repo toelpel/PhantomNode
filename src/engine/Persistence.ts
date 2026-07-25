@@ -102,6 +102,8 @@ interface SaveBlob {
     capturedFacts?: ReturnType<typeof usePlayerStore.getState>['capturedFacts'];
     /** Banked non-login cold-approach doors. Absent on pre-part-2 saves. */
     coldPayouts?: ReturnType<typeof usePlayerStore.getState>['coldPayouts'];
+    /** Power-user shell aliases. Absent on pre-shell saves. */
+    shellAliases?: ReturnType<typeof usePlayerStore.getState>['shellAliases'];
   };
   network: {
     servers: ReturnType<typeof useNetworkStore.getState>['servers'];
@@ -250,6 +252,7 @@ function snapshot(): SaveBlob {
       capturedIntel: player.capturedIntel,
       capturedFacts: player.capturedFacts,
       coldPayouts: player.coldPayouts,
+      shellAliases: player.shellAliases,
     },
     network: {
       servers: network.servers,
@@ -381,6 +384,7 @@ function restore(blob: AnyBlob): void {
     capturedIntel: blob.player.capturedIntel ?? [],
     capturedFacts: blob.player.capturedFacts ?? [],
     coldPayouts: blob.player.coldPayouts ?? [],
+    shellAliases: blob.player.shellAliases ?? {},
   });
   // Republish the rap sheet to the file system (setState doesn't run the store
   // action that would). The world-seed adoption below clears the cache, so the

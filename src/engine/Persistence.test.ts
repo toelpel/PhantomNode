@@ -352,6 +352,23 @@ describe('save/load round-trip fidelity', () => {
     expect(usePlayerStore.getState().coldPayouts).toEqual([]);
   });
 
+  it('carries shell aliases, and loads a pre-shell save with none', () => {
+    usePlayerStore.setState({ shellAliases: { hit: 'bounce add isp-alpha; connect' } });
+    const id = Persistence.createSlot('Has aliases');
+    usePlayerStore.setState({ shellAliases: {} });
+    expect(Persistence.load(id)).toBe(true);
+    expect(usePlayerStore.getState().shellAliases).toEqual({
+      hit: 'bounce add isp-alpha; connect',
+    });
+    // A save written before the field loads as no aliases.
+    const raw = JSON.parse(storage.getItem(`phantomnode_slot_v2_${id}`)!);
+    delete raw.player.shellAliases;
+    storage.setItem(`phantomnode_slot_v2_${id}`, JSON.stringify(raw));
+    usePlayerStore.setState({ shellAliases: { stale: 'x' } });
+    expect(Persistence.load(id)).toBe(true);
+    expect(usePlayerStore.getState().shellAliases).toEqual({});
+  });
+
   it('carries a capture completeness, and loads a pre-part-3 image as full', () => {
     usePlayerStore.setState({
       coldImages: [
