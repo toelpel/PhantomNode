@@ -7,24 +7,31 @@
 :root {
   /* GHOST TERMINAL palette — the single green is split into a luminance ramp
      so hierarchy emerges for free. Saturated --color-primary is reserved for
-     interactive/active affordances; idle body copy uses --color-text. */
-  --color-background: #07090c;
-  --color-surface: #0e1116;
-  --color-surface-raised: #151a21;
-  --color-border: #232b38;
-  --color-border-hot: #2f3d4f;
-  --color-primary: #33ff99;
-  --color-primary-dim: #0f8f5a;
-  --color-primary-ghost: #0a4d33;
-  --color-text: #c8d4cc;
-  --color-accent: #00c8ff;
-  --color-danger: #ff2d55;
-  --color-trace-warm: #ffb020;
-  --color-muted: #74857b;
-  --color-warn: #ffaa00;
-  --color-helix: #00c8ff;
-  --color-vance: #e0a020;
-  --color-darknet: #6644cc;
+     interactive/active affordances; idle body copy uses --color-text.
+
+     These are the ONE source of truth for the palette. They hold space-separated
+     RGB *channels* (not hex) so Tailwind can compose its `/<alpha-value>` opacity
+     modifiers as `rgb(var(--color-x) / <alpha>)` — tailwind.config.ts points its
+     colour scale straight at these, and every direct consumer reads them as
+     `rgb(var(--color-x))`. Overriding a variable here re-themes the whole app,
+     utility classes included. Keep the hex in a trailing comment for reference. */
+  --color-background: 7 9 12;         /* #07090c */
+  --color-surface: 14 17 22;          /* #0e1116 */
+  --color-surface-raised: 21 26 33;   /* #151a21 */
+  --color-border: 35 43 56;           /* #232b38 */
+  --color-border-hot: 47 61 79;       /* #2f3d4f */
+  --color-primary: 51 255 153;        /* #33ff99 */
+  --color-primary-dim: 15 143 90;     /* #0f8f5a */
+  --color-primary-ghost: 10 77 51;    /* #0a4d33 */
+  --color-text: 200 212 204;          /* #c8d4cc */
+  --color-accent: 0 200 255;          /* #00c8ff */
+  --color-danger: 255 45 85;          /* #ff2d55 */
+  --color-trace-warm: 255 176 32;     /* #ffb020 */
+  --color-muted: 116 133 123;         /* #74857b */
+  --color-warn: 255 170 0;            /* #ffaa00 */
+  --color-helix: 0 200 255;           /* #00c8ff */
+  --color-vance: 224 160 32;          /* #e0a020 */
+  --color-darknet: 102 68 204;        /* #6644cc */
 
   color-scheme: dark;
   font-family: 'JetBrains Mono', 'Fira Code', ui-monospace, Consolas, monospace;
@@ -39,8 +46,8 @@ body,
   margin: 0;
   padding: 0;
   height: 100%;
-  background: var(--color-background);
-  color: var(--color-text);
+  background: rgb(var(--color-background));
+  color: rgb(var(--color-text));
   overflow: hidden;
 }
 
@@ -307,10 +314,10 @@ body,
 @keyframes border-pulse {
   0%,
   100% {
-    border-color: #33ff99;
+    border-color: rgb(var(--color-primary));
   }
   50% {
-    border-color: rgba(51, 255, 153, 0.3);
+    border-color: rgb(var(--color-primary) / 0.3);
   }
 }
 .border-pulse {
@@ -550,8 +557,8 @@ body,
    Credits / rep / heat should register when they move. One 500ms pulse. */
 @keyframes value-flash-up {
   0% {
-    color: #33ff99;
-    text-shadow: 0 0 8px rgba(51, 255, 153, 0.9);
+    color: rgb(var(--color-primary));
+    text-shadow: 0 0 8px rgb(var(--color-primary) / 0.9);
   }
   100% {
     text-shadow: none;
@@ -559,8 +566,8 @@ body,
 }
 @keyframes value-flash-down {
   0% {
-    color: #ff2d55;
-    text-shadow: 0 0 8px rgba(255, 45, 85, 0.9);
+    color: rgb(var(--color-danger));
+    text-shadow: 0 0 8px rgb(var(--color-danger) / 0.9);
   }
   100% {
     text-shadow: none;
@@ -602,7 +609,7 @@ body,
   outline: none;
 }
 :focus-visible {
-  outline: 1px solid var(--color-primary);
+  outline: 1px solid rgb(var(--color-primary));
   outline-offset: 1px;
 }
 
@@ -708,8 +715,8 @@ html.mobile .crt-glass {
 }
 
 ::selection {
-  background: var(--color-primary);
-  color: var(--color-background);
+  background: rgb(var(--color-primary));
+  color: rgb(var(--color-background));
 }
 
 /* Scrollbars are part of the chassis, not a browser afterthought: a hairline
@@ -719,22 +726,22 @@ html.mobile .crt-glass {
   height: 9px;
 }
 ::-webkit-scrollbar-track {
-  background: var(--color-background);
-  border-left: 1px solid var(--color-border);
+  background: rgb(var(--color-background));
+  border-left: 1px solid rgb(var(--color-border));
 }
 ::-webkit-scrollbar-thumb {
-  background: var(--color-primary-ghost);
-  border: 2px solid var(--color-background);
+  background: rgb(var(--color-primary-ghost));
+  border: 2px solid rgb(var(--color-background));
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: var(--color-primary-dim);
+  background: rgb(var(--color-primary-dim));
 }
 ::-webkit-scrollbar-corner {
-  background: var(--color-background);
+  background: rgb(var(--color-background));
 }
 * {
   scrollbar-width: thin;
-  scrollbar-color: var(--color-primary-ghost) var(--color-background);
+  scrollbar-color: rgb(var(--color-primary-ghost)) rgb(var(--color-background));
 }
 
 /* ══════════════════════════════════════════════════════════════════════════
@@ -902,11 +909,11 @@ html.mobile .crt-glass {
    1985 and 1985 did not have easing curves. */
 @keyframes fx-arcade-border {
   0%, 100% { box-shadow: inset 0 0 0 0 transparent; }
-  12% { box-shadow: inset 0 0 0 8px var(--color-primary); }
-  24% { box-shadow: inset 0 0 0 8px var(--color-accent); }
-  36% { box-shadow: inset 0 0 0 8px var(--color-vance); }
-  48% { box-shadow: inset 0 0 0 8px var(--color-accent); }
-  60% { box-shadow: inset 0 0 0 8px var(--color-primary); }
+  12% { box-shadow: inset 0 0 0 8px rgb(var(--color-primary)); }
+  24% { box-shadow: inset 0 0 0 8px rgb(var(--color-accent)); }
+  36% { box-shadow: inset 0 0 0 8px rgb(var(--color-vance)); }
+  48% { box-shadow: inset 0 0 0 8px rgb(var(--color-accent)); }
+  60% { box-shadow: inset 0 0 0 8px rgb(var(--color-primary)); }
 }
 @keyframes fx-one-up-pop {
   0%   { transform: scale(0.2) translateY(24px); opacity: 0; }

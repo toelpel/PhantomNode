@@ -61,7 +61,7 @@ export function DesktopSubstrate({ crt, heat = 0 }: DesktopSubstrateProps) {
         style={{ opacity: 0.042 }}
       >
         <g
-          stroke="var(--color-primary)"
+          stroke="rgb(var(--color-primary))"
           strokeWidth="0.6"
           strokeLinecap="square"
           strokeLinejoin="miter"
@@ -74,7 +74,7 @@ export function DesktopSubstrate({ crt, heat = 0 }: DesktopSubstrateProps) {
               so it still reads as machine output rather than decoration */}
           <circle cx="100" cy="100" r="86" strokeWidth="0.3" strokeDasharray="1 7" />
         </g>
-        <path d="M92 92 H108 V108 H92 Z" fill="var(--color-primary)" opacity="0.5" />
+        <path d="M92 92 H108 V108 H92 Z" fill="rgb(var(--color-primary))" opacity="0.5" />
       </svg>
 
       <div className="desk-horizon" style={{ top: '76%' }} />

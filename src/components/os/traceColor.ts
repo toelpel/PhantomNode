@@ -4,10 +4,10 @@
  * module so the component files stay component-only for fast refresh.
  */
 
-export const PRIMARY_GHOST = 'var(--color-primary-ghost)';
-export const PRIMARY_DIM = 'var(--color-primary-dim)';
-export const TRACE_WARM = 'var(--color-trace-warm)';
-export const DANGER = 'var(--color-danger)';
+export const PRIMARY_GHOST = 'rgb(var(--color-primary-ghost))';
+export const PRIMARY_DIM = 'rgb(var(--color-primary-dim))';
+export const TRACE_WARM = 'rgb(var(--color-trace-warm))';
+export const DANGER = 'rgb(var(--color-danger))';
 
 /** Colour ramp shared by the frame fill and the hack numeral. */
 export function traceColor(fraction: number): string {

@@ -84,18 +84,18 @@ export function Wordmark({
       {/* chromatic misconvergence — always-on, very subtle */}
       <g
         transform="translate(-1.5 0)"
-        style={{ color: 'var(--color-danger)', mixBlendMode: 'screen', opacity: 0.55 }}
+        style={{ color: 'rgb(var(--color-danger))', mixBlendMode: 'screen', opacity: 0.55 }}
       >
         <Mark />
       </g>
       <g
         transform="translate(1.5 0)"
-        style={{ color: 'var(--color-accent)', mixBlendMode: 'screen', opacity: 0.55 }}
+        style={{ color: 'rgb(var(--color-accent))', mixBlendMode: 'screen', opacity: 0.55 }}
       >
         <Mark />
       </g>
       {/* master */}
-      <g style={{ color: 'var(--color-primary)' }}>
+      <g style={{ color: 'rgb(var(--color-primary))' }}>
         <Mark />
       </g>
     </svg>
