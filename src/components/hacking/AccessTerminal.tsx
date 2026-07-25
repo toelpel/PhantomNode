@@ -23,6 +23,8 @@ import { SideChannelEngine } from '../../engine/SideChannelEngine';
 import { ScreenGraph, type ScreenId } from '../../engine/ScreenGraph';
 import { MonitorEngine, MONITOR_CATCH_TRACE } from '../../engine/MonitorEngine';
 import { ExfilEngine } from '../../engine/ExfilEngine';
+import { CpuPoolEngine } from '../../engine/CpuPoolEngine';
+import { RequirementsEngine } from '../../engine/RequirementsEngine';
 import { ownerIdentityFor, getPopulation } from '../../engine/IdentityEngine';
 import type { MissionType } from '../../types/game';
 
@@ -94,14 +96,17 @@ const VERB_PHRASE: Record<MissionType, string> = {
 const IMMEDIATE_VERBS = new Set<MissionType>(['delete_record', 'bank_transfer']);
 
 /** A file transfer in progress — bandwidth-gated exfil (#156). `run` is the
- * delivery it completes into; bailing before `elapsed` reaches `totalTicks`
- * loses it (that's the gamble). */
+ * delivery it completes into; bailing before `progress` reaches `totalTicks`
+ * loses it (that's the gamble). `weight` is its share of the CPU priority pool
+ * (#221): progress advances by `budget × priority` each tick, so rushing one
+ * transfer starves the others. */
 interface InFlightExfil {
   id: string;
   label: string;
   sizeKb: number;
   totalTicks: number;
-  elapsed: number;
+  progress: number;
+  weight: number;
   run: () => void;
 }
 
@@ -159,6 +164,8 @@ export function AccessTerminal() {
   const discoverServer = useNetworkStore((s) => s.discoverServer);
   // Live tick, so the rotating monitor indicator re-renders as the beam sweeps.
   const currentTick = useNetworkStore((s) => s.currentTick);
+  // Gateway hardware — the CPU capacity feeds the priority-pool budget (#221).
+  const hardware = usePlayerStore((s) => s.hardware);
   // Bandwidth-gated exfil (#156): pulling a file is a durational transfer, not
   // an instant spike. The transfers live in a ref (source of truth) advanced
   // once per tick; a force-render surfaces progress and a start. Bailing (the
@@ -176,14 +183,23 @@ export function AccessTerminal() {
     if (list.length === 0) return;
     // Every active transfer accrues trace this tick — that's the climbing cost
     // of being on the wire (the old instant download spike, spread over time).
+    // A starved transfer sits on the wire longer, so it naturally costs more.
     useNetworkStore.getState().bumpTrace(list.length * ExfilEngine.tracePerTick());
+    // The CPU priority pool (#221): one budget from the gateway's CPU, split by
+    // each transfer's weight. progress += budget × priority — rush one and the
+    // rest crawl. Additive to the loadout cap; total throughput = the budget.
+    const cpuCap = RequirementsEngine.capacity(
+      usePlayerStore.getState().hardware,
+    ).cpu;
+    const budget = CpuPoolEngine.budgetFor(cpuCap);
+    const rates = CpuPoolEngine.rates(list.map((e) => e.weight), budget);
     const done: InFlightExfil[] = [];
     const next: InFlightExfil[] = [];
-    for (const e of list) {
-      const elapsed = e.elapsed + 1;
-      if (elapsed >= e.totalTicks) done.push(e);
-      else next.push({ ...e, elapsed });
-    }
+    list.forEach((e, i) => {
+      const progress = e.progress + rates[i];
+      if (progress >= e.totalTicks) done.push(e);
+      else next.push({ ...e, progress });
+    });
     exfilsRef.current = next;
     done.forEach((e) => e.run());
     forceRender();
@@ -318,7 +334,7 @@ export function AccessTerminal() {
     const totalTicks = ExfilEngine.durationTicks(sizeKb, modem);
     exfilsRef.current = [
       ...exfilsRef.current,
-      { id: `x${exfilSeq.current++}`, label, sizeKb, totalTicks, elapsed: 0, run },
+      { id: `x${exfilSeq.current++}`, label, sizeKb, totalTicks, progress: 0, weight: 1, run },
     ];
     useUIStore.getState().pushToast({
       kind: 'info',
@@ -326,6 +342,15 @@ export function AccessTerminal() {
       body: `${label} · ${fmtSize(sizeKb)} · ~${totalTicks}t — trace climbing, don't bail before it lands.`,
       ttl: 3000,
     });
+    forceRender();
+  };
+
+  // Reallocate a transfer's share of the CPU pool (#221). Live — the next tick
+  // advances every transfer by its new priority.
+  const setExfilWeight = (id: string, weight: number) => {
+    exfilsRef.current = exfilsRef.current.map((x) =>
+      x.id === id ? { ...x, weight } : x,
+    );
     forceRender();
   };
 
@@ -858,37 +883,74 @@ export function AccessTerminal() {
         </span>
       </div>
 
-      {/* Bandwidth-gated transfers in flight (#156): each file leaves over time,
-          the trace climbing throughout. Bail before a bar fills and it's gone. */}
-      {exfilsRef.current.length > 0 && (
-        <div className="border border-accent/50 bg-background p-2 mb-3">
-          <div className="type-micro text-accent tracking-widest mb-1">
-            ⇅ EXFIL OVER THE WIRE — don't bail before it lands
-          </div>
-          <div className="flex flex-col gap-1">
-            {exfilsRef.current.map((x) => {
-              const pct = Math.round((x.elapsed / x.totalTicks) * 100);
-              return (
-                <div key={x.id} className="flex items-center gap-2 text-[10px]">
-                  <span className="text-primary truncate max-w-[240px]" title={x.label}>
-                    {x.label}
-                  </span>
-                  <span className="text-muted tabular-nums">{fmtSize(x.sizeKb)}</span>
-                  <div className="flex-1 h-1 bg-surface border border-border overflow-hidden">
-                    <div
-                      className="h-full bg-accent"
-                      style={{ width: `${pct}%`, transition: 'width 0.3s linear' }}
-                    />
-                  </div>
-                  <span className="text-accent tabular-nums w-[64px] text-right">
-                    {x.totalTicks - x.elapsed}t left
-                  </span>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      )}
+      {/* Bandwidth-gated transfers in flight (#156) sharing the CPU priority
+          pool (#221): each file leaves over time, the trace climbing throughout,
+          and progress advances by that transfer's slice of one CPU budget. Rush
+          one with its slider and the rest crawl. Bail and it's gone. */}
+      {exfilsRef.current.length > 0 &&
+        (() => {
+          const list = exfilsRef.current;
+          const budget = CpuPoolEngine.budgetFor(
+            RequirementsEngine.capacity(hardware).cpu,
+          );
+          const shares = CpuPoolEngine.normalize(list.map((x) => x.weight));
+          const rates = CpuPoolEngine.rates(list.map((x) => x.weight), budget);
+          return (
+            <div className="border border-accent/50 bg-background p-2 mb-3">
+              <div className="flex items-center justify-between type-micro tracking-widest mb-1">
+                <span className="text-accent">
+                  ⇅ EXFIL — CPU POOL · budget {budget.toFixed(1)}/t
+                </span>
+                <span className="text-muted">
+                  {list.length > 1
+                    ? 'drag PRIORITY to rush one — the rest starve'
+                    : "don't bail before it lands"}
+                </span>
+              </div>
+              <div className="flex flex-col gap-1.5">
+                {list.map((x, i) => {
+                  const pct = Math.min(100, Math.round((x.progress / x.totalTicks) * 100));
+                  const left = Math.max(1, Math.ceil((x.totalTicks - x.progress) / rates[i]));
+                  return (
+                    <div key={x.id} className="flex items-center gap-2 text-[10px]">
+                      <span
+                        className="text-primary truncate w-[150px]"
+                        title={x.label}
+                      >
+                        {x.label}
+                      </span>
+                      <span className="text-muted tabular-nums w-[52px]">
+                        {fmtSize(x.sizeKb)}
+                      </span>
+                      <div className="flex-1 h-1 bg-surface border border-border overflow-hidden">
+                        <div
+                          className="h-full bg-accent"
+                          style={{ width: `${pct}%`, transition: 'width 0.3s linear' }}
+                        />
+                      </div>
+                      <input
+                        type="range"
+                        min={CpuPoolEngine.WEIGHT_MIN}
+                        max={CpuPoolEngine.WEIGHT_MAX}
+                        step={1}
+                        value={x.weight}
+                        onChange={(e) => setExfilWeight(x.id, Number(e.target.value))}
+                        title={`CPU priority — ${Math.round(shares[i] * 100)}% of the pool`}
+                        className="w-[70px] accent-accent"
+                      />
+                      <span className="text-accent tabular-nums w-[34px] text-right">
+                        {Math.round(shares[i] * 100)}%
+                      </span>
+                      <span className="text-muted tabular-nums w-[52px] text-right">
+                        {left}t left
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          );
+        })()}
 
       {screen === 'files' && (
         <>
