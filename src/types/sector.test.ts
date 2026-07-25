@@ -49,4 +49,10 @@ describe('sector data completeness', () => {
     const ids = (SECTOR_SIDE_CHANNELS.identity ?? []).map((c) => c.id);
     expect(ids).toContain('idp-directory');
   });
+
+  it('exposes the ICS sector with INDUCE BLACKOUT', () => {
+    expect(SECTOR_META.ics).toBeDefined();
+    const ids = (SECTOR_SIDE_CHANNELS.ics ?? []).map((c) => c.id);
+    expect(ids).toContain('ics-blackout');
+  });
 });

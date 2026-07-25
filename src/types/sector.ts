@@ -25,7 +25,8 @@ export type Sector =
   | 'civic'
   | 'underground'
   | 'telecom'
-  | 'identity';
+  | 'identity'
+  | 'ics';
 
 export interface SectorMeta {
   id: Sector;
@@ -134,6 +135,13 @@ export const SECTOR_META: Record<Sector, SectorMeta> = {
     glyph: '⧉',
     accent: '#8f9bff',
     blurb: 'SSO tokens, directory, federated tenants',
+  },
+  ics: {
+    id: 'ics',
+    label: 'ICS',
+    glyph: '⎔',
+    accent: '#ff9a3c',
+    blurb: 'grid SCADA, breaker control, RTU telemetry',
   },
 };
 
@@ -357,5 +365,17 @@ export const SECTOR_SIDE_CHANNELS: Record<Sector, SideChannel[]> = {
     // FORGE FEDERATION TOKEN — the supply-chain pivot — is added as its own
     // channel in the federation-token synergy slice, where the token machinery
     // it needs lands.
+  ],
+  ics: [
+    {
+      // The systemic payload (darken a map region → cooler trace) is applied in
+      // AccessTerminal via networkStore.induceBlackout; the reward/trace here
+      // are the plain channel cost. Heat is charged by induceBlackout itself.
+      id: 'ics-blackout',
+      label: 'INDUCE BLACKOUT',
+      blurb: 'trip the breakers — darken this region for a window of cover',
+      reward: 500,
+      traceCost: 6,
+    },
   ],
 };

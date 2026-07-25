@@ -120,6 +120,8 @@ interface SaveBlob {
      * exact shelves it has been playing with.
      */
     worldSeed?: number;
+    /** Active ICS blackouts (serverId → clear-tick). Absent on pre-ICS saves. */
+    blackouts?: ReturnType<typeof useNetworkStore.getState>['blackouts'];
   };
   /**
    * GHOST_7's memory of you. Absent on pre-nemesis-persistence saves, which
@@ -261,6 +263,7 @@ function snapshot(): SaveBlob {
       worldSeed: network.worldSeed,
       recordMutations: network.recordMutations,
       tracers: network.tracers,
+      blackouts: network.blackouts,
     },
     nemesis: (() => {
       const n = useNemesisStore.getState();
@@ -404,6 +407,8 @@ function restore(blob: AnyBlob): void {
     layout: blob.network.layout ?? {},
     // Pre-pursuer saves have no tracers in flight.
     tracers: blob.network.tracers ?? [],
+    // Pre-ICS saves have no blackouts lit.
+    blackouts: blob.network.blackouts ?? {},
   });
   // Adopt the run's world seed through the store action, not the setState
   // above — the action is what republishes it to FileSystemEngine and drops

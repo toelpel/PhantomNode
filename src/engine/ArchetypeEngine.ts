@@ -76,6 +76,7 @@ export type ArchetypeInput = Pick<WorldServer, 'type'> & {
 const SECTOR_TILT: Partial<Record<Sector, ServerArchetype>> = {
   telecom: 'watched',
   identity: 'fortress', // an SSO provider is a crown-jewel — hard front door
+  ics: 'watched', // industrial control notices tampering fast
 };
 
 /**

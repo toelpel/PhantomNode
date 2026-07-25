@@ -101,6 +101,20 @@ export const CLUSTERS: ClusterSpec[] = [
     owners: ['BinaSmart', 'GridSure', 'MeterLink'],
   },
   {
+    id: 'ics',
+    name: 'utility SCADA grid',
+    minRating: 14,
+    type: 'iot',
+    sector: 'ics',
+    count: 3,
+    sec: [2, 3],
+    // South-east band, wired near the infrastructure/energy anchors.
+    box: { x0: 940, y0: 620, x1: 1300, y1: 900 },
+    anchors: ['corp-vance', 'isp-beta'],
+    bannerLabel: 'utility SCADA grid surfaces',
+    owners: ['GridCore', 'MeridianPower', 'AquaFlow Utility', 'IonGrid'],
+  },
+  {
     id: 'cloud-a',
     name: 'cloud farm',
     minRating: 16,

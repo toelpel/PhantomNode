@@ -400,6 +400,8 @@ export const useGameStore = create<GameState>((set, get) => ({
     usePlotStore.getState().tickPlot(nextTick);
     // Shell-egg map markers retire on their own.
     net.tickMapMark(nextTick);
+    // ICS blackouts fade when their window closes.
+    net.tickBlackouts(nextTick);
 
     // Drift stock prices slightly every 30 ticks.
     if (crossed(30)) {

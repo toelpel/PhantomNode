@@ -32,6 +32,7 @@ const SECTOR_ORDER: Sector[] = [
   'underground',
   'telecom',
   'identity',
+  'ics',
   'core',
 ];
 

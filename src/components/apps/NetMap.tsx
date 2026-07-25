@@ -173,6 +173,7 @@ export function NetMap() {
   // cue because the cue is over long before the player can look — see
   // `networkStore.mapMark`.
   const mapMark = useNetworkStore((s) => s.mapMark);
+  const blackouts = useNetworkStore((s) => s.blackouts);
   const rivalEtaFor = useNetworkStore((s) => s.rivalEtaFor);
   const sensorLevel = usePlayerStore((s) => s.hardware.sensor);
   const activeMission = useGameStore((s) => s.activeMission);
@@ -186,6 +187,15 @@ export function NetMap() {
   // and made the probe ring look frozen at 0%.
   const currentTick = useGameStore((s) => s.clock.tick);
   const isPaused = useGameStore((s) => s.clock.paused);
+  // Server ids currently inside an ICS blackout window — drawn as an amber
+  // ⚡ BLACKOUT chip so the player can plan a cooler route while the lights are out.
+  const darkened = useMemo(() => {
+    const out = new Set<string>();
+    for (const id in blackouts) {
+      if (currentTick < (blackouts[id] ?? 0)) out.add(id);
+    }
+    return out;
+  }, [blackouts, currentTick]);
   const startProbe = useNetworkStore((s) => s.startProbe);
   const cancelProbe = useNetworkStore((s) => s.cancelProbe);
   const scannerLevel = usePlayerStore((s) => s.hardware.scanner);
@@ -1080,6 +1090,14 @@ export function NetMap() {
                 label: '✚ HARDENED',
                 color: '#ffaa00',
                 title: `REINFORCED · proxies ${baseline.proxies}→${s.proxies} · password ${baseline.passwordStrength}→${s.passwordStrength} · sec ${baseline.securityLevel}→${s.securityLevel}`,
+              });
+            }
+            if (darkened.has(s.id)) {
+              const left = Math.max(0, (blackouts[s.id] ?? 0) - currentTick);
+              chips.push({
+                label: `⚡ BLACKOUT · ${left}t`,
+                color: '#ff9a3c',
+                title: `GRID BLACKOUT · the lights are out here for ${left}t · routing a hack through or against this node runs the trace cooler while it lasts.`,
               });
             }
             const chipsWidth = chips.reduce(

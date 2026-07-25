@@ -1330,6 +1330,27 @@ function RemoteShell({
   );
 }
 
+/**
+ * Systemic payloads for side channels that do more than pay credits — each wires
+ * into another system. Keyed by the channel's stable id so a sector's flavour
+ * channel and its synergy payload stay decoupled. Synergy slices register their
+ * effects here (location → intel, sim-swap → maintainer blind spot, …).
+ */
+function applyChannelSideEffect(
+  channelId: string,
+  target: import('../../types/network').WorldServer,
+) {
+  const now = useGameStore.getState().clock.tick;
+  switch (channelId) {
+    case 'ics-blackout':
+      // Darken this region for a window — cooler trace on any route through it.
+      useNetworkStore.getState().induceBlackout(target.id, now);
+      break;
+    default:
+      break;
+  }
+}
+
 function SideChannelStrip({
   target,
 }: {
@@ -1366,6 +1387,10 @@ function SideChannelStrip({
       // Shock the target server's stock if it's tracked.
       usePlayerStore.getState().shockStock(target.id, channel.stockShockPercent);
     }
+    // Systemic side-channel payloads: some channels do more than pay credits —
+    // they wire into another system (a blackout darkens the map, a location pull
+    // banks intel, a SIM-swap opens a door). Keyed by the stable channel id.
+    applyChannelSideEffect(id, target);
     useUIStore.getState().pushToast({
       kind: 'success',
       title: `[${meta.label}] ${channel.label}`,
