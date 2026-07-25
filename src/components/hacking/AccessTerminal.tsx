@@ -1345,6 +1345,24 @@ function RemoteShell({
 /** Hops of scanner range a satellite UPLINK PIGGYBACK adds for its window. */
 const SATELLITE_SCANNER_BONUS = 2;
 
+/**
+ * The server a SIM-SWAP on this telecom host compromises: the hardest connected
+ * host the carrier routes for that you don't already own. Undefined if the host
+ * links only to owned nodes.
+ */
+function simSwapVictimFor(
+  host: import('../../types/network').WorldServer,
+): import('../../types/network').WorldServer | undefined {
+  const servers = useNetworkStore.getState().servers;
+  return host.connections
+    .map((id) => servers.find((s) => s.id === id))
+    .filter(
+      (s): s is import('../../types/network').WorldServer =>
+        !!s && !s.owned && s.id !== 'gateway',
+    )
+    .sort((a, b) => b.securityLevel - a.securityLevel)[0];
+}
+
 function applyChannelSideEffect(
   channelId: string,
   target: import('../../types/network').WorldServer,
@@ -1367,6 +1385,22 @@ function applyChannelSideEffect(
         usePlayerStore
           .getState()
           .captureRecord(subject.id, 'telecom', target.id, now);
+      }
+      break;
+    }
+    case 'tel-simswap': {
+      // Intercept the 2FA of a connected host's maintainer — the hardest linked
+      // server the carrier routes for. Grants a login for the NEXT breach of it
+      // (auth pre-solve + Sentinel blind spot) via the credential seam.
+      const victim = simSwapVictimFor(target);
+      if (victim) {
+        usePlayerStore.getState().simSwapMaintainer(victim.id, now);
+        useUIStore.getState().pushToast({
+          kind: 'success',
+          title: 'SIM-SWAP → 2FA INTERCEPTED',
+          body: `${victim.name}'s maintainer is compromised — your next breach of it starts blind-side.`,
+          ttl: 6000,
+        });
       }
       break;
     }

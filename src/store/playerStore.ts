@@ -172,6 +172,14 @@ interface PlayerState {
   burnBestSoftware: () => string | null;
   /** Store a phished credential (replaces any existing one for that server). */
   addCredential: (c: Credential) => void;
+  /**
+   * SIM-swap a target server's maintainer (Telecom sector). Intercepting their
+   * 2FA yields a working login: grants a credential for that server through the
+   * SAME seam a phished credential uses, so it pre-solves the auth phase and
+   * lights the Sentinel blind spot (isMaintainerPhished) with no new consume
+   * site. Rotates on the usual credential clock.
+   */
+  simSwapMaintainer: (serverId: string, currentTick: number, quality?: number) => void;
   /** Non-consuming lookup of a held credential for a server. */
   credentialFor: (serverId: string) => Credential | undefined;
   /** Take + remove the credential for a server (used at the auth phase). */
@@ -753,6 +761,16 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
         c,
       ],
     })),
+
+  simSwapMaintainer: (serverId, currentTick, quality = 0.9) => {
+    // Reuse the credential seam: a strong (but not flawless) login, rotating on
+    // the usual clock. isMaintainerPhished + credentialFor both read it.
+    get().addCredential({
+      serverId,
+      quality,
+      rotatesAtTick: currentTick + CREDENTIAL_ROTATE_TICKS,
+    });
+  },
 
   credentialFor: (serverId) =>
     get().credentials.find((c) => c.serverId === serverId),
