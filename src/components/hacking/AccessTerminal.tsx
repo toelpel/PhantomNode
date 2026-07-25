@@ -23,6 +23,7 @@ import { SideChannelEngine } from '../../engine/SideChannelEngine';
 import { ScreenGraph, type ScreenId } from '../../engine/ScreenGraph';
 import { MonitorEngine, MONITOR_CATCH_TRACE } from '../../engine/MonitorEngine';
 import { ExfilEngine } from '../../engine/ExfilEngine';
+import { SecurityResponse, type RefusalKind } from '../../engine/SecurityResponse';
 import { CpuPoolEngine } from '../../engine/CpuPoolEngine';
 import { RequirementsEngine } from '../../engine/RequirementsEngine';
 import { ownerIdentityFor, getPopulation } from '../../engine/IdentityEngine';
@@ -311,6 +312,21 @@ export function AccessTerminal() {
     useNetworkStore.getState().bumpTrace(amount);
   };
 
+  // Security talks back (#157): a refused action names the defence that caught
+  // it instead of failing silently. Counts the fumble + spikes the trace as the
+  // old silent paths did, then says who noticed.
+  const refuse = (kind: RefusalKind, extra?: string) => {
+    wrongActionsRef.current += 1;
+    bumpTrace(8);
+    const { defence, message } = SecurityResponse.forRefusal(target, kind);
+    useUIStore.getState().pushToast({
+      kind: 'warning',
+      title: `${defence} — ACCESS DENIED`,
+      body: `${message}. +8% trace.${extra ? ` ${extra}` : ''}`,
+      ttl: 4000,
+    });
+  };
+
   // Flag the session's objective as done the moment the contracted deed lands,
   // so completion no longer hinges on *how* the player leaves (free-roam).
   const markObjectiveDone = () => {
@@ -471,8 +487,7 @@ export function AccessTerminal() {
   const handleAction = (label: string) => {
     SoundEngine.uiClick();
     if (requiredAction && label !== requiredAction) {
-      wrongActionsRef.current += 1;
-      bumpTrace(8);
+      refuse('wrong-action', `${target.name} wanted ${requiredAction}.`);
       return;
     }
     // Forge loot for the vault (non-file actions: delete / transfer / …).
@@ -620,8 +635,7 @@ export function AccessTerminal() {
     // Copying a file == the COPY FILE verb. If the contract wants something
     // else, this counts as a wrong action.
     if (requiredAction && requiredAction !== 'COPY FILE') {
-      wrongActionsRef.current += 1;
-      bumpTrace(8);
+      refuse('wrong-action', `${target.name} wanted ${requiredAction}.`);
       return;
     }
     forgeAndDeliver(
@@ -642,14 +656,7 @@ export function AccessTerminal() {
       return;
     }
     if (immediateVerb && wantedFile && file.subject !== wantedFile.subject) {
-      wrongActionsRef.current += 1;
-      bumpTrace(8);
-      useUIStore.getState().pushToast({
-        kind: 'warning',
-        title: 'WRONG RECORD',
-        body: `That's not the record ${activeMission!.employer} named. +8% trace — read the subjects.`,
-        ttl: 4000,
-      });
+      refuse('wrong-record', 'Read the subjects.');
       return;
     }
     forgeAndDeliver(file, activeMission!.type, activeMission!.id);

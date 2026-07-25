@@ -36,39 +36,95 @@ export interface ClusterSpec {
   owners: string[];
 }
 
+/**
+ * The outer world unfolds in SEVEN small, staggered waves rather than four big
+ * dumps. Rationale (Phase 5.11 follow-up): the hand-placed core is fully
+ * revealed in a minute or two, so if the next surface only appears at rating 12
+ * the map sits frozen through the whole early game — exactly the window where a
+ * player asks "is this all there is?". So the first wave lands at rating 4 and a
+ * new surface resolves roughly every ~6 rating points, each wave 2–4 nodes.
+ *
+ * Clusters that used to be one 5–6 node block are split into two sub-waves
+ * (`-a`/`-b`) with their own thresholds, ids and position sub-bands, so they
+ * arrive apart and hang off different anchors (more route entry points). Total
+ * node count is unchanged at 20; only the pacing is. Ordering here is by
+ * minRating so the intended reveal sequence reads top-to-bottom.
+ */
 export const CLUSTERS: ClusterSpec[] = [
   {
-    id: 'iot',
-    name: 'IoT mesh',
-    minRating: 12,
+    id: 'iot-a',
+    name: 'IoT camera mesh',
+    minRating: 4,
     type: 'iot',
     sector: 'logistics',
-    count: 6,
+    count: 3,
     sec: [1, 2],
-    // South band, below the existing 0..620 map.
-    box: { x0: 80, y0: 760, x1: 880, y1: 1040 },
-    anchors: ['isp-alpha', 'isp-beta'],
-    bannerLabel: 'IoT mesh appeared',
-    owners: ['CityCam', 'TraffSense', 'BinaSmart', 'AeroPark', 'GridSure'],
+    // South band (west half), below the existing 0..620 map.
+    box: { x0: 80, y0: 760, x1: 480, y1: 1040 },
+    anchors: ['isp-alpha'],
+    bannerLabel: 'IoT camera mesh appeared',
+    owners: ['CityCam', 'TraffSense', 'AeroPark'],
   },
   {
-    id: 'cloud',
+    id: 'iot-b',
+    name: 'IoT sensor grid',
+    minRating: 10,
+    type: 'iot',
+    sector: 'logistics',
+    count: 3,
+    sec: [1, 2],
+    // South band (east half).
+    box: { x0: 480, y0: 760, x1: 880, y1: 1040 },
+    anchors: ['isp-beta'],
+    bannerLabel: 'IoT sensor grid resolves',
+    owners: ['BinaSmart', 'GridSure', 'MeterLink'],
+  },
+  {
+    id: 'cloud-a',
     name: 'cloud farm',
-    minRating: 24,
+    minRating: 16,
     type: 'cloud',
     sector: 'research',
-    count: 5,
+    count: 3,
     sec: [2, 3],
-    // North band, above the existing map (negative y allowed in the viewBox).
-    box: { x0: 100, y0: -340, x1: 880, y1: -80 },
-    anchors: ['acad-archon', 'gov-nia'],
+    // North band (west half), above the existing map (negative y is in the viewBox).
+    box: { x0: 100, y0: -340, x1: 500, y1: -80 },
+    anchors: ['acad-archon'],
     bannerLabel: 'cloud farm spotted',
-    owners: ['NimbusOne', 'TerracottaCloud', 'AzimuthIO', 'PallasNet'],
+    owners: ['NimbusOne', 'TerracottaCloud', 'AzimuthIO'],
+  },
+  {
+    id: 'mesh-a',
+    name: 'darknet mesh',
+    minRating: 22,
+    type: 'mesh',
+    sector: 'underground',
+    count: 3,
+    sec: [1, 3],
+    // Deep south (west half), past the IoT band.
+    box: { x0: 80, y0: 1120, x1: 480, y1: 1420 },
+    anchors: ['darknet-shade'],
+    bannerLabel: 'darknet mesh resolves',
+    owners: ['Unknown'],
+  },
+  {
+    id: 'cloud-b',
+    name: 'cloud farm annex',
+    minRating: 28,
+    type: 'cloud',
+    sector: 'research',
+    count: 2,
+    sec: [2, 3],
+    // North band (east half).
+    box: { x0: 500, y0: -340, x1: 880, y1: -80 },
+    anchors: ['gov-nia'],
+    bannerLabel: 'cloud annex spotted',
+    owners: ['PallasNet', 'StratusMesh'],
   },
   {
     id: 'exchange',
     name: 'crypto exchange ring',
-    minRating: 36,
+    minRating: 34,
     type: 'exchange',
     sector: 'crypto',
     count: 4,
@@ -80,16 +136,16 @@ export const CLUSTERS: ClusterSpec[] = [
     owners: ['MintShade', 'ZeroSlippage', 'HelixCoin', 'BlackVault'],
   },
   {
-    id: 'mesh',
+    id: 'mesh-b',
     name: 'deep darknet mesh',
-    minRating: 48,
+    minRating: 44,
     type: 'mesh',
     sector: 'underground',
-    count: 5,
+    count: 2,
     sec: [1, 3],
-    // Deep south, past the IoT band.
-    box: { x0: 80, y0: 1120, x1: 880, y1: 1420 },
-    anchors: ['darknet-shade', 'darknet-void'],
+    // Deep south (east half).
+    box: { x0: 480, y0: 1120, x1: 880, y1: 1420 },
+    anchors: ['darknet-void'],
     bannerLabel: 'deep mesh resolves',
     owners: ['Unknown'],
   },
@@ -167,7 +223,7 @@ export class NetworkEngine {
         const owner =
           cluster.owners[Math.floor(rng() * cluster.owners.length)] ?? cluster.owners[0]!;
         const numberSuffix = String(100 + Math.floor(rng() * 900));
-        const name = cluster.id === 'mesh'
+        const name = cluster.type === 'mesh'
           ? `Mesh Node ${numberSuffix}`
           : `${owner}-${numberSuffix}`;
 
