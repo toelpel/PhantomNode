@@ -44,10 +44,11 @@ describe('sector data completeness', () => {
     expect(ids).toContain('tel-simswap');
   });
 
-  it('exposes the identity provider sector with SCRAPE DIRECTORY', () => {
+  it('exposes the identity provider sector with SCRAPE DIRECTORY and FORGE TOKEN', () => {
     expect(SECTOR_META.identity).toBeDefined();
     const ids = (SECTOR_SIDE_CHANNELS.identity ?? []).map((c) => c.id);
     expect(ids).toContain('idp-directory');
+    expect(ids).toContain('idp-federate');
   });
 
   it('exposes the ICS sector with INDUCE BLACKOUT', () => {

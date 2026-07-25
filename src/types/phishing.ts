@@ -72,4 +72,8 @@ export interface Credential {
    *  from a chain of flaws found in the target's system image. The three
    *  provenances stay distinguishable; the credential itself does not differ. */
   coldSourceId?: string;
+  /** Set when this credential is a federation token minted by breaching an
+   *  Identity Provider that federates this server — the supply-chain pivot. Holds
+   *  the IdP's server id, so the NetMap can badge the soft window on its tenants. */
+  federationSourceId?: string;
 }

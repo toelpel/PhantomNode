@@ -378,9 +378,16 @@ export const SECTOR_SIDE_CHANNELS: Record<Sector, SideChannel[]> = {
       traceCost: 9,
       heatBump: 3,
     },
-    // FORGE FEDERATION TOKEN — the supply-chain pivot — is added as its own
-    // channel in the federation-token synergy slice, where the token machinery
-    // it needs lands.
+    {
+      // The systemic payload (a federation token pre-solving auth on every
+      // federated tenant) is applied in AccessTerminal via
+      // playerStore.forgeFederationToken; reward/trace here are the channel cost.
+      id: 'idp-federate',
+      label: 'FORGE FEDERATION TOKEN',
+      blurb: 'mint an SSO token — pre-solves auth on every tenant this IdP trusts',
+      reward: 400,
+      traceCost: 10,
+    },
   ],
   ics: [
     {

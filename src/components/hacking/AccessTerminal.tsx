@@ -1377,6 +1377,23 @@ function applyChannelSideEffect(
       // Piggyback the satellite uplink — widen the scanner reach map-wide.
       useNetworkStore.getState().boostScanner(SATELLITE_SCANNER_BONUS, now);
       break;
+    case 'idp-federate': {
+      // Forge a federation token: pre-solve auth on every tenant this IdP trusts.
+      const tenants = target.federates ?? [];
+      const opened = usePlayerStore
+        .getState()
+        .forgeFederationToken(target.id, tenants, now);
+      useUIStore.getState().pushToast({
+        kind: opened.length > 0 ? 'success' : 'warning',
+        title: 'FEDERATION TOKEN FORGED',
+        body:
+          opened.length > 0
+            ? `${opened.length} tenant${opened.length === 1 ? '' : 's'} trust this IdP — their auth phase is pre-solved for a window.`
+            : 'This IdP federates no reachable tenants.',
+        ttl: 6000,
+      });
+      break;
+    }
     case 'tel-location': {
       // Pull the location trail of a connected host's maintainer — the same
       // person a SIM-SWAP compromises and a later phish can target. Banked as a
