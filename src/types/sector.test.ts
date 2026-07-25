@@ -43,4 +43,10 @@ describe('sector data completeness', () => {
     expect(ids).toContain('tel-location');
     expect(ids).toContain('tel-simswap');
   });
+
+  it('exposes the identity provider sector with SCRAPE DIRECTORY', () => {
+    expect(SECTOR_META.identity).toBeDefined();
+    const ids = (SECTOR_SIDE_CHANNELS.identity ?? []).map((c) => c.id);
+    expect(ids).toContain('idp-directory');
+  });
 });

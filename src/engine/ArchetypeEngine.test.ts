@@ -79,6 +79,12 @@ describe('ArchetypeEngine.resolve', () => {
     // finance is not in the tilt map — a finance corporate stays a maze.
     expect(ArchetypeEngine.resolve({ type: 'corporate', sector: 'finance' })).toBe('maze');
   });
+
+  it('tilts the identity (SSO) sector to a fortress crown-jewel', () => {
+    // A cloud IdP would default to adaptive; its business makes it a fortress.
+    expect(ArchetypeEngine.resolve({ type: 'cloud' })).toBe('adaptive');
+    expect(ArchetypeEngine.resolve({ type: 'cloud', sector: 'identity' })).toBe('fortress');
+  });
 });
 
 describe('ArchetypeEngine.profileFor', () => {

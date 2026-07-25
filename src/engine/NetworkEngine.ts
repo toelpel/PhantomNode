@@ -34,6 +34,13 @@ export interface ClusterSpec {
   bannerLabel: string;
   /** Procgen owner names — picked uniformly per node. */
   owners: string[];
+  /**
+   * Identity-provider clusters only: when true, the cluster head is stamped as
+   * an SSO node that `federates` its (existing) anchor tenants — the downstream
+   * hosts a forged federation token later pre-solves. Leave unset for every
+   * other cluster.
+   */
+  federatesAnchors?: boolean;
 }
 
 /**
@@ -106,6 +113,21 @@ export const CLUSTERS: ClusterSpec[] = [
     anchors: ['acad-archon'],
     bannerLabel: 'cloud farm spotted',
     owners: ['NimbusOne', 'TerracottaCloud', 'AzimuthIO'],
+  },
+  {
+    id: 'identity',
+    name: 'identity federation',
+    minRating: 20,
+    type: 'cloud',
+    sector: 'identity',
+    count: 2,
+    sec: [4, 5],
+    // East-north band, near the corporate tenants it federates.
+    box: { x0: 1040, y0: -260, x1: 1300, y1: -20 },
+    anchors: ['corp-vantage', 'corp-kronos'],
+    bannerLabel: 'identity provider comes online',
+    owners: ['AuthZero', 'FederonID', 'KeyStone SSO'],
+    federatesAnchors: true,
   },
   {
     id: 'mesh-a',
@@ -303,6 +325,13 @@ export class NetworkEngine {
         if (tailNode && !tailNode.connections.includes(anchors[1])) {
           tailNode.connections.push(anchors[1]);
         }
+      }
+
+      // Identity providers: the head node federates its anchor tenants — the
+      // downstream hosts that trust its tokens (the supply-chain pivot).
+      if (cluster.federatesAnchors && head && anchors.length > 0) {
+        const headNode = newServers.find((s) => s.id === head);
+        if (headNode) headNode.federates = [...anchors];
       }
 
       spawnedClusters.push(cluster);

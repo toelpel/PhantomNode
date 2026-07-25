@@ -24,7 +24,8 @@ export type Sector =
   | 'research'
   | 'civic'
   | 'underground'
-  | 'telecom';
+  | 'telecom'
+  | 'identity';
 
 export interface SectorMeta {
   id: Sector;
@@ -126,6 +127,13 @@ export const SECTOR_META: Record<Sector, SectorMeta> = {
     glyph: '☎',
     accent: '#4ad9c0',
     blurb: 'subscriber location, SIM registry, call detail records',
+  },
+  identity: {
+    id: 'identity',
+    label: 'SSO',
+    glyph: '⧉',
+    accent: '#8f9bff',
+    blurb: 'SSO tokens, directory, federated tenants',
   },
 };
 
@@ -336,5 +344,18 @@ export const SECTOR_SIDE_CHANNELS: Record<Sector, SideChannel[]> = {
       traceCost: 8,
       heatBump: 4,
     },
+  ],
+  identity: [
+    {
+      id: 'idp-directory',
+      label: 'SCRAPE DIRECTORY',
+      blurb: 'lift the whole employee identity directory — brokers pay per seat',
+      reward: 1500,
+      traceCost: 9,
+      heatBump: 3,
+    },
+    // FORGE FEDERATION TOKEN — the supply-chain pivot — is added as its own
+    // channel in the federation-token synergy slice, where the token machinery
+    // it needs lands.
   ],
 };

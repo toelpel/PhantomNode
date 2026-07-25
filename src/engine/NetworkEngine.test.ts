@@ -174,6 +174,25 @@ describe('NetworkEngine.expandWorld — reachability & integrity', () => {
     const iot = pg.filter((s) => s.type === 'iot');
     iot.forEach((s) => expect(s.name.startsWith('Mesh Node ')).toBe(false));
   });
+
+  it('stamps an identity provider that federates real, existing tenants', () => {
+    const byId = new Map(grown.map((s) => [s.id, s]));
+    const idps = pg.filter((s) => s.sector === 'identity' && s.federates?.length);
+    // At least one IdP head should carry trust edges.
+    expect(idps.length).toBeGreaterThan(0);
+    for (const idp of idps) {
+      for (const tenantId of idp.federates!) {
+        const tenant = byId.get(tenantId);
+        expect(tenant).toBeDefined(); // federated tenant is a real server
+        expect(tenant!.id).not.toBe(idp.id); // never itself
+      }
+    }
+  });
+
+  it('only stamps federates on identity-sector nodes', () => {
+    const nonIdp = pg.filter((s) => s.sector !== 'identity');
+    nonIdp.forEach((s) => expect(s.federates ?? []).toHaveLength(0));
+  });
 });
 
 describe('NetworkEngine.expandWorld — determinism', () => {
