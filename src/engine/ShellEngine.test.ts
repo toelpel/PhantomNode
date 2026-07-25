@@ -410,3 +410,43 @@ describe('ShellEngine — intel verbs (#208 Tier 3)', () => {
     ).toContain(payer.id);
   });
 });
+
+describe('ShellEngine — Tier 2: tools detail, vault, pipes (#208)', () => {
+  it('`tools` shows each tool with its cost and whether it runs', () => {
+    const res = ShellEngine.run('tools', { mode: 'gateway' });
+    const cracker = res.lines.find((l) => /Password-Cracker/.test(l.text));
+    expect(cracker).toBeDefined();
+    expect(cracker!.text).toMatch(/CPU\d/); // per-axis cost
+    expect(cracker!.text).toMatch(/runs|needs upgrade/); // loadout fit
+  });
+
+  it('`vault` reports an empty vault by default', () => {
+    const res = ShellEngine.run('vault', { mode: 'gateway' });
+    expect(res.action).toBeUndefined();
+    expect(res.lines[0]?.text).toMatch(/vault empty/i);
+  });
+
+  it('a pipe filters a listing to matching lines only', () => {
+    const res = ShellEngine.run('tools | grep cracker', { mode: 'gateway' });
+    expect(res.lines.length).toBeGreaterThan(0);
+    expect(res.lines.every((l) => /cracker/i.test(l.text))).toBe(true);
+    // the proxy tool is filtered out
+    expect(res.lines.some((l) => /proxy-bypass/i.test(l.text))).toBe(false);
+  });
+
+  it('a pipe with no match says so', () => {
+    const res = ShellEngine.run('tools | grep zzzzz', { mode: 'gateway' });
+    expect(res.lines[0]?.text).toMatch(/no lines match/i);
+  });
+
+  it('only whitelisted listings can be piped — a write verb is refused', () => {
+    const res = ShellEngine.run('buy proxy-2 | grep x', { mode: 'gateway' });
+    expect(res.action).toBeUndefined(); // no purchase rides a pipe
+    expect(res.lines[0]?.tone).toBe('danger');
+  });
+
+  it('a non-list command cannot be piped', () => {
+    const res = ShellEngine.run('whoami | grep x', { mode: 'gateway' });
+    expect(res.lines[0]?.tone).toBe('danger');
+  });
+});
