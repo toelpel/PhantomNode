@@ -48,8 +48,42 @@ describe('profileForTier', () => {
       expect(cur.channelCap).toBeGreaterThan(prev.channelCap);
       expect(cur.reverb).toBeGreaterThanOrEqual(prev.reverb);
       expect(cur.chorus).toBeGreaterThanOrEqual(prev.chorus);
+      expect(cur.stereoWidth).toBeGreaterThanOrEqual(prev.stereoWidth);
       // Stereo, once gained, is never lost again.
       if (prev.stereo) expect(cur.stereo).toBe(true);
+    }
+  });
+
+  it('calibrates a real output trim for every tier', () => {
+    // The trim is the loudness fix: without a positive gain on each renderer
+    // the FM and wavetable generations reach the bus at different levels and
+    // the upgrade is a volume jump instead of a quality one.
+    for (let tier = 1; tier <= SOUNDCARD_MAX; tier++) {
+      const p = profileForTier(tier)!;
+      expect(p.outputTrim).toBeGreaterThan(0);
+    }
+    // The wavetable path is hotter, so it is trimmed below the FM reference —
+    // this is the whole point, and a regression that let them drift back apart
+    // is exactly the bug being fixed.
+    expect(profileForTier(2)!.outputTrim).toBeLessThan(profileForTier(1)!.outputTrim);
+  });
+
+  it('gives the top card an audibly wider field than the one below', () => {
+    // The AURA-64 can't add voices (no track uses more than 10, which the
+    // WAVE-32 already drives), so its step over tier 3 has to be a genuinely
+    // wider stereo image. If this ever equals tier 3 the top upgrade is silent.
+    const wave32 = profileForTier(3)!;
+    const aura64 = profileForTier(4)!;
+    expect(aura64.stereo).toBe(true);
+    expect(aura64.stereoWidth).toBeGreaterThan(wave32.stereoWidth);
+  });
+
+  it('never spreads a mono card', () => {
+    // stereoWidth is meaningless without stereo — a mono card must sit at unit
+    // width so the field only opens up once stereo hardware is installed.
+    for (let tier = 1; tier <= SOUNDCARD_MAX; tier++) {
+      const p = profileForTier(tier)!;
+      if (!p.stereo) expect(p.stereoWidth).toBe(1);
     }
   });
 

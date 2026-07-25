@@ -189,10 +189,29 @@ export interface FidelityProfile {
   /** How many channels the card can drive at once. */
   channelCap: number;
   stereo: boolean;
+  /**
+   * How far the authored pan is spread around centre. 1 = as authored, >1
+   * pushes the field wider. With only 10 channels to give, a top card cannot
+   * out-voice the one below it — so "wider stereo" is the lever that makes the
+   * highest tier a step you actually hear, not more polyphony that no track
+   * uses. Ignored on a mono card (pan is collapsed to centre first).
+   */
+  stereoWidth: number;
   /** 0..1 multiplier applied to each channel's authored reverb. */
   reverb: number;
   /** 0..1 multiplier applied to each channel's authored chorus. */
   chorus: number;
+  /**
+   * Final output trim, applied as one gain node between this card's renderer
+   * and the shared music bus. This is loudness calibration, not a feature: the
+   * FM path (hand-tuned oscillator gains) and the wavetable path (full-scale
+   * samples through a synth) reach the bus at very different levels on their
+   * own, so the step from tier 1 to tier 2 used to be a volume jump. These
+   * numbers pull both generations to one reference loudness — an upgrade should
+   * sound *better*, never merely louder — and are tuned by ear, so nothing
+   * musical depends on them.
+   */
+  outputTrim: number;
   /** One line the player reads in the hardware list. */
   blurb: string;
 }
