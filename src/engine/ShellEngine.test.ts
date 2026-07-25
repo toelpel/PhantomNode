@@ -147,3 +147,62 @@ describe('ShellEngine — candidates (menu cycling primitive)', () => {
     expect(matches).toHaveLength(0);
   });
 });
+
+describe('ShellEngine — action intents (#208): open <app>', () => {
+  it('returns an openApp action for a valid app name + a confirmation line', () => {
+    const res = ShellEngine.run('open netmap', { mode: 'gateway' });
+    expect(res.action).toEqual({ kind: 'openApp', app: 'netmap' });
+    expect(res.lines[0]?.tone).toBe('primary');
+  });
+
+  it('resolves app-name synonyms to the right AppType', () => {
+    expect(ShellEngine.run('open contracts', { mode: 'gateway' }).action).toEqual({
+      kind: 'openApp',
+      app: 'missions',
+    });
+    // "market" is the Market Terminal (stocks); "store" is the Darknet Market.
+    expect(ShellEngine.run('open market', { mode: 'gateway' }).action).toEqual({
+      kind: 'openApp',
+      app: 'stocks',
+    });
+    expect(ShellEngine.run('open store', { mode: 'gateway' }).action).toEqual({
+      kind: 'openApp',
+      app: 'store',
+    });
+    expect(ShellEngine.run('open tracker', { mode: 'gateway' }).action).toEqual({
+      kind: 'openApp',
+      app: 'music',
+    });
+  });
+
+  it('an unknown app name returns danger lines and NO action (inert by construction)', () => {
+    const res = ShellEngine.run('open frobnicator', { mode: 'gateway' });
+    expect(res.action).toBeUndefined();
+    expect(res.lines[0]?.tone).toBe('danger');
+  });
+
+  it('`open` with no argument prompts, without an action', () => {
+    const res = ShellEngine.run('open', { mode: 'gateway' });
+    expect(res.action).toBeUndefined();
+    expect(res.lines[0]?.tone).toBe('danger');
+  });
+
+  it('never emits an action in remote or cold mode', () => {
+    const server = makeServer();
+    expect(ShellEngine.run('open netmap', { mode: 'remote', server }).action).toBeUndefined();
+  });
+
+  it('Tab completes the `open` verb and its app-name argument', () => {
+    // The verb itself.
+    const verb = ShellEngine.candidates('op', { mode: 'gateway' });
+    expect(verb.matches).toContain('open');
+    // Its app-name argument.
+    const arg = ShellEngine.candidates('open ne', { mode: 'gateway' });
+    expect(arg.head).toBe('open ');
+    expect(arg.matches).toContain('netmap');
+    // A full listing when the argument is empty.
+    const all = ShellEngine.candidates('open ', { mode: 'gateway' });
+    expect(all.matches).toContain('missions');
+    expect(all.matches).toContain('vault');
+  });
+});

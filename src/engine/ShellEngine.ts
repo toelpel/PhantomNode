@@ -4,6 +4,7 @@ import type { CheatDef, CheatOutcome } from '../types/cheat';
 import type { FxCueId } from '../types/fx';
 import type { ShellEggDef } from '../types/shellEgg';
 import type { SystemImage } from '../types/cold';
+import type { AppType } from '../types/game';
 import { ColdEngine } from './ColdEngine';
 import { FileSystemEngine } from './FileSystemEngine';
 import { CheatEngine } from './CheatEngine';
@@ -28,10 +29,22 @@ export interface ShellLine {
   tone?: ShellTone;
 }
 
+/**
+ * A gameplay intent the shell RETURNS for the caller to apply (#208). The engine
+ * stays pure — it validates against live state and hands back the intent + the
+ * confirmation lines, but performs no store mutation itself, exactly like the
+ * existing `download` / `disconnect` / `cold.exploit` intents. The Terminal maps
+ * each kind to the store call a button already uses, so nothing becomes
+ * terminal-only and the mouse stays the source of truth (House Rule §10).
+ */
+export type ShellAction = { kind: 'openApp'; app: AppType };
+
 export interface ShellResult {
   lines: ShellLine[];
   /** Wipe the scrollback. */
   clear?: boolean;
+  /** A gameplay action the caller dispatches to the matching store call. */
+  action?: ShellAction;
   /** Remote mode: the file the player asked to download. */
   download?: ServerFile;
   /** Remote mode: player typed `disconnect`. */
@@ -261,6 +274,37 @@ function processTable(): ShellLine[] {
 
 // ── gateway commands ────────────────────────────────────────────────────────
 
+/**
+ * App names (and their obvious synonyms) `open <app>` accepts → the AppType the
+ * store opens. The keys double as the Tab-completion candidates for `open`, so
+ * every completion is a name the command actually resolves.
+ */
+const APP_ALIASES: Record<string, AppType> = {
+  netmap: 'netmap', net: 'netmap', map: 'netmap',
+  missions: 'missions', mission: 'missions', contracts: 'missions', contract: 'missions',
+  store: 'store', darkmarket: 'store', darknet: 'store', software: 'store', shop: 'store',
+  hardware: 'hardware', gateway: 'hardware', rig: 'hardware',
+  market: 'stocks', stocks: 'stocks',
+  vault: 'vault',
+  logs: 'logs', logviewer: 'logs', logscrub: 'logs',
+  irc: 'irc', chat: 'irc',
+  mail: 'mail', inbox: 'mail',
+  intel: 'intel',
+  investigation: 'investigation', investigate: 'investigation',
+  achievements: 'achievements', trophies: 'achievements',
+  music: 'music', tracker: 'music',
+  terminal: 'terminal', console: 'terminal',
+};
+
+/** The canonical app names offered by `open` help + Tab completion. */
+const OPEN_APP_NAMES = [
+  'netmap', 'missions', 'store', 'hardware', 'market', 'vault',
+  'intel', 'logs', 'irc', 'mail', 'music',
+];
+
+/** Commands whose first argument is an app name (completed against APP_ALIASES). */
+const APP_ARG_COMMANDS = new Set(['open']);
+
 function runGateway(cmd: string, args: string[]): ShellResult {
   const g = useGameStore.getState();
   const p = usePlayerStore.getState();
@@ -274,24 +318,49 @@ function runGateway(cmd: string, args: string[]): ShellResult {
         lines: [
           line('available commands', 'accent'),
           line(RULE, 'muted'),
-          line('  help              this list'),
-          line('  ls [-a]           list gateway files'),
-          line('  cat <file>        read a file'),
-          line('  whoami            current identity'),
+          line('navigate', 'accent'),
+          line('  open <app>        open/focus an app (netmap · missions · store …)'),
+          line('economy', 'accent'),
           line('  status            rep, faction, tier'),
           line('  wallet            credits + portfolio'),
           line('  tools             installed software'),
-          line('  ps                running processes'),
-          line('  ifconfig          gateway interface + bounce route'),
+          line('route & recon', 'accent'),
           line('  scan              known servers on the map'),
-          line('  neofetch          system spec'),
+          line('  ifconfig          gateway interface + bounce route'),
+          line('system', 'accent'),
+          line('  ls [-a] · cat <file>   gateway files'),
+          line('  whoami · ps · neofetch · motd · date · uptime'),
           line('  clear             wipe the screen'),
-          line('  motd              message of the day'),
           line('', 'muted'),
           line('  the mouse does everything the console does. this is', 'muted'),
           line('  here for the ones who like to type. try `sudo`.', 'muted'),
         ],
       };
+
+    case 'open': {
+      const name = (arg ?? '').toLowerCase();
+      if (!name) {
+        return {
+          lines: [
+            line('open: which app? e.g. `open netmap`', 'danger'),
+            line(`  ${OPEN_APP_NAMES.join(' · ')}`, 'muted'),
+          ],
+        };
+      }
+      const app = APP_ALIASES[name];
+      if (!app) {
+        return {
+          lines: [
+            line(`open: unknown app '${name}'`, 'danger'),
+            line(`  try: ${OPEN_APP_NAMES.join(' · ')}`, 'muted'),
+          ],
+        };
+      }
+      return {
+        lines: [line(`◈ opening ${name} …`, 'primary')],
+        action: { kind: 'openApp', app },
+      };
+    }
 
     case 'ls':
       // `/dev/` exists so `cat /dev/urandom` is reachable by exploring rather
@@ -1068,6 +1137,7 @@ function runCold(
 // the guessing. A test asserts it, and also asserts no hook shadows a command
 // listed here.
 export const GATEWAY_COMMANDS = [
+  'open',
   'help', 'ls', 'cat', 'less', 'more', 'whoami', 'hostname', 'id', 'pwd',
   'status', 'rep', 'wallet', 'cash', 'balance', 'tools', 'software', 'ps',
   'ifconfig', 'ip', 'scan', 'nmap', 'targets', 'neofetch', 'motd', 'echo',
@@ -1171,6 +1241,9 @@ function candidatesFor(
   let matches: string[];
   if (completingCommand) {
     matches = commands.filter((c) => c.startsWith(lower));
+  } else if (!cold && APP_ARG_COMMANDS.has(firstToken.toLowerCase())) {
+    // `open <app>` completes against the canonical app names.
+    matches = OPEN_APP_NAMES.filter((n) => n.startsWith(lower));
   } else if (cold) {
     // Paths, resolved against the working directory so `cat .e<Tab>` behaves.
     matches = COLD_PATH_COMMANDS.has(firstToken.toLowerCase())
