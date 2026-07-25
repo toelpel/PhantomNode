@@ -8,6 +8,9 @@ import type { AppType } from '../types/game';
 import { ColdEngine, COLD_JOB_CAP } from './ColdEngine';
 import { FileSystemEngine } from './FileSystemEngine';
 import { RequirementsEngine } from './RequirementsEngine';
+import { IntelEngine } from './IntelEngine';
+import { getPopulation } from './IdentityEngine';
+import type { IntelDossier } from '../types/intel';
 import { SOFTWARE_CATALOG } from '../data/software';
 import { HARDWARE_CAPS } from '../store/playerStore';
 import { useUIStore } from '../store/uiStore';
@@ -344,6 +347,72 @@ const UPGRADE_AXIS_NAMES = [
 /** Commands whose first argument is a host id (completed against discovered hosts). */
 const HOST_ARG_COMMANDS = new Set(['scrub', 'enum']);
 
+/** Commands whose argument is a captured person (completed against dossier ids). */
+const INTEL_ARG_COMMANDS = new Set(['whois', 'trace', 'dossier']);
+
+/** Load every dossier the player has captured, freshest-first. */
+function capturedDossiers(): IntelDossier[] {
+  return IntelEngine.dossiersFrom(
+    usePlayerStore.getState().capturedIntel,
+    getPopulation(),
+  );
+}
+
+/**
+ * Resolve a captured person the player typed — by exact identity id (first
+ * token) or by a case-insensitive name substring (the joined query). Returns
+ * null when nothing captured matches.
+ */
+function resolveDossier(dossiers: IntelDossier[], tokens: string[]): IntelDossier | null {
+  if (tokens.length === 0) return null;
+  const id = (tokens[0] ?? '').toLowerCase();
+  const name = tokens.join(' ').toLowerCase();
+  return (
+    dossiers.find((d) => d.identity.id.toLowerCase() === id) ??
+    dossiers.find((d) => d.identity.name.toLowerCase().includes(name)) ??
+    null
+  );
+}
+
+/** The record summary for a dossier — only the kinds actually seen. */
+function dossierLines(d: IntelDossier): ShellLine[] {
+  const out: ShellLine[] = [
+    line(`◈ ${d.identity.name}  (age ${d.identity.age})`, 'accent'),
+    line(`  id ${d.identity.id}`, 'muted'),
+  ];
+  if (d.civil) {
+    out.push(
+      line(
+        `  civil     ssn ${d.civil.ssn} · dob ${d.civil.dob} · ${d.civil.status}${d.civil.deceased ? ' · DECEASED' : ''}`,
+      ),
+    );
+  }
+  if (d.criminal) {
+    const cs = d.criminal.convictions;
+    out.push(
+      line(
+        `  criminal  ${cs.length === 0 ? 'no convictions' : cs.map((c) => `${c.charge} (${c.year})`).join(', ')}`,
+      ),
+    );
+  }
+  if (d.academic) {
+    out.push(
+      line(
+        `  academic  ${d.academic.hasDegree ? d.academic.degreeClass ?? 'degree' : 'no degree'}`,
+      ),
+    );
+  }
+  if (d.financial) {
+    out.push(
+      line(
+        `  financial bank ${d.financial.bankServerId} · balance ¢${d.financial.balance.toLocaleString()} · ${d.financial.history.length} transfer(s)`,
+      ),
+    );
+  }
+  out.push(line(`  seen on: ${d.hosts.join(', ')}`, 'muted'));
+  return out;
+}
+
 /** A one-line danger result carrying no action — the inert-by-construction guard. */
 function fail(text: string): ShellResult {
   return { lines: [line(text, 'danger')] };
@@ -399,8 +468,13 @@ function runGateway(cmd: string, args: string[]): ShellResult {
           line('  connect [mission] start the hack on your route'),
           line('  scrub <host>      wipe your prints on a host'),
           line('  enum <host>       start a cold-approach recon job'),
-          line('  ifconfig          gateway interface + bounce route'),
+          line('intel', 'accent'),
+          line('  intel [filter]    everything you\'ve captured'),
+          line('  whois <name>      a captured person across the databases'),
+          line('  trace <name>      follow their transfer trail to counterparties'),
+          line('  dossier <id>      open a captured identity by id'),
           line('system', 'accent'),
+          line('  ifconfig          gateway interface + bounce route'),
           line('  ls [-a] · cat <file>   gateway files'),
           line('  whoami · ps · neofetch · motd · date · uptime'),
           line('  clear             wipe the screen'),
@@ -629,6 +703,116 @@ function runGateway(cmd: string, args: string[]): ShellResult {
         lines: [line(`◈ starting cold-approach reconstruction of ${host.name} …`, 'primary')],
         action: { kind: 'startColdJob', host: host.id },
       };
+    }
+
+    case 'intel': {
+      const dossiers = capturedDossiers();
+      const facts = p.capturedFacts;
+      const filter = args.join(' ').toLowerCase();
+      const people = filter
+        ? dossiers.filter(
+            (d) =>
+              d.identity.name.toLowerCase().includes(filter) ||
+              d.hosts.some((h) => h.toLowerCase().includes(filter)),
+          )
+        : dossiers;
+      const facs = filter
+        ? facts.filter(
+            (f) =>
+              f.serverName.toLowerCase().includes(filter) ||
+              f.value.toLowerCase().includes(filter),
+          )
+        : facts;
+      if (people.length === 0 && facs.length === 0) {
+        return {
+          lines: [
+            line(
+              filter
+                ? `no captured intel matches '${filter}'`
+                : 'nothing on record — read some records (or run a cold approach) first',
+              'muted',
+            ),
+          ],
+        };
+      }
+      const out: ShellLine[] = [line('◈ CAPTURED INTEL', 'accent'), line(RULE, 'muted')];
+      if (people.length > 0) {
+        out.push(line(`people (${people.length})`, 'accent'));
+        for (const d of people) {
+          out.push(
+            line(
+              `  ${d.identity.name.padEnd(22)} [${d.seenKinds.join('·')}] · ${d.hosts.length} host${d.hosts.length === 1 ? '' : 's'}`,
+            ),
+          );
+        }
+      }
+      if (facs.length > 0) {
+        out.push(line(`facts (${facs.length})`, 'accent'));
+        for (const f of facs) {
+          out.push(line(`  ${f.serverName.padEnd(20)} ${f.kind.toUpperCase().padEnd(6)} ${f.value}`));
+        }
+      }
+      out.push(line('  whois <name> · trace <name> · dossier <id>', 'muted'));
+      return { lines: out };
+    }
+
+    case 'whois': {
+      if (args.length === 0) return fail('whois: which person? try `intel` for the list');
+      const d = resolveDossier(capturedDossiers(), args);
+      if (!d) return { lines: [line(`whois: nothing captured on '${args.join(' ')}'`, 'muted')] };
+      return { lines: dossierLines(d) };
+    }
+
+    case 'dossier': {
+      if (args.length === 0) return fail('dossier: which id? try `intel` for the list');
+      const d = resolveDossier(capturedDossiers(), args);
+      if (!d) return { lines: [line(`dossier: no captured identity '${args.join(' ')}'`, 'muted')] };
+      return { lines: dossierLines(d) };
+    }
+
+    case 'trace': {
+      if (args.length === 0) return fail('trace: which person? try `intel` for the list');
+      const dossiers = capturedDossiers();
+      const d = resolveDossier(dossiers, args);
+      if (!d) return { lines: [line(`trace: nothing captured on '${args.join(' ')}'`, 'muted')] };
+      if (!d.financial) {
+        return {
+          lines: [
+            line(
+              `trace: no financial record captured for ${d.identity.name} — read their bank record first`,
+              'muted',
+            ),
+          ],
+        };
+      }
+      // Resolve each counterparty: one whose record you've read is named; one you
+      // haven't is a raw id — the shell showing you where the graph runs dry.
+      const byId = new Map(dossiers.map((x) => [x.identity.id, x]));
+      const trail = d.financial.history;
+      if (trail.length === 0) {
+        return { lines: [line(`◈ TRACE ${d.identity.name} — no transfers on file`, 'accent')] };
+      }
+      const out: ShellLine[] = [
+        line(`◈ TRACE ${d.identity.name} — transfer trail`, 'accent'),
+        line(RULE, 'muted'),
+      ];
+      let anyUnknown = false;
+      for (const t of trail) {
+        const known = byId.get(t.counterpartyId);
+        const who = known ? known.identity.name : t.counterpartyId;
+        if (!known) anyUnknown = true;
+        const arrow = t.direction === 'to' ? '→' : '←';
+        out.push(
+          line(
+            `  ${arrow} ¢${t.amount.toLocaleString().padStart(9)} ${t.direction} ${who}`,
+            known ? 'primary' : 'muted',
+          ),
+        );
+      }
+      if (anyUnknown) {
+        out.push(line('  raw ids are counterparties you haven\'t read — hack them to resolve', 'muted'));
+      }
+      return { lines: out };
     }
 
     case 'ls':
@@ -1407,6 +1591,7 @@ function runCold(
 // listed here.
 export const GATEWAY_COMMANDS = [
   'open', 'mission', 'bounce', 'connect', 'buy', 'upgrade', 'scrub', 'enum',
+  'intel', 'whois', 'trace', 'dossier',
   'help', 'ls', 'cat', 'less', 'more', 'whoami', 'hostname', 'id', 'pwd',
   'status', 'rep', 'wallet', 'cash', 'balance', 'tools', 'software', 'ps',
   'ifconfig', 'ip', 'scan', 'nmap', 'targets', 'neofetch', 'motd', 'echo',
@@ -1558,6 +1743,11 @@ function candidatesFor(
     matches = useNetworkStore
       .getState()
       .discoveredServerIds.filter((id) => id !== 'gateway')
+      .filter((id) => id.toLowerCase().startsWith(lower));
+  } else if (!cold && INTEL_ARG_COMMANDS.has(verb) && preceding.length === 1) {
+    // Captured people — complete against their identity ids (single tokens).
+    matches = capturedDossiers()
+      .map((d) => d.identity.id)
       .filter((id) => id.toLowerCase().startsWith(lower));
   } else if (cold) {
     // Paths, resolved against the working directory so `cat .e<Tab>` behaves.
