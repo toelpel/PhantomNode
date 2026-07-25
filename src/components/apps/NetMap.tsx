@@ -10,6 +10,7 @@ import { BackdoorEngine } from '../../engine/BackdoorEngine';
 import * as AgentEngine from '../../engine/AgentEngine';
 import * as SensorEngine from '../../engine/SensorEngine';
 import { ArchetypeEngine } from '../../engine/ArchetypeEngine';
+import { ReconEngine } from '../../engine/ReconEngine';
 import { PhishingEngine } from '../../engine/PhishingEngine';
 import { ColdEngine, IMAGE_PULL_HEAT } from '../../engine/ColdEngine';
 import { LoadoutPicker } from '../hacking/LoadoutPicker';
@@ -2003,6 +2004,28 @@ function ServerInfo({
   );
 }
 
+/** One defence layer in the recon read: present/absent, with its level once the
+ * scanner is good enough to see the number (#156). */
+function DefChip({
+  on,
+  label,
+  level,
+  danger,
+}: {
+  on: boolean;
+  label: string;
+  level?: number;
+  danger?: boolean;
+}) {
+  const color = on ? (danger ? '#ff3355' : '#33ff99') : '#74857b';
+  return (
+    <span style={{ color }} className="tracking-widest">
+      {on ? '●' : '○'} {label}
+      {on && level != null ? ` ${level}` : ''}
+    </span>
+  );
+}
+
 function RouteSummary({
   target,
   route,
@@ -2211,6 +2234,47 @@ function RouteSummary({
           </span>
         )}
       </div>
+      {/* Defence recon (#156) — recon buys information. The scanner axis reveals
+          the target's defences in tiers: which layers exist → their exact levels
+          → live sentinel/monitor status, so you arrive with the right loadout. */}
+      {(() => {
+        const recon = ReconEngine.reconFor(target, scannerLevel);
+        if (!recon.types) return null;
+        const t = recon.types;
+        return (
+          <div className="text-[10px] border-l-2 border-primary/40 bg-primary/5 pl-2 pr-1 py-1">
+            <span className="text-primary tracking-widest">◈ DEFENCES</span>{' '}
+            <span className="text-muted">
+              [scanner L{scannerLevel}
+              {recon.levels ? ` · SEC ${recon.levels.security}` : ''}]
+            </span>
+            <div className="flex flex-wrap gap-x-3 gap-y-0.5 mt-0.5">
+              <DefChip on={t.proxy} label="PROXY" level={recon.levels?.proxies} />
+              <DefChip on={t.auth} label="AUTH" level={recon.levels?.auth} />
+              <DefChip on={t.monitor} label="MONITOR" />
+              <DefChip on={t.sentinel} label="SENTINEL" danger />
+            </div>
+            {recon.live ? (
+              <div className="mt-0.5 text-[9px]">
+                {recon.live.sentinel ? (
+                  <span className="text-danger">
+                    ⚠ SENTINEL LIVE — bring an AI-Disrupter or phish the maintainer first
+                  </span>
+                ) : (
+                  <span className="text-primary/70">✓ no adaptive sentinel here</span>
+                )}
+                <span className="text-muted"> · a rotating monitor sweeps its screens</span>
+              </div>
+            ) : (
+              <div className="mt-0.5 text-[9px] text-muted">
+                {recon.tier === 1
+                  ? 'upgrade the scanner → exact defence levels, then live sentinel status'
+                  : 'upgrade the scanner → live sentinel / monitor status'}
+              </div>
+            )}
+          </div>
+        );
+      })()}
       {/* Loadout — bring your kit within the gateway's slot cap. Answering the
           archetype (which tools to bring) now costs a slot. */}
       <LoadoutPicker target={target} />
