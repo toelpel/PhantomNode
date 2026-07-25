@@ -1,4 +1,5 @@
 import type { ServerType, WorldServer } from '../types/network';
+import type { Sector } from '../types/sector';
 
 /**
  * A server's *archetype* is its personality as a target — what kind of place it
@@ -59,6 +60,25 @@ export interface ArchetypeProfile {
 /** Minimal shape the engine needs — a full WorldServer satisfies it. */
 export type ArchetypeInput = Pick<WorldServer, 'type'> & {
   archetype?: ServerArchetype;
+  sector?: Sector;
+};
+
+/**
+ * Sector-driven archetype tilt. Sector is a *line of business*, orthogonal to
+ * `ServerType`, but the newer synergy sectors have a strong personality as a
+ * target that the raw type default doesn't capture (a carrier notices access
+ * fast → `watched`; an SSO provider is a crown-jewel → `fortress`). This partial
+ * map only lists sectors whose default should be driven by their business, not
+ * their type. Sectors absent here fall through to the type default unchanged, so
+ * every pre-existing sector keeps its old behaviour. An explicit per-node
+ * `archetype` still wins over both — the tilt is only a default.
+ */
+const SECTOR_TILT: Partial<Record<Sector, ServerArchetype>> = {
+  telecom: 'watched',
+  identity: 'fortress', // an SSO provider is a crown-jewel — hard front door
+  ics: 'watched', // industrial control notices tampering fast
+  gambling: 'watched', // the floor is wall-to-wall surveillance
+  aerospace: 'fortress', // a satellite operator is a hardened crown-jewel
 };
 
 /**
@@ -191,11 +211,17 @@ const TYPE_DEFAULT: Record<ServerType, ServerArchetype> = {
 
 export class ArchetypeEngine {
   /**
-   * This server's archetype: its explicit assignment, else the default derived
-   * from its type. Never throws for an unknown type — falls back to 'legacy'.
+   * This server's archetype. Precedence: an explicit per-node `archetype` wins;
+   * else a sector tilt (SECTOR_TILT) for the newer business-driven sectors; else
+   * the default derived from its type. Never throws — falls back to 'legacy'.
    */
   static resolve(server: ArchetypeInput): ServerArchetype {
-    return server.archetype ?? TYPE_DEFAULT[server.type] ?? 'legacy';
+    return (
+      server.archetype ??
+      (server.sector ? SECTOR_TILT[server.sector] : undefined) ??
+      TYPE_DEFAULT[server.type] ??
+      'legacy'
+    );
   }
 
   /** The full tuning profile for this server's (resolved) archetype. */

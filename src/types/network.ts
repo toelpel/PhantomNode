@@ -100,6 +100,13 @@ export interface WorldServer {
    *  Academic Registry). Financial records attach to bank servers by `type`
    *  instead. See engine/IdentityEngine + FileSystemEngine.recordFilesFor. */
   recordDb?: RecordKind;
+  /** Trust edges — the tenant server ids this Identity Provider (SSO) federates.
+   *  Distinct from routing `connections`: these are the downstream hosts that
+   *  trust this IdP's tokens, so breaching it can mint a token that pre-solves
+   *  their auth phase (the supply-chain pivot). Only set on `identity`-sector
+   *  nodes. See NetworkEngine (sets it on procgen IdPs) + the federation-token
+   *  synergy. */
+  federates?: string[];
 }
 
 export type HackPhase =

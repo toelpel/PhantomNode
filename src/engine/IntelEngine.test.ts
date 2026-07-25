@@ -15,6 +15,7 @@ function makePop(): Population {
     criminal: (id) => (id === 'id-ivo' ? { identityId: id, convictions: [{ charge: 'fraud', year: 2019 }] } : undefined),
     academic: () => undefined,
     financial: (id) => (id === 'id-ivo' ? { identityId: id, bankServerId: 'bank-x', balance: 5000, loan: 0, history: [{ direction: 'to', counterpartyId: 'id-mara', amount: 200, tick: 5 }] } : undefined),
+    telecom: (id) => (id === 'id-ivo' ? { identityId: id, number: '+41 555 1234', homeCity: 'Zurich', trail: [{ place: 'Zurich', tick: 0 }, { place: 'Berlin', tick: 1 }] } : undefined),
     query: () => [],
   };
 }
@@ -82,5 +83,20 @@ describe('IntelEngine.dossiersFrom', () => {
       pop,
     );
     expect(dossiers.map((d) => d.identity.id)).toEqual(['id-mara', 'id-ivo']);
+  });
+
+  it('attaches a telecom record with its movement trail only when seen', () => {
+    const pop = makePop();
+    // Not seen → not attached, even though the population has it.
+    const withoutTel = IntelEngine.dossiersFrom([cap('id-ivo', 'civil')], pop)[0]!;
+    expect(withoutTel.telecom).toBeUndefined();
+    // Seen (PULL LOCATION) → attached, re-derived live from the population.
+    const d = IntelEngine.dossiersFrom(
+      [cap('id-ivo', 'telecom', 'pg-telecom-00')],
+      pop,
+    )[0]!;
+    expect(d.seenKinds).toContain('telecom');
+    expect(d.telecom?.homeCity).toBe('Zurich');
+    expect(d.telecom?.trail.length).toBeGreaterThan(0);
   });
 });

@@ -34,6 +34,13 @@ export interface ClusterSpec {
   bannerLabel: string;
   /** Procgen owner names — picked uniformly per node. */
   owners: string[];
+  /**
+   * Identity-provider clusters only: when true, the cluster head is stamped as
+   * an SSO node that `federates` its (existing) anchor tenants — the downstream
+   * hosts a forged federation token later pre-solves. Leave unset for every
+   * other cluster.
+   */
+  federatesAnchors?: boolean;
 }
 
 /**
@@ -66,6 +73,20 @@ export const CLUSTERS: ClusterSpec[] = [
     owners: ['CityCam', 'TraffSense', 'AeroPark'],
   },
   {
+    id: 'telecom',
+    name: 'carrier network',
+    minRating: 8,
+    type: 'corporate',
+    sector: 'telecom',
+    count: 3,
+    sec: [2, 3],
+    // West band, left of the hand-placed core map.
+    box: { x0: -520, y0: 300, x1: -160, y1: 600 },
+    anchors: ['isp-alpha', 'isp-gamma'],
+    bannerLabel: 'carrier network surfaces',
+    owners: ['NovaCell', 'OrbitTel', 'PacRim Mobile', 'Cellwave'],
+  },
+  {
     id: 'iot-b',
     name: 'IoT sensor grid',
     minRating: 10,
@@ -80,6 +101,20 @@ export const CLUSTERS: ClusterSpec[] = [
     owners: ['BinaSmart', 'GridSure', 'MeterLink'],
   },
   {
+    id: 'ics',
+    name: 'utility SCADA grid',
+    minRating: 14,
+    type: 'iot',
+    sector: 'ics',
+    count: 3,
+    sec: [2, 3],
+    // South-east band, wired near the infrastructure/energy anchors.
+    box: { x0: 940, y0: 620, x1: 1300, y1: 900 },
+    anchors: ['corp-vance', 'isp-beta'],
+    bannerLabel: 'utility SCADA grid surfaces',
+    owners: ['GridCore', 'MeridianPower', 'AquaFlow Utility', 'IonGrid'],
+  },
+  {
     id: 'cloud-a',
     name: 'cloud farm',
     minRating: 16,
@@ -92,6 +127,35 @@ export const CLUSTERS: ClusterSpec[] = [
     anchors: ['acad-archon'],
     bannerLabel: 'cloud farm spotted',
     owners: ['NimbusOne', 'TerracottaCloud', 'AzimuthIO'],
+  },
+  {
+    id: 'gambling',
+    name: 'casino network',
+    minRating: 18,
+    type: 'corporate',
+    sector: 'gambling',
+    count: 2,
+    sec: [3, 4],
+    // Deep east band, near the banks the mixer accounts touch.
+    box: { x0: 1320, y0: 200, x1: 1560, y1: 460 },
+    anchors: ['bank-helios', 'darknet-shade'],
+    bannerLabel: 'casino network surfaces',
+    owners: ['Golden Vault Casino', 'Neon Palace', 'RiverBet Group'],
+  },
+  {
+    id: 'identity',
+    name: 'identity federation',
+    minRating: 20,
+    type: 'cloud',
+    sector: 'identity',
+    count: 2,
+    sec: [4, 5],
+    // East-north band, near the corporate tenants it federates.
+    box: { x0: 1040, y0: -260, x1: 1300, y1: -20 },
+    anchors: ['corp-vantage', 'corp-kronos'],
+    bannerLabel: 'identity provider comes online',
+    owners: ['AuthZero', 'FederonID', 'KeyStone SSO'],
+    federatesAnchors: true,
   },
   {
     id: 'mesh-a',
@@ -120,6 +184,20 @@ export const CLUSTERS: ClusterSpec[] = [
     anchors: ['gov-nia'],
     bannerLabel: 'cloud annex spotted',
     owners: ['PallasNet', 'StratusMesh'],
+  },
+  {
+    id: 'aerospace',
+    name: 'satellite ground network',
+    minRating: 30,
+    type: 'government',
+    sector: 'aerospace',
+    count: 2,
+    sec: [4, 5],
+    // Far north-east — the ground stations sit past the gov cluster.
+    box: { x0: 1040, y0: -560, x1: 1360, y1: -340 },
+    anchors: ['gov-nia', 'gov-fsb'],
+    bannerLabel: 'satellite ground network resolves',
+    owners: ['Orbital Dynamics', 'SkyReach Systems', 'Helios Launch'],
   },
   {
     id: 'exchange',
@@ -289,6 +367,13 @@ export class NetworkEngine {
         if (tailNode && !tailNode.connections.includes(anchors[1])) {
           tailNode.connections.push(anchors[1]);
         }
+      }
+
+      // Identity providers: the head node federates its anchor tenants — the
+      // downstream hosts that trust its tokens (the supply-chain pivot).
+      if (cluster.federatesAnchors && head && anchors.length > 0) {
+        const headNode = newServers.find((s) => s.id === head);
+        if (headNode) headNode.federates = [...anchors];
       }
 
       spawnedClusters.push(cluster);

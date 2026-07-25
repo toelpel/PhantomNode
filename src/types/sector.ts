@@ -23,7 +23,12 @@ export type Sector =
   | 'crypto'
   | 'research'
   | 'civic'
-  | 'underground';
+  | 'underground'
+  | 'telecom'
+  | 'identity'
+  | 'ics'
+  | 'gambling'
+  | 'aerospace';
 
 export interface SectorMeta {
   id: Sector;
@@ -118,6 +123,41 @@ export const SECTOR_META: Record<Sector, SectorMeta> = {
     glyph: '⌖',
     accent: '#aa88ff',
     blurb: 'broker ledgers, drop maps',
+  },
+  telecom: {
+    id: 'telecom',
+    label: 'TELCO',
+    glyph: '☎',
+    accent: '#4ad9c0',
+    blurb: 'subscriber location, SIM registry, call detail records',
+  },
+  identity: {
+    id: 'identity',
+    label: 'SSO',
+    glyph: '⧉',
+    accent: '#8f9bff',
+    blurb: 'SSO tokens, directory, federated tenants',
+  },
+  ics: {
+    id: 'ics',
+    label: 'ICS',
+    glyph: '⎔',
+    accent: '#ff9a3c',
+    blurb: 'grid SCADA, breaker control, RTU telemetry',
+  },
+  gambling: {
+    id: 'gambling',
+    label: 'CASINO',
+    glyph: '♠',
+    accent: '#ff5aa8',
+    blurb: 'cash floor, chip ledger, mixer accounts',
+  },
+  aerospace: {
+    id: 'aerospace',
+    label: 'AERO',
+    glyph: '✦',
+    accent: '#9ad0ff',
+    blurb: 'satellite uplink, orbital telemetry, ground station',
   },
 };
 
@@ -305,6 +345,85 @@ export const SECTOR_SIDE_CHANNELS: Record<Sector, SideChannel[]> = {
       blurb: 'broker buys your route data',
       reward: 600,
       traceCost: 3,
+    },
+  ],
+  telecom: [
+    {
+      // The systemic payload (a `telecom` Intel record) is layered on in the
+      // Telecom → Intel synergy slice; here it is a plain resale channel so the
+      // sector pays on its own at the flavour tier.
+      id: 'tel-location',
+      label: 'PULL LOCATION',
+      blurb: 'skim a subscriber location trail — a broker buys movement data',
+      reward: 700,
+      traceCost: 5,
+    },
+    {
+      // The auth-bypass payload (maintainer blind-spot signal) is layered on in
+      // the Telecom → auth-bypass synergy slice.
+      id: 'tel-simswap',
+      label: 'SIM-SWAP',
+      blurb: 'hijack a line — resell the number, they notice fast',
+      reward: 1100,
+      traceCost: 8,
+      heatBump: 4,
+    },
+  ],
+  identity: [
+    {
+      id: 'idp-directory',
+      label: 'SCRAPE DIRECTORY',
+      blurb: 'lift the whole employee identity directory — brokers pay per seat',
+      reward: 1500,
+      traceCost: 9,
+      heatBump: 3,
+    },
+    {
+      // The systemic payload (a federation token pre-solving auth on every
+      // federated tenant) is applied in AccessTerminal via
+      // playerStore.forgeFederationToken; reward/trace here are the channel cost.
+      id: 'idp-federate',
+      label: 'FORGE FEDERATION TOKEN',
+      blurb: 'mint an SSO token — pre-solves auth on every tenant this IdP trusts',
+      reward: 400,
+      traceCost: 10,
+    },
+  ],
+  ics: [
+    {
+      // The systemic payload (darken a map region → cooler trace) is applied in
+      // AccessTerminal via networkStore.induceBlackout; the reward/trace here
+      // are the plain channel cost. Heat is charged by induceBlackout itself.
+      id: 'ics-blackout',
+      label: 'INDUCE BLACKOUT',
+      blurb: 'trip the breakers — darken this region for a window of cover',
+      reward: 500,
+      traceCost: 6,
+    },
+  ],
+  gambling: [
+    {
+      id: 'gam-skim',
+      label: 'SKIM FLOOR',
+      blurb: 'lift a slice of the cash floor — pit bosses count fast',
+      reward: 1300,
+      traceCost: 8,
+      heatBump: 3,
+    },
+    // The LAUNDER heat-sink is not a fixed-reward channel (it spends credits to
+    // buy down heat); it is a dedicated panel driven by the pure LaunderEngine,
+    // gated per-visit by the same host cooldown machinery.
+  ],
+  aerospace: [
+    {
+      // The systemic payload (map-wide scanner boost) is applied in
+      // AccessTerminal via networkStore.boostScanner; the reward/trace here are
+      // the plain channel cost.
+      id: 'aero-uplink',
+      label: 'UPLINK PIGGYBACK',
+      blurb: 'ride the bird’s downlink — widen your scanner reach for a window',
+      reward: 600,
+      traceCost: 7,
     },
   ],
 };

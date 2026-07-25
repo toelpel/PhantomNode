@@ -5,6 +5,7 @@ import type {
   FinancialRecord,
   Identity,
   RecordKind,
+  TelecomRecord,
 } from './identity';
 
 /**
@@ -50,6 +51,7 @@ export interface IntelDossier {
   criminal?: CriminalRecord;
   academic?: AcademicRecord;
   financial?: FinancialRecord;
+  telecom?: TelecomRecord;
   /** Which record kinds have been seen — the dossier shows only these. */
   seenKinds: RecordKind[];
   /** Distinct hosts the records were read on. */

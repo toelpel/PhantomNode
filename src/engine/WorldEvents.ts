@@ -86,6 +86,11 @@ const POOL: EventDef[] = [
         'defense',
         'media',
         'insurance',
+        'telecom',
+        'identity',
+        'ics',
+        'gambling',
+        'aerospace',
       ];
       const sector =
         sectors[Math.floor(Math.random() * sectors.length)] ?? 'biotech';
@@ -102,6 +107,11 @@ const POOL: EventDef[] = [
         defense: 'a procurement contract is being re-tendered. names are worth money.',
         media: 'a tabloid blew an embargo. publishers are buying competitors\' drafts.',
         insurance: 'an actuarial firm is buying counter-fraud data at any price.',
+        telecom: 'a carrier merger leaked — subscriber location logs are suddenly worth a fortune.',
+        identity: 'an SSO breach is going public — federated directory dumps are red-hot before the reset.',
+        ics: 'a regulator is auditing grid operators — anyone with SCADA logs wants them gone.',
+        gambling: 'a casino group is under a money-laundering probe — chip ledgers are worth a mint.',
+        aerospace: 'a satellite operator lost a bird — orbital telemetry and ground-station keys are trading hot.',
       };
       useGameStore.getState().addMail({
         from: 'SHARD',

@@ -172,6 +172,30 @@ describe('save/load round-trip fidelity', () => {
     expect(useNetworkStore.getState().selectedRoute).toEqual([]);
   });
 
+  it('restores synergy-sector state (federation token, blackout, scanner boost)', () => {
+    usePlayerStore.setState({
+      credentials: [
+        { serverId: 'tenant-a', quality: 1, rotatesAtTick: 500, federationSourceId: 'idp-x' },
+      ],
+    });
+    useNetworkStore.setState({
+      blackouts: { 'corp-vance': 400 },
+      scannerBoost: { untilTick: 600, bonus: 2 },
+    });
+
+    const id = Persistence.createSlot('Synergy');
+
+    usePlayerStore.setState({ credentials: [] });
+    useNetworkStore.setState({ blackouts: {}, scannerBoost: null });
+
+    expect(Persistence.load(id)).toBe(true);
+
+    const cred = usePlayerStore.getState().credentialFor('tenant-a');
+    expect(cred?.federationSourceId).toBe('idp-x');
+    expect(useNetworkStore.getState().blackouts['corp-vance']).toBe(400);
+    expect(useNetworkStore.getState().scannerBoost).toEqual({ untilTick: 600, bonus: 2 });
+  });
+
   it('load(missing) returns false', () => {
     expect(Persistence.load('ghost')).toBe(false);
   });

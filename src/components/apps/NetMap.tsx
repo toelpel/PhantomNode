@@ -173,6 +173,8 @@ export function NetMap() {
   // cue because the cue is over long before the player can look — see
   // `networkStore.mapMark`.
   const mapMark = useNetworkStore((s) => s.mapMark);
+  const blackouts = useNetworkStore((s) => s.blackouts);
+  const credentials = usePlayerStore((s) => s.credentials);
   const rivalEtaFor = useNetworkStore((s) => s.rivalEtaFor);
   const sensorLevel = usePlayerStore((s) => s.hardware.sensor);
   const activeMission = useGameStore((s) => s.activeMission);
@@ -186,6 +188,26 @@ export function NetMap() {
   // and made the probe ring look frozen at 0%.
   const currentTick = useGameStore((s) => s.clock.tick);
   const isPaused = useGameStore((s) => s.clock.paused);
+  // Server ids currently inside an ICS blackout window — drawn as an amber
+  // ⚡ BLACKOUT chip so the player can plan a cooler route while the lights are out.
+  const darkened = useMemo(() => {
+    const out = new Set<string>();
+    for (const id in blackouts) {
+      if (currentTick < (blackouts[id] ?? 0)) out.add(id);
+    }
+    return out;
+  }, [blackouts, currentTick]);
+  // Tenants a live federation token is pre-solving (serverId → clear-tick), so
+  // the map can badge the supply-chain soft window while it holds.
+  const federated = useMemo(() => {
+    const out = new Map<string, number>();
+    for (const c of credentials) {
+      if (c.federationSourceId && PhishingEngine.credentialFresh(c, currentTick)) {
+        out.set(c.serverId, c.rotatesAtTick ?? currentTick);
+      }
+    }
+    return out;
+  }, [credentials, currentTick]);
   const startProbe = useNetworkStore((s) => s.startProbe);
   const cancelProbe = useNetworkStore((s) => s.cancelProbe);
   const scannerLevel = usePlayerStore((s) => s.hardware.scanner);
@@ -195,10 +217,13 @@ export function NetMap() {
   const linkHistogram = useNemesisStore((s) => s.linkHistogram);
 
   const discoveredSet = useMemo(() => new Set(discovered), [discovered]);
-  const scannerRange = useMemo(
-    () => DiscoveryEngine.rangeForLevel(scannerLevel),
-    [scannerLevel],
-  );
+  // A satellite UPLINK PIGGYBACK widens the reach map-wide while its window holds.
+  const scannerBoost = useNetworkStore((s) => s.scannerBoost);
+  const scannerRange = useMemo(() => {
+    const bonus =
+      scannerBoost && currentTick < scannerBoost.untilTick ? scannerBoost.bonus : 0;
+    return DiscoveryEngine.boostedRange(scannerLevel, bonus);
+  }, [scannerLevel, scannerBoost, currentTick]);
   const ghosts = useMemo(
     () => DiscoveryEngine.computeGhosts(servers, discoveredSet, scannerRange),
     [servers, discoveredSet, scannerRange],
@@ -1080,6 +1105,22 @@ export function NetMap() {
                 label: '✚ HARDENED',
                 color: '#ffaa00',
                 title: `REINFORCED · proxies ${baseline.proxies}→${s.proxies} · password ${baseline.passwordStrength}→${s.passwordStrength} · sec ${baseline.securityLevel}→${s.securityLevel}`,
+              });
+            }
+            if (darkened.has(s.id)) {
+              const left = Math.max(0, (blackouts[s.id] ?? 0) - currentTick);
+              chips.push({
+                label: `⚡ BLACKOUT · ${left}t`,
+                color: '#ff9a3c',
+                title: `GRID BLACKOUT · the lights are out here for ${left}t · routing a hack through or against this node runs the trace cooler while it lasts.`,
+              });
+            }
+            if (federated.has(s.id)) {
+              const left = Math.max(0, (federated.get(s.id) ?? 0) - currentTick);
+              chips.push({
+                label: `⧉ FEDERATED · ${left}t`,
+                color: '#8f9bff',
+                title: `FEDERATION TOKEN · an IdP you breached trusts this host · its auth phase is pre-solved for ${left}t. Hit it before the token rotates.`,
               });
             }
             const chipsWidth = chips.reduce(

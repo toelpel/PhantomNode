@@ -311,3 +311,29 @@ describe('TraceEngine.isGatewayReached', () => {
     expect(TraceEngine.isGatewayReached(99, 3)).toBe(false);
   });
 });
+
+describe('TraceEngine.blackoutMitigation (ICS)', () => {
+  const route = ['gateway', 'hopA', 'hopB', 'target'];
+
+  it('is a no-op when nothing is darkened', () => {
+    expect(TraceEngine.blackoutMitigation(route, new Set())).toBe(1);
+    expect(TraceEngine.blackoutMitigation(route, new Set(['elsewhere']))).toBe(1);
+  });
+
+  it('reduces the trace once per darkened route node', () => {
+    const one = TraceEngine.blackoutMitigation(route, new Set(['target']));
+    const two = TraceEngine.blackoutMitigation(route, new Set(['target', 'hopA']));
+    expect(one).toBeLessThan(1);
+    expect(two).toBeLessThan(one);
+  });
+
+  it('never drops below the floor even when the whole route is dark', () => {
+    const all = TraceEngine.blackoutMitigation(route, new Set(route));
+    expect(all).toBeGreaterThanOrEqual(0.5);
+  });
+
+  it('only counts nodes that are actually on the route', () => {
+    // A darkened node the route does not touch has no effect.
+    expect(TraceEngine.blackoutMitigation(route, new Set(['offRoute']))).toBe(1);
+  });
+});

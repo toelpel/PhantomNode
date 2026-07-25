@@ -25,6 +25,14 @@ import {
 import { MasteryEngine } from '../engine/MasteryEngine';
 import { RequirementsEngine } from '../engine/RequirementsEngine';
 import { PhishingEngine, CREDENTIAL_ROTATE_TICKS } from '../engine/PhishingEngine';
+
+/**
+ * Federation-token window — how long a forged SSO token stays warm on the
+ * tenants it opened. Deliberately shorter than a phished credential's rotation:
+ * a stolen federation token is the most perishable key in the game, so the
+ * supply-chain window is a "use it now" opportunity, not a standing skeleton key.
+ */
+const FEDERATION_TOKEN_TICKS = 250;
 import { useUIStore } from './uiStore';
 import { useNetworkStore } from './networkStore';
 
@@ -172,6 +180,26 @@ interface PlayerState {
   burnBestSoftware: () => string | null;
   /** Store a phished credential (replaces any existing one for that server). */
   addCredential: (c: Credential) => void;
+  /**
+   * SIM-swap a target server's maintainer (Telecom sector). Intercepting their
+   * 2FA yields a working login: grants a credential for that server through the
+   * SAME seam a phished credential uses, so it pre-solves the auth phase and
+   * lights the Sentinel blind spot (isMaintainerPhished) with no new consume
+   * site. Rotates on the usual credential clock.
+   */
+  simSwapMaintainer: (serverId: string, currentTick: number, quality?: number) => void;
+  /**
+   * Forge a federation token by breaching an Identity Provider (SSO). Mints a
+   * time-boxed credential for every downstream tenant the IdP federates — the
+   * supply-chain pivot. Reuses the credential seam, so each token pre-solves the
+   * auth phase only (never the whole break-in) and is consumed / prunes exactly
+   * like a phished credential. Returns the tenant ids it opened.
+   */
+  forgeFederationToken: (
+    idpServerId: string,
+    tenantIds: string[],
+    currentTick: number,
+  ) => string[];
   /** Non-consuming lookup of a held credential for a server. */
   credentialFor: (serverId: string) => Credential | undefined;
   /** Take + remove the credential for a server (used at the auth phase). */
@@ -753,6 +781,33 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
         c,
       ],
     })),
+
+  simSwapMaintainer: (serverId, currentTick, quality = 0.9) => {
+    // Reuse the credential seam: a strong (but not flawless) login, rotating on
+    // the usual clock. isMaintainerPhished + credentialFor both read it.
+    get().addCredential({
+      serverId,
+      quality,
+      rotatesAtTick: currentTick + CREDENTIAL_ROTATE_TICKS,
+    });
+  },
+
+  forgeFederationToken: (idpServerId, tenantIds, currentTick) => {
+    // A trust bypass: full auth pre-solve on each federated tenant for the
+    // window. Time-boxed tighter than a phished credential — a stolen SSO token
+    // is the most perishable key there is.
+    const rotatesAtTick = currentTick + FEDERATION_TOKEN_TICKS;
+    const opened = [...new Set(tenantIds)];
+    opened.forEach((serverId) =>
+      get().addCredential({
+        serverId,
+        quality: 1,
+        rotatesAtTick,
+        federationSourceId: idpServerId,
+      }),
+    );
+    return opened;
+  },
 
   credentialFor: (serverId) =>
     get().credentials.find((c) => c.serverId === serverId),

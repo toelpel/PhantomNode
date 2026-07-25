@@ -61,6 +61,30 @@ describe('ArchetypeEngine.resolve', () => {
     expect(() => ArchetypeEngine.resolve(legacyServer)).not.toThrow();
     expect(ArchetypeEngine.profileFor(legacyServer).archetype).toBeDefined();
   });
+
+  it('tilts the telecom sector to watched regardless of type', () => {
+    // A carrier is a corporate box (would default to maze) but its business
+    // makes it a watched target — the sector tilt drives the default.
+    expect(ArchetypeEngine.resolve({ type: 'corporate' })).toBe('maze');
+    expect(ArchetypeEngine.resolve({ type: 'corporate', sector: 'telecom' })).toBe('watched');
+  });
+
+  it('keeps sector-tilt subordinate to an explicit archetype', () => {
+    expect(
+      ArchetypeEngine.resolve({ type: 'corporate', sector: 'telecom', archetype: 'fortress' }),
+    ).toBe('fortress');
+  });
+
+  it('leaves an untilted sector on its type default', () => {
+    // finance is not in the tilt map — a finance corporate stays a maze.
+    expect(ArchetypeEngine.resolve({ type: 'corporate', sector: 'finance' })).toBe('maze');
+  });
+
+  it('tilts the identity (SSO) sector to a fortress crown-jewel', () => {
+    // A cloud IdP would default to adaptive; its business makes it a fortress.
+    expect(ArchetypeEngine.resolve({ type: 'cloud' })).toBe('adaptive');
+    expect(ArchetypeEngine.resolve({ type: 'cloud', sector: 'identity' })).toBe('fortress');
+  });
 });
 
 describe('ArchetypeEngine.profileFor', () => {

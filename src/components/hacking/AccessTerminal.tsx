@@ -20,13 +20,18 @@ import { ServerSigil } from '../ui/Sigil';
 import { useUIStore } from '../../store/uiStore';
 import { SECTOR_META, SECTOR_SIDE_CHANNELS } from '../../types/sector';
 import { SideChannelEngine } from '../../engine/SideChannelEngine';
+import { LaunderEngine } from '../../engine/LaunderEngine';
 import { ScreenGraph, type ScreenId } from '../../engine/ScreenGraph';
 import { MonitorEngine, MONITOR_CATCH_TRACE } from '../../engine/MonitorEngine';
 import { ExfilEngine } from '../../engine/ExfilEngine';
 import { SecurityResponse, type RefusalKind } from '../../engine/SecurityResponse';
 import { CpuPoolEngine } from '../../engine/CpuPoolEngine';
 import { RequirementsEngine } from '../../engine/RequirementsEngine';
-import { ownerIdentityFor, getPopulation } from '../../engine/IdentityEngine';
+import {
+  ownerIdentityFor,
+  getPopulation,
+  telecomSubjectForHost,
+} from '../../engine/IdentityEngine';
 import type { MissionType } from '../../types/game';
 
 const ALL_ACTIONS: Array<{ type: MissionType; label: string }> = [
@@ -1203,6 +1208,7 @@ export function AccessTerminal() {
       />
 
       <SideChannelStrip target={target} />
+      {target.sector === 'gambling' && <LaunderPanel target={target} />}
     </HackOverlay>
   );
 }
@@ -1330,6 +1336,102 @@ function RemoteShell({
   );
 }
 
+/**
+ * Systemic payloads for side channels that do more than pay credits — each wires
+ * into another system. Keyed by the channel's stable id so a sector's flavour
+ * channel and its synergy payload stay decoupled. Synergy slices register their
+ * effects here (location → intel, sim-swap → maintainer blind spot, …).
+ */
+/** Hops of scanner range a satellite UPLINK PIGGYBACK adds for its window. */
+const SATELLITE_SCANNER_BONUS = 2;
+
+/**
+ * The server a SIM-SWAP on this telecom host compromises: the hardest connected
+ * host the carrier routes for that you don't already own. Undefined if the host
+ * links only to owned nodes.
+ */
+function simSwapVictimFor(
+  host: import('../../types/network').WorldServer,
+): import('../../types/network').WorldServer | undefined {
+  const servers = useNetworkStore.getState().servers;
+  return host.connections
+    .map((id) => servers.find((s) => s.id === id))
+    .filter(
+      (s): s is import('../../types/network').WorldServer =>
+        !!s && !s.owned && s.id !== 'gateway',
+    )
+    .sort((a, b) => b.securityLevel - a.securityLevel)[0];
+}
+
+function applyChannelSideEffect(
+  channelId: string,
+  target: import('../../types/network').WorldServer,
+) {
+  const now = useGameStore.getState().clock.tick;
+  switch (channelId) {
+    case 'ics-blackout':
+      // Darken this region for a window — cooler trace on any route through it.
+      useNetworkStore.getState().induceBlackout(target.id, now);
+      break;
+    case 'aero-uplink':
+      // Piggyback the satellite uplink — widen the scanner reach map-wide.
+      useNetworkStore.getState().boostScanner(SATELLITE_SCANNER_BONUS, now);
+      break;
+    case 'idp-federate': {
+      // Forge a federation token: pre-solve auth on every tenant this IdP trusts.
+      const tenants = target.federates ?? [];
+      const opened = usePlayerStore
+        .getState()
+        .forgeFederationToken(target.id, tenants, now);
+      useUIStore.getState().pushToast({
+        kind: opened.length > 0 ? 'success' : 'warning',
+        title: 'FEDERATION TOKEN FORGED',
+        body:
+          opened.length > 0
+            ? `${opened.length} tenant${opened.length === 1 ? '' : 's'} trust this IdP — their auth phase is pre-solved for a window.`
+            : 'This IdP federates no reachable tenants.',
+        ttl: 6000,
+      });
+      break;
+    }
+    case 'tel-location': {
+      // Pull the location trail of a connected host's maintainer — the same
+      // person a SIM-SWAP compromises and a later phish can target. Banked as a
+      // `telecom` record via the existing captureRecord seam; if the carrier
+      // links only to owned nodes, fall back to a host subscriber so the pull is
+      // never wasted.
+      const victim = simSwapVictimFor(target);
+      const subject = victim
+        ? ownerIdentityFor(victim.id)
+        : telecomSubjectForHost(target.id);
+      if (subject) {
+        usePlayerStore
+          .getState()
+          .captureRecord(subject.id, 'telecom', target.id, now);
+      }
+      break;
+    }
+    case 'tel-simswap': {
+      // Intercept the 2FA of a connected host's maintainer — the hardest linked
+      // server the carrier routes for. Grants a login for the NEXT breach of it
+      // (auth pre-solve + Sentinel blind spot) via the credential seam.
+      const victim = simSwapVictimFor(target);
+      if (victim) {
+        usePlayerStore.getState().simSwapMaintainer(victim.id, now);
+        useUIStore.getState().pushToast({
+          kind: 'success',
+          title: 'SIM-SWAP → 2FA INTERCEPTED',
+          body: `${victim.name}'s maintainer is compromised — your next breach of it starts blind-side.`,
+          ttl: 6000,
+        });
+      }
+      break;
+    }
+    default:
+      break;
+  }
+}
+
 function SideChannelStrip({
   target,
 }: {
@@ -1359,14 +1461,21 @@ function SideChannelStrip({
     useNetworkStore.getState().bumpTrace(channel.traceCost);
     useGameStore.getState().addCredits(channel.reward);
     usePlayerStore.getState().gainRating(1);
+    if (channel.heatBump) {
+      usePlayerStore.getState().addHeat(channel.heatBump);
+    }
     if (channel.stockShockPercent) {
       // Shock the target server's stock if it's tracked.
       usePlayerStore.getState().shockStock(target.id, channel.stockShockPercent);
     }
+    // Systemic side-channel payloads: some channels do more than pay credits —
+    // they wire into another system (a blackout darkens the map, a location pull
+    // banks intel, a SIM-swap opens a door). Keyed by the stable channel id.
+    applyChannelSideEffect(id, target);
     useUIStore.getState().pushToast({
       kind: 'success',
       title: `[${meta.label}] ${channel.label}`,
-      body: `+¢${channel.reward.toLocaleString()} · +${channel.traceCost}% trace`,
+      body: `+¢${channel.reward.toLocaleString()} · +${channel.traceCost}% trace${channel.heatBump ? ` · +${channel.heatBump} heat` : ''}`,
       ttl: 4000,
     });
     // Spend the channel: it can't be pulled again on THIS host for a while,
@@ -1430,6 +1539,108 @@ function SideChannelStrip({
                 {spent
                   ? `◷ refills ${SideChannelEngine.formatRemaining(remaining)}`
                   : `+¢${c.reward} · +${c.traceCost}% trace`}
+              </div>
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Casino LAUNDER panel — the first active heat sink. Feed a tranche of dirty
+ * credits through the floor: it comes back minus the house fee, and the heat
+ * that was building on you cools. The pure LaunderEngine owns the curve; the
+ * per-visit cap plus the host cooldown (reusing the side-channel cooldown, keyed
+ * `gam-launder`) stop it being a one-click heat reset.
+ */
+const LAUNDER_CHANNEL_ID = 'gam-launder';
+const LAUNDER_TRANCHES = [2000, 5000, 10000];
+
+function LaunderPanel({
+  target,
+}: {
+  target: import('../../types/network').WorldServer;
+}) {
+  const meta = SECTOR_META[target.sector];
+  const credits = useGameStore((s) => s.credits);
+  const heat = usePlayerStore((s) => s.heat);
+  const tick = useGameStore((s) => s.clock.tick);
+  const liveServer = useNetworkStore((s) =>
+    s.servers.find((sv) => sv.id === target.id),
+  );
+  const remaining = liveServer
+    ? SideChannelEngine.remainingTicks(liveServer, LAUNDER_CHANNEL_ID, tick)
+    : 0;
+  const onCooldown = remaining > 0;
+
+  const wash = (amount: number) => {
+    const now = useGameStore.getState().clock.tick;
+    const server = useNetworkStore.getState().servers.find((sv) => sv.id === target.id);
+    if (server && SideChannelEngine.isOnCooldown(server, LAUNDER_CHANNEL_ID, now)) return;
+    const nowHeat = usePlayerStore.getState().heat;
+    const nowCredits = useGameStore.getState().credits;
+    if (nowCredits < amount || nowHeat <= 0) return;
+    const { fee, heatCleaned } = LaunderEngine.quote(amount, nowHeat);
+    if (heatCleaned <= 0) return;
+    SoundEngine.creditGain();
+    useGameStore.getState().addCredits(-fee);
+    usePlayerStore.getState().addHeat(-heatCleaned);
+    useNetworkStore
+      .getState()
+      .lockSideChannel(target.id, LAUNDER_CHANNEL_ID, now + SideChannelEngine.COOLDOWN_TICKS);
+    useUIStore.getState().pushToast({
+      kind: 'success',
+      title: `[${meta.label}] LAUNDER`,
+      body: `−${heatCleaned} heat · house fee ¢${fee.toLocaleString()}`,
+      ttl: 4000,
+    });
+  };
+
+  return (
+    <div className="mt-3 border-t border-border pt-3">
+      <div className="text-[9px] tracking-[0.3em] mb-2 flex items-center justify-between">
+        <span style={{ color: meta.accent }}>♠ LAUNDER — HEAT SINK</span>
+        <span className="text-muted italic normal-case">
+          heat {Math.round(heat)} · washes clean the paper trail
+        </span>
+      </div>
+      <div className="flex flex-wrap gap-1.5">
+        {LAUNDER_TRANCHES.map((amount) => {
+          const { fee, heatCleaned } = LaunderEngine.quote(amount, heat);
+          const affordable = credits >= amount;
+          const disabled = onCooldown || !affordable || heat <= 0 || heatCleaned <= 0;
+          return (
+            <button
+              key={amount}
+              type="button"
+              disabled={disabled}
+              onClick={() => wash(amount)}
+              title={
+                onCooldown
+                  ? `the floor is watching — try again in ${SideChannelEngine.formatRemaining(remaining)}`
+                  : !affordable
+                    ? `need ¢${amount.toLocaleString()} of liquidity to run through`
+                    : heat <= 0
+                      ? 'no heat to wash'
+                      : `wash ¢${amount.toLocaleString()} → −${heatCleaned} heat, fee ¢${fee.toLocaleString()}`
+              }
+              className={[
+                'px-2 py-1 border text-[10px] tracking-widest text-left',
+                disabled
+                  ? 'border-border text-muted opacity-40 cursor-not-allowed'
+                  : 'border-border text-muted hover:border-accent hover:text-accent',
+              ].join(' ')}
+              style={disabled ? {} : { borderColor: meta.accent + '55' }}
+            >
+              <div style={{ color: disabled ? undefined : meta.accent }}>
+                WASH ¢{(amount / 1000).toFixed(0)}k
+              </div>
+              <div className="text-[9px] text-muted">
+                {onCooldown
+                  ? `◷ ${SideChannelEngine.formatRemaining(remaining)}`
+                  : `−${heatCleaned} heat · fee ¢${fee.toLocaleString()}`}
               </div>
             </button>
           );

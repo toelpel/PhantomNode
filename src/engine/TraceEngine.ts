@@ -54,6 +54,18 @@ export const RANDOM_HOP_BONUS = 0.04;
 export const CTRL_HOP_BONUS = 0.4;
 
 /**
+ * Regional blackout (ICS / utility grid). Inducing a blackout on a utility node
+ * darkens a region of the map for a window; a hack whose route runs through or
+ * against a darkened node runs cooler while the lights are out — self-made,
+ * planned cover, the counterpart to the *found* cover traffic of an NPC on a
+ * hop. Per darkened node in the route (target included), floored so a fully
+ * blacked-out route still races a little. Deliberately a modest per-node
+ * discount: the blackout costs heat to induce and is time-boxed.
+ */
+export const BLACKOUT_PER_NODE = 0.15;
+export const BLACKOUT_FLOOR = 0.5;
+
+/**
  * Discrete trace cost of a noisy action taken while inside a host. Reading
  * (cat/peek/ls) is free; pulling data or writing to the box pings the trace.
  * Tunable balance knobs — the hybrid model's whole tension lives here.
@@ -228,6 +240,23 @@ export class TraceEngine {
       BackdoorEngine.isLive(backdoor, currentTick) ||
       this.isCredentialLive(cred, currentTick)
     );
+  }
+
+  /**
+   * Trace multiplier from a regional blackout: ≤1, one BLACKOUT_PER_NODE step
+   * per route node that is currently darkened, floored at BLACKOUT_FLOOR. Pure —
+   * caller passes the route (target as the last node) and the set of darkened
+   * server ids that are still within their window. A route touching no darkened
+   * node returns 1 (no effect).
+   */
+  static blackoutMitigation(
+    routeNodeIds: readonly string[],
+    darkened: ReadonlySet<string>,
+  ): number {
+    if (darkened.size === 0) return 1;
+    const hit = routeNodeIds.filter((id) => darkened.has(id)).length;
+    if (hit === 0) return 1;
+    return Math.max(BLACKOUT_FLOOR, 1 - hit * BLACKOUT_PER_NODE);
   }
 
   static routeMitigation(routeLength: number, controlledCount: number): number {

@@ -16,7 +16,7 @@ export type PersonalStatus =
   | 'retired'
   | 'deceased';
 
-export type RecordKind = 'civil' | 'criminal' | 'academic' | 'financial';
+export type RecordKind = 'civil' | 'criminal' | 'academic' | 'financial' | 'telecom';
 
 /** Degree classes, numbered 1 (best) .. 4 so the query DSL can compare them. */
 export type DegreeClass = '1st' | '2:1' | '2:2' | '3rd';
@@ -84,6 +84,26 @@ export interface FinancialRecord {
   history: Transfer[];
 }
 
+/** One location ping in a subscriber's movement trail. */
+export interface LocationPing {
+  place: string;
+  /** Ordinal of a simulated ping (older = smaller), like {@link Transfer.tick}. */
+  tick: number;
+}
+
+/**
+ * Telecom / carrier record — what a mobile carrier knows about a subscriber: a
+ * number, a home city, and a movement trail. The trail is the location-domain
+ * counterpart to a {@link FinancialRecord}'s transfer history, derived from the
+ * identity's stats so it is coherent and reproducible from the seed.
+ */
+export interface TelecomRecord {
+  identityId: string;
+  number: string;
+  homeCity: string;
+  trail: LocationPing[];
+}
+
 /**
  * Sparse overlay of player-caused record edits (slice 4). Keyed by identity id,
  * then by a `<kind>.<field>` path, so the seed-regenerated world can be replayed
@@ -99,6 +119,7 @@ export interface Population {
   criminal(id: string): CriminalRecord | undefined;
   academic(id: string): AcademicRecord | undefined;
   financial(id: string): FinancialRecord | undefined;
+  telecom(id: string): TelecomRecord | undefined;
   /** Resolve a record-query DSL string to the matching identities. */
   query(dsl: string): Identity[];
 }

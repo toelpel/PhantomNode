@@ -27,6 +27,7 @@ describe('IdentityEngine — determinism', () => {
       expect(a.criminal(person.id)).toEqual(b.criminal(person.id));
       expect(a.academic(person.id)).toEqual(b.academic(person.id));
       expect(a.financial(person.id)).toEqual(b.financial(person.id));
+      expect(a.telecom(person.id)).toEqual(b.telecom(person.id));
     }
   });
 
@@ -34,6 +35,20 @@ describe('IdentityEngine — determinism', () => {
     const a = IdentityEngine.generate(1, { size: 60 });
     const b = IdentityEngine.generate(2, { size: 60 });
     expect(a.identities.map((p) => p.name)).not.toEqual(b.identities.map((p) => p.name));
+  });
+
+  it('derives a coherent telecom record with a non-empty, home-anchored trail', () => {
+    const pop = IdentityEngine.generate(99, { size: 60 });
+    const p = pop.identities[0]!;
+    const tel = pop.telecom(p.id)!;
+    expect(tel.identityId).toBe(p.id);
+    expect(tel.number).toMatch(/^\+\d+/);
+    expect(tel.trail.length).toBeGreaterThan(0);
+    // The trail is anchored to the home city — at least one ping is home.
+    expect(tel.trail.some((ping) => ping.place === tel.homeCity)).toBe(true);
+    // Different people get different trails/numbers.
+    const other = pop.telecom(pop.identities[1]!.id)!;
+    expect(other.number).not.toBe(tel.number);
   });
 });
 

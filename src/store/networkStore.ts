@@ -244,6 +244,37 @@ interface NetworkState {
   /** Retire the mark once its window closes. Called from the game tick. */
   tickMapMark: (currentTick: number) => void;
 
+  /**
+   * Regional blackout (ICS / utility grid). Server id → the game-tick the
+   * lights come back on. While darkened, a hack whose route runs through or
+   * against a node in here runs cooler (TraceEngine.blackoutMitigation). Persists
+   * with the save; pruned on tick.
+   */
+  blackouts: Record<string, number>;
+  /**
+   * Induce a blackout centred on a utility node: darken it plus its direct
+   * neighbours (1 hop) for a window, and raise heat. Called from the ICS
+   * INDUCE BLACKOUT side-channel.
+   */
+  induceBlackout: (centerId: string, currentTick: number) => void;
+  /** Set of server ids currently darkened (window still open) at this tick. */
+  activeBlackouts: (currentTick: number) => Set<string>;
+  /** Drop blackouts whose window has closed. Called from the game tick. */
+  tickBlackouts: (currentTick: number) => void;
+
+  /**
+   * A transient scanner-range boost from piggybacking a breached satellite's
+   * uplink (UPLINK PIGGYBACK). Widens the ghost reach map-wide until `untilTick`,
+   * additive on top of the hardware scanner level. Persists; pruned on tick.
+   */
+  scannerBoost: { untilTick: number; bonus: number } | null;
+  /** Piggyback a satellite uplink: add `bonus` hops of scanner range for a window. */
+  boostScanner: (bonus: number, currentTick: number) => void;
+  /** The scanner-range bonus in effect at this tick (0 if none / expired). */
+  activeScannerBonus: (currentTick: number) => number;
+  /** Retire the scanner boost once its window closes. Called from the game tick. */
+  tickScannerBoost: (currentTick: number) => void;
+
   hoverServer: (id: string | null) => void;
   selectServer: (id: string) => void;
   /**
@@ -420,6 +451,13 @@ function initialNpcs(): NpcAgent[] {
   });
 }
 
+/** ICS blackout window (in-game ticks the lights stay out) + its heat cost. */
+const BLACKOUT_WINDOW = 120;
+const BLACKOUT_HEAT = 6;
+
+/** Satellite UPLINK PIGGYBACK: how long a scanner-range boost lasts (ticks). */
+const SCANNER_BOOST_WINDOW = 150;
+
 export const useNetworkStore = create<NetworkState>((set, get) => ({
   servers: WORLD_SERVERS.map((s) => ({ ...s, logs: [] })),
   session: null,
@@ -430,6 +468,8 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
   npcAgents: initialNpcs(),
   scoopedMissionId: null,
   mapMark: null,
+  blackouts: {},
+  scannerBoost: null,
   warnedAt40: false,
   warnedAt70: false,
   warnedBail: false,
@@ -970,12 +1010,19 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
     // gateway encryption silicon pulls the other way.
     const heat = usePlayerStore.getState().heat;
     const encryption = usePlayerStore.getState().hardware.encryption;
+    // A regional blackout you (or the world) knocked out earlier runs the whole
+    // route cooler while the lights are out — self-made planned cover.
+    const blackoutMult = TraceEngine.blackoutMitigation(
+      route,
+      get().activeBlackouts(currentTick),
+    );
     const speed =
       TraceEngine.getTraceSpeed(target.securityLevel) *
       TraceEngine.routeMitigation(route.length, controlledHops) *
       ghostMult *
       familiarity *
       coverMult *
+      blackoutMult *
       TraceEngine.heatMultiplier(heat) *
       TraceEngine.encryptionMitigation(encryption);
 
@@ -1367,6 +1414,8 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
       probe: null,
       tracers: [],
       recordMutations: {},
+      blackouts: {},
+      scannerBoost: null,
       discoveredServerIds: [...INITIAL_DISCOVERED],
       // A new identity gets the stock map back, hand-arranged nodes included.
       layout: {},
@@ -1566,6 +1615,71 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
   tickMapMark: (currentTick) => {
     const mark = get().mapMark;
     if (mark && currentTick >= mark.untilTick) set({ mapMark: null });
+  },
+
+  induceBlackout: (centerId, currentTick) => {
+    const center = get().servers.find((s) => s.id === centerId);
+    if (!center) return;
+    const until = currentTick + BLACKOUT_WINDOW;
+    // Region = the utility node plus its direct neighbours (1 hop).
+    const region = [centerId, ...center.connections];
+    set((s) => {
+      const next = { ...s.blackouts };
+      region.forEach((id) => {
+        // Extend, never shorten — re-inducing refreshes the window.
+        next[id] = Math.max(next[id] ?? 0, until);
+      });
+      return { blackouts: next };
+    });
+    // Knocking out the grid is loud — it costs heat, so the cover isn't free.
+    usePlayerStore.getState().addHeat(BLACKOUT_HEAT);
+  },
+
+  activeBlackouts: (currentTick) => {
+    const out = new Set<string>();
+    const b = get().blackouts;
+    for (const id in b) {
+      if (currentTick < (b[id] ?? 0)) out.add(id);
+    }
+    return out;
+  },
+
+  tickBlackouts: (currentTick) => {
+    const b = get().blackouts;
+    let changed = false;
+    const next: Record<string, number> = {};
+    for (const id in b) {
+      if (currentTick < (b[id] ?? 0)) next[id] = b[id]!;
+      else changed = true;
+    }
+    if (changed) set({ blackouts: next });
+  },
+
+  boostScanner: (bonus, currentTick) => {
+    const until = currentTick + SCANNER_BOOST_WINDOW;
+    set((s) => {
+      const cur = s.scannerBoost;
+      // Refresh: take the longer window and the larger bonus.
+      if (cur && cur.untilTick > currentTick) {
+        return {
+          scannerBoost: {
+            untilTick: Math.max(cur.untilTick, until),
+            bonus: Math.max(cur.bonus, bonus),
+          },
+        };
+      }
+      return { scannerBoost: { untilTick: until, bonus } };
+    });
+  },
+
+  activeScannerBonus: (currentTick) => {
+    const b = get().scannerBoost;
+    return b && currentTick < b.untilTick ? b.bonus : 0;
+  },
+
+  tickScannerBoost: (currentTick) => {
+    const b = get().scannerBoost;
+    if (b && currentTick >= b.untilTick) set({ scannerBoost: null });
   },
 
   tickLogNotices: (currentTick) => {

@@ -117,7 +117,17 @@ const KIND_LABEL: Record<RecordKind, string> = {
   criminal: 'CRIMINAL',
   academic: 'ACADEMIC',
   financial: 'FINANCIAL',
+  telecom: 'TELECOM',
 };
+
+/** All record kinds in display order — one source so new kinds show everywhere. */
+const RECORD_KINDS: readonly RecordKind[] = [
+  'civil',
+  'criminal',
+  'academic',
+  'financial',
+  'telecom',
+];
 
 function serverName(id: string): string {
   return getServerById(id)?.name ?? id;
@@ -205,6 +215,31 @@ function RecordBody({
               </div>
             );
           })
+        )}
+      </div>
+    );
+  }
+  if (kind === 'telecom' && dossier.telecom) {
+    const t = dossier.telecom;
+    return (
+      <div className="space-y-0.5">
+        <Row k="number" v={t.number} />
+        <Row k="home city" v={t.homeCity} />
+        <div className="pt-1 text-muted type-micro tracking-widest">MOVEMENT TRAIL</div>
+        {t.trail.length === 0 ? (
+          <div className="text-muted italic">no location pings on file</div>
+        ) : (
+          t.trail.map((p, i) => (
+            <div key={i} className="text-[11px] text-muted tabular-nums">
+              <span className="text-muted/70">#{p.tick}</span>{' '}
+              <span className={p.place === t.homeCity ? 'text-muted' : 'text-text'}>
+                {p.place}
+              </span>
+              {p.place !== t.homeCity && (
+                <span className="text-accent/70"> · away</span>
+              )}
+            </div>
+          ))
         )}
       </div>
     );
@@ -316,7 +351,7 @@ export function Intel() {
               className="mb-1 w-full bg-background border border-border px-2 py-1 text-[11px] text-text placeholder:text-muted/60 outline-none focus:border-primary"
             />
             <div className="flex gap-0.5 mb-2">
-              {([null, 'civil', 'criminal', 'academic', 'financial'] as const).map((k) => (
+              {([null, ...RECORD_KINDS] as const).map((k) => (
                 <button
                   key={k ?? 'all'}
                   type="button"
@@ -400,13 +435,12 @@ export function Intel() {
                     />
                   </div>
                 ))}
-                {(['civil', 'criminal', 'academic', 'financial'] as const).filter(
+                {RECORD_KINDS.filter(
                   (k) => !selected.seenKinds.includes(k),
                 ).length > 0 && (
                   <div className="text-[10px] text-muted/60 italic border-t border-border pt-2">
                     not yet read:{' '}
-                    {(['civil', 'criminal', 'academic', 'financial'] as const)
-                      .filter((k) => !selected.seenKinds.includes(k))
+                    {RECORD_KINDS.filter((k) => !selected.seenKinds.includes(k))
                       .map((k) => KIND_LABEL[k].toLowerCase())
                       .join(', ')}{' '}
                     — hack the right database to fill them in.

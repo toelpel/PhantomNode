@@ -45,6 +45,7 @@ export const IntelEngine = {
         criminal: seenKinds.includes('criminal') ? pop.criminal(identityId) : undefined,
         academic: seenKinds.includes('academic') ? pop.academic(identityId) : undefined,
         financial: seenKinds.includes('financial') ? pop.financial(identityId) : undefined,
+        telecom: seenKinds.includes('telecom') ? pop.telecom(identityId) : undefined,
         seenKinds,
         hosts,
         firstSeen,
