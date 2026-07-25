@@ -4,24 +4,30 @@ export default {
   content: ['./index.html', './src/**/*.{ts,tsx}'],
   theme: {
     extend: {
+      // The colour scale points straight at the `--color-*` custom properties in
+      // the `:root` block of index.css — the single source of truth. Those hold
+      // space-separated RGB channels, so `rgb(var(--x) / <alpha-value>)` lets
+      // Tailwind's opacity modifiers (text-muted/60, bg-primary-ghost/20, …)
+      // keep working AND makes a runtime theme override reach every utility class.
+      // Never hard-code a hex that has a token here; edit the variable instead.
       colors: {
-        background: '#07090c',
-        surface: '#0e1116',
-        'surface-raised': '#151a21',
-        border: '#232b38',
-        'border-hot': '#2f3d4f',
-        primary: '#33ff99',
-        'primary-dim': '#0f8f5a',
-        'primary-ghost': '#0a4d33',
-        text: '#c8d4cc',
-        accent: '#00c8ff',
-        danger: '#ff2d55',
-        'trace-warm': '#ffb020',
-        muted: '#74857b',
-        warn: '#ffaa00',
-        helix: '#00c8ff',
-        vance: '#e0a020',
-        darknet: '#6644cc',
+        background: 'rgb(var(--color-background) / <alpha-value>)',
+        surface: 'rgb(var(--color-surface) / <alpha-value>)',
+        'surface-raised': 'rgb(var(--color-surface-raised) / <alpha-value>)',
+        border: 'rgb(var(--color-border) / <alpha-value>)',
+        'border-hot': 'rgb(var(--color-border-hot) / <alpha-value>)',
+        primary: 'rgb(var(--color-primary) / <alpha-value>)',
+        'primary-dim': 'rgb(var(--color-primary-dim) / <alpha-value>)',
+        'primary-ghost': 'rgb(var(--color-primary-ghost) / <alpha-value>)',
+        text: 'rgb(var(--color-text) / <alpha-value>)',
+        accent: 'rgb(var(--color-accent) / <alpha-value>)',
+        danger: 'rgb(var(--color-danger) / <alpha-value>)',
+        'trace-warm': 'rgb(var(--color-trace-warm) / <alpha-value>)',
+        muted: 'rgb(var(--color-muted) / <alpha-value>)',
+        warn: 'rgb(var(--color-warn) / <alpha-value>)',
+        helix: 'rgb(var(--color-helix) / <alpha-value>)',
+        vance: 'rgb(var(--color-vance) / <alpha-value>)',
+        darknet: 'rgb(var(--color-darknet) / <alpha-value>)',
       },
       fontFamily: {
         mono: ['JetBrains Mono', 'Fira Code', 'monospace'],

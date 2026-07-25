@@ -458,7 +458,7 @@ export function TraceFreeze({ durationMs }: { durationMs: number }) {
             top: `${s.y}vh`,
             width: 34,
             height: 1,
-            background: 'var(--color-accent)',
+            background: 'rgb(var(--color-accent))',
             transform: `rotate(${s.r}deg)`,
             opacity: 0,
             animation: `fx-freeze-crackle ${durationMs}ms ease-out ${(s.id * 24)}ms forwards`,

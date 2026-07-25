@@ -30,7 +30,7 @@ function Sparkline({
           y1={height / 2}
           x2={width}
           y2={height / 2}
-          stroke="var(--color-border)"
+          stroke="rgb(var(--color-border))"
           strokeWidth="1"
           strokeDasharray="2 3"
         />
@@ -47,7 +47,7 @@ function Sparkline({
 
   const path = points.map((p, i) => `${x(i)},${y(p)}`).join(' ');
   const rising = points[points.length - 1] >= points[0];
-  const stroke = rising ? 'var(--color-primary)' : 'var(--color-danger)';
+  const stroke = rising ? 'rgb(var(--color-primary))' : 'rgb(var(--color-danger))';
   const lastX = x(points.length - 1);
   const lastY = y(points[points.length - 1]);
 
@@ -60,7 +60,7 @@ function Sparkline({
         y1={y(points[0])}
         x2={width}
         y2={y(points[0])}
-        stroke="var(--color-border)"
+        stroke="rgb(var(--color-border))"
         strokeWidth="1"
         strokeDasharray="1 4"
       />

@@ -121,7 +121,7 @@ export function Thermonuclear({ durationMs }: { durationMs: number }) {
               key={a.id}
               d={d}
               fill="none"
-              stroke="var(--color-danger)"
+              stroke="rgb(var(--color-danger))"
               strokeWidth={0.55}
               vectorEffect="non-scaling-stroke"
               style={{
@@ -144,7 +144,7 @@ export function Thermonuclear({ durationMs }: { durationMs: number }) {
             cy={a.to.y}
             r={0}
             fill="none"
-            stroke="var(--color-danger)"
+            stroke="rgb(var(--color-danger))"
             strokeWidth={0.8}
             vectorEffect="non-scaling-stroke"
             opacity={0}
@@ -176,7 +176,7 @@ export function Thermonuclear({ durationMs }: { durationMs: number }) {
               cy={n.py}
               r={1.5}
               fill="none"
-              stroke="var(--color-trace-warm)"
+              stroke="rgb(var(--color-trace-warm))"
               strokeWidth={1.4}
               vectorEffect="non-scaling-stroke"
             >
@@ -187,14 +187,14 @@ export function Thermonuclear({ durationMs }: { durationMs: number }) {
                 repeatCount="indefinite"
               />
             </circle>
-            <circle cx={n.px} cy={n.py} r={0.55} fill="var(--color-trace-warm)" />
+            <circle cx={n.px} cy={n.py} r={0.55} fill="rgb(var(--color-trace-warm))" />
             {/* Labels flip to the inside for nodes in the right third, so a
                 silo near the edge does not have its name run off the tube. */}
             <text
               x={n.px + (n.px > 112 ? -2 : 2)}
               y={n.py + 0.6}
               textAnchor={n.px > 112 ? 'end' : 'start'}
-              fill="var(--color-trace-warm)"
+              fill="rgb(var(--color-trace-warm))"
               fontSize={2.1}
               opacity={0.95}
               className="font-mono"

@@ -22,10 +22,10 @@ type Cell = 0 | 1 | 2 | 3 | 4;
 
 const TONE: Record<Cell, string> = {
   0: 'transparent',
-  1: 'var(--color-danger)',
-  2: 'var(--color-primary)',
-  3: 'var(--color-accent)',
-  4: 'var(--color-vance)',
+  1: 'rgb(var(--color-danger))',
+  2: 'rgb(var(--color-primary))',
+  3: 'rgb(var(--color-accent))',
+  4: 'rgb(var(--color-vance))',
 };
 
 export function Defrag({ durationMs }: { durationMs: number }) {
@@ -95,7 +95,7 @@ export function Defrag({ durationMs }: { durationMs: number }) {
                 width: 6,
                 height: 8,
                 background: TONE[c],
-                border: c === 0 ? '1px solid var(--color-border)' : 'none',
+                border: c === 0 ? '1px solid rgb(var(--color-border))' : 'none',
                 animation: i === head ? 'fx-block-settle 0.3s ease forwards' : undefined,
               }}
             />

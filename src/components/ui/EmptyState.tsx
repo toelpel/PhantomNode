@@ -114,7 +114,7 @@ export function EmptyState({
         height="96"
         viewBox="0 0 64 64"
         fill="none"
-        stroke="var(--color-primary)"
+        stroke="rgb(var(--color-primary))"
         strokeWidth="1"
         strokeLinecap="square"
         strokeLinejoin="miter"

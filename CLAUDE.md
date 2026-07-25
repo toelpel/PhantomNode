@@ -31,7 +31,7 @@ Take the iconic Uplink moment-to-moment loop — *contract → bounce route → 
 
 ### Theme tokens (Tailwind)
 
-This block documented the pre-GHOST-TERMINAL palette long after the code had moved on, and stale hexes copied from here were still sitting in `Window.tsx` and `ToastStack.tsx` when Phase 5.12 found them. **`tailwind.config.ts` + the `:root` block in `index.css` are the source of truth** — keep this table in sync with them, and never hard-code a hex that has a token.
+This block documented the pre-GHOST-TERMINAL palette long after the code had moved on, and stale hexes copied from here were still sitting in `Window.tsx` and `ToastStack.tsx` when Phase 5.12 found them. **The `--color-*` custom properties in the `:root` block of `index.css` are the *single* source of truth** (issue #137): they hold space-separated RGB channels, `tailwind.config.ts` points its whole colour scale at them via `rgb(var(--color-x) / <alpha-value>)`, and every direct consumer reads `rgb(var(--color-x))`. So editing one variable re-themes every utility class *and* every SVG stroke at once, and a runtime override is now real rather than half-broken. Keep this doc table in sync with those variables, and never hard-code a hex that has a token.
 
 ```
 background     #07090c   surface       #0e1116   surface-raised #151a21
