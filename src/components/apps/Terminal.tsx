@@ -1,9 +1,27 @@
 import { useEffect, useRef, useState } from 'react';
-import { ShellEngine, type ShellLine } from '../../engine/ShellEngine';
+import {
+  ShellEngine,
+  type ShellLine,
+  type ShellAction,
+} from '../../engine/ShellEngine';
 import { SoundEngine } from '../../engine/SoundEngine';
 import { useShellCompletion } from '../../hooks/useShellCompletion';
 import { useShellFx } from '../../hooks/useShellFx';
 import { useFxStore } from '../../store/fxStore';
+import { useGameStore } from '../../store/gameStore';
+
+/**
+ * Apply a shell action intent to the store call a button already uses (#208).
+ * The mouse remains the source of truth — the shell just mirrors it — so every
+ * kind here maps to an existing affordance.
+ */
+function dispatchShellAction(action: ShellAction) {
+  switch (action.kind) {
+    case 'openApp':
+      useGameStore.getState().openOrFocusApp(action.app);
+      return;
+  }
+}
 
 const TONE_CLASS: Record<string, string> = {
   default: 'text-primary',
@@ -80,6 +98,12 @@ export function Terminal() {
     const raw = input;
     const res = ShellEngine.run(raw, { mode: 'gateway' });
     SoundEngine.keyThock?.();
+    // Dispatch the action intent (#208): the engine validated + returned it,
+    // the caller applies it to the store call a button already uses. The mouse
+    // stays the source of truth; the shell only mirrors it.
+    if (res.action) {
+      dispatchShellAction(res.action);
+    }
     // The visual is offered to the bus; the text prints either way. A refused
     // cue costs the theatre and never the content.
     const verdict = playFx(res.fx);
