@@ -61,4 +61,10 @@ describe('sector data completeness', () => {
     const ids = (SECTOR_SIDE_CHANNELS.gambling ?? []).map((c) => c.id);
     expect(ids).toContain('gam-skim');
   });
+
+  it('exposes the aerospace sector with UPLINK PIGGYBACK', () => {
+    expect(SECTOR_META.aerospace).toBeDefined();
+    const ids = (SECTOR_SIDE_CHANNELS.aerospace ?? []).map((c) => c.id);
+    expect(ids).toContain('aero-uplink');
+  });
 });

@@ -205,10 +205,13 @@ export function NetMap() {
   const linkHistogram = useNemesisStore((s) => s.linkHistogram);
 
   const discoveredSet = useMemo(() => new Set(discovered), [discovered]);
-  const scannerRange = useMemo(
-    () => DiscoveryEngine.rangeForLevel(scannerLevel),
-    [scannerLevel],
-  );
+  // A satellite UPLINK PIGGYBACK widens the reach map-wide while its window holds.
+  const scannerBoost = useNetworkStore((s) => s.scannerBoost);
+  const scannerRange = useMemo(() => {
+    const bonus =
+      scannerBoost && currentTick < scannerBoost.untilTick ? scannerBoost.bonus : 0;
+    return DiscoveryEngine.boostedRange(scannerLevel, bonus);
+  }, [scannerLevel, scannerBoost, currentTick]);
   const ghosts = useMemo(
     () => DiscoveryEngine.computeGhosts(servers, discoveredSet, scannerRange),
     [servers, discoveredSet, scannerRange],

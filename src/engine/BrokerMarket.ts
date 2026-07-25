@@ -34,6 +34,7 @@ const SECTOR_ORDER: Sector[] = [
   'identity',
   'ics',
   'gambling',
+  'aerospace',
   'core',
 ];
 

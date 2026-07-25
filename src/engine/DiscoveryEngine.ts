@@ -43,6 +43,17 @@ export class DiscoveryEngine {
     return SCANNER_RANGE_BY_LEVEL[Math.max(1, Math.min(5, level))] ?? 1;
   }
 
+  /**
+   * Effective scanner range with a transient boost added on top of the hardware
+   * level — piggybacking a breached satellite's uplink widens your reach map-wide
+   * for a window (UPLINK PIGGYBACK). Additive so a better scanner still reaches
+   * further: the satellite is a temporary reach *bonus*, not a replacement. A
+   * non-positive bonus is a no-op.
+   */
+  static boostedRange(level: number, bonus: number): number {
+    return this.rangeForLevel(level) + Math.max(0, bonus);
+  }
+
   static probeTicksForLevel(level: number): number {
     return SCANNER_PROBE_TICKS_BY_LEVEL[Math.max(1, Math.min(5, level))] ?? 30;
   }

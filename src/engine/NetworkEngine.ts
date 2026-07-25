@@ -186,6 +186,20 @@ export const CLUSTERS: ClusterSpec[] = [
     owners: ['PallasNet', 'StratusMesh'],
   },
   {
+    id: 'aerospace',
+    name: 'satellite ground network',
+    minRating: 30,
+    type: 'government',
+    sector: 'aerospace',
+    count: 2,
+    sec: [4, 5],
+    // Far north-east — the ground stations sit past the gov cluster.
+    box: { x0: 1040, y0: -560, x1: 1360, y1: -340 },
+    anchors: ['gov-nia', 'gov-fsb'],
+    bannerLabel: 'satellite ground network resolves',
+    owners: ['Orbital Dynamics', 'SkyReach Systems', 'Helios Launch'],
+  },
+  {
     id: 'exchange',
     name: 'crypto exchange ring',
     minRating: 34,

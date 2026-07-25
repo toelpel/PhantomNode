@@ -27,7 +27,8 @@ export type Sector =
   | 'telecom'
   | 'identity'
   | 'ics'
-  | 'gambling';
+  | 'gambling'
+  | 'aerospace';
 
 export interface SectorMeta {
   id: Sector;
@@ -150,6 +151,13 @@ export const SECTOR_META: Record<Sector, SectorMeta> = {
     glyph: '♠',
     accent: '#ff5aa8',
     blurb: 'cash floor, chip ledger, mixer accounts',
+  },
+  aerospace: {
+    id: 'aerospace',
+    label: 'AERO',
+    glyph: '✦',
+    accent: '#9ad0ff',
+    blurb: 'satellite uplink, orbital telemetry, ground station',
   },
 };
 
@@ -398,5 +406,17 @@ export const SECTOR_SIDE_CHANNELS: Record<Sector, SideChannel[]> = {
     // The LAUNDER heat-sink is not a fixed-reward channel (it spends credits to
     // buy down heat); it is a dedicated panel driven by the pure LaunderEngine,
     // gated per-visit by the same host cooldown machinery.
+  ],
+  aerospace: [
+    {
+      // The systemic payload (map-wide scanner boost) is applied in
+      // AccessTerminal via networkStore.boostScanner; the reward/trace here are
+      // the plain channel cost.
+      id: 'aero-uplink',
+      label: 'UPLINK PIGGYBACK',
+      blurb: 'ride the bird’s downlink — widen your scanner reach for a window',
+      reward: 600,
+      traceCost: 7,
+    },
   ],
 };

@@ -78,6 +78,7 @@ const SECTOR_TILT: Partial<Record<Sector, ServerArchetype>> = {
   identity: 'fortress', // an SSO provider is a crown-jewel — hard front door
   ics: 'watched', // industrial control notices tampering fast
   gambling: 'watched', // the floor is wall-to-wall surveillance
+  aerospace: 'fortress', // a satellite operator is a hardened crown-jewel
 };
 
 /**

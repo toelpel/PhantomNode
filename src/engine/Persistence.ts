@@ -122,6 +122,8 @@ interface SaveBlob {
     worldSeed?: number;
     /** Active ICS blackouts (serverId → clear-tick). Absent on pre-ICS saves. */
     blackouts?: ReturnType<typeof useNetworkStore.getState>['blackouts'];
+    /** Active satellite scanner boost. Absent on pre-aerospace saves. */
+    scannerBoost?: ReturnType<typeof useNetworkStore.getState>['scannerBoost'];
   };
   /**
    * GHOST_7's memory of you. Absent on pre-nemesis-persistence saves, which
@@ -264,6 +266,7 @@ function snapshot(): SaveBlob {
       recordMutations: network.recordMutations,
       tracers: network.tracers,
       blackouts: network.blackouts,
+      scannerBoost: network.scannerBoost,
     },
     nemesis: (() => {
       const n = useNemesisStore.getState();
@@ -409,6 +412,8 @@ function restore(blob: AnyBlob): void {
     tracers: blob.network.tracers ?? [],
     // Pre-ICS saves have no blackouts lit.
     blackouts: blob.network.blackouts ?? {},
+    // Pre-aerospace saves have no satellite boost running.
+    scannerBoost: blob.network.scannerBoost ?? null,
   });
   // Adopt the run's world seed through the store action, not the setState
   // above — the action is what republishes it to FileSystemEngine and drops

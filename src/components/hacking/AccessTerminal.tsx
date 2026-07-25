@@ -1338,6 +1338,9 @@ function RemoteShell({
  * channel and its synergy payload stay decoupled. Synergy slices register their
  * effects here (location → intel, sim-swap → maintainer blind spot, …).
  */
+/** Hops of scanner range a satellite UPLINK PIGGYBACK adds for its window. */
+const SATELLITE_SCANNER_BONUS = 2;
+
 function applyChannelSideEffect(
   channelId: string,
   target: import('../../types/network').WorldServer,
@@ -1347,6 +1350,10 @@ function applyChannelSideEffect(
     case 'ics-blackout':
       // Darken this region for a window — cooler trace on any route through it.
       useNetworkStore.getState().induceBlackout(target.id, now);
+      break;
+    case 'aero-uplink':
+      // Piggyback the satellite uplink — widen the scanner reach map-wide.
+      useNetworkStore.getState().boostScanner(SATELLITE_SCANNER_BONUS, now);
       break;
     default:
       break;
