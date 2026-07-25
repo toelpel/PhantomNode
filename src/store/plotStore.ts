@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { PlotEngine, type ScheduledBeat } from '../engine/PlotEngine';
-import { S1_SCENES, S1_OPENING, type PlotApi } from '../data/s1plot';
+import { S1_SCENES, S1_OPENING, S1_RATING_BEATS, type PlotApi } from '../data/s1plot';
 import { useGameStore } from './gameStore';
 import { useNetworkStore } from './networkStore';
 import { useNemesisStore } from './nemesisStore';
@@ -43,6 +43,12 @@ export interface PlotState {
   startArc: (tick: number) => void;
   /** Fire every beat due at `tick`, then enqueue successors. */
   tickPlot: (tick: number) => void;
+  /**
+   * Fire any reputation-milestone beat (#188) whose threshold `rating` has now
+   * crossed and which hasn't fired. Fire-once via the same `fired` set, so it
+   * persists and never repeats — the migrated home of the old ad-hoc S1 mail.
+   */
+  tickRating: (rating: number) => void;
   /** Set a passive action-gate flag (recruitment scenes branch on these). */
   setFlag: (key: string, value?: boolean) => void;
   /**
@@ -135,6 +141,24 @@ export const usePlotStore = create<PlotState>((set, get) => ({
       }
     }
     set({ fired, pending });
+  },
+
+  tickRating: (rating) => {
+    const fired = get().fired;
+    const due = S1_RATING_BEATS.filter(
+      (b) => rating >= b.rating && !fired.includes(b.key),
+    );
+    if (due.length === 0) return;
+    for (const b of due) {
+      useGameStore.getState().addMail({
+        from: b.from,
+        subject: b.subject,
+        body: b.body,
+        read: false,
+        faction: b.faction,
+      });
+    }
+    set((s) => ({ fired: [...s.fired, ...due.map((b) => b.key)] }));
   },
 
   setFlag: (key, value = true) => set((s) => ({ flags: { ...s.flags, [key]: value } })),

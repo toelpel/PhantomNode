@@ -1043,36 +1043,15 @@ export const useGameStore = create<GameState>((set, get) => ({
       else ircReact('job_done', relayTick);
     }, 3200);
 
-    // Story beats.
+    // Story beats. The rating-milestone recruitment/conspiracy mail now fires
+    // through the plot engine (#188) — fire-once, persisted — instead of ad-hoc
+    // inline blocks. The IRC "rating up" flourish is ambient, not story mail, so
+    // it stays here, gated on the crossing.
     const newRating = usePlayerStore.getState().rating;
     if (newRating >= 20 && newRating - mission.reputationGain < 20) {
       setTimeout(() => ircReact('rating_up', relayTick), 9000);
-      get().addMail({
-        from: 'HELIX Industries',
-        subject: 'A proposal',
-        body: 'We have noticed your work. HELIX always has need of independent operators with discretion. The next contract we send you will be off-board. Accept it, and you are on retainer.',
-        read: false,
-        faction: 'helix',
-      });
     }
-    if (newRating >= 40 && newRating - mission.reputationGain < 40) {
-      get().addMail({
-        from: 'VANCE Corporation',
-        subject: 'Counter-offer',
-        body: 'Whatever HELIX offered, we double. We file taxes. We pay on time. We protect our operators. Choose wisely.',
-        read: false,
-        faction: 'vance',
-      });
-    }
-    if (newRating >= 60 && newRating - mission.reputationGain < 60) {
-      get().addMail({
-        from: '[REDACTED]',
-        subject: 're: a deeper conspiracy',
-        body: 'You are getting noticed. That is bad. The merger is a cover — HELIX and VANCE share more shareholders than is publicly known. The infrastructure jobs are not what they seem. Stay sharp.',
-        read: false,
-        faction: 'neutral',
-      });
-    }
+    usePlotStore.getState().tickRating(newRating);
 
     // Investigation Board: a breach that hands you information (a stolen file, a
     // trace dossier) can surface the next lead in a chain, and completing a

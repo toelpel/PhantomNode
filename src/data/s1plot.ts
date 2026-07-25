@@ -36,6 +36,51 @@ export interface S1Scene {
   next?: S1Next[];
 }
 
+/**
+ * Rating-milestone beats — the reputation-gated recruitment/conspiracy mail that
+ * predates the engine. Migrated here (#188) so it fires through PlotEngine's
+ * fire-once machinery instead of an ad-hoc block in completeMission. These fire
+ * when a threshold is crossed rather than on the tick-chain — a parallel track
+ * that shares the plot store's `fired` set, so they persist and never re-fire.
+ */
+export interface S1RatingBeat {
+  /** Fire-once key, namespaced `r.*` so it never collides with an act.scene key. */
+  key: string;
+  /** Reputation at or above which this beat fires. */
+  rating: number;
+  from: string;
+  subject: string;
+  body: string;
+  faction: 'helix' | 'vance' | 'neutral';
+}
+
+export const S1_RATING_BEATS: S1RatingBeat[] = [
+  {
+    key: 'r.helix',
+    rating: 20,
+    from: 'HELIX Industries',
+    subject: 'A proposal',
+    body: 'We have noticed your work. HELIX always has need of independent operators with discretion. The next contract we send you will be off-board. Accept it, and you are on retainer.',
+    faction: 'helix',
+  },
+  {
+    key: 'r.vance',
+    rating: 40,
+    from: 'VANCE Corporation',
+    subject: 'Counter-offer',
+    body: 'Whatever HELIX offered, we double. We file taxes. We pay on time. We protect our operators. Choose wisely.',
+    faction: 'vance',
+  },
+  {
+    key: 'r.redacted',
+    rating: 60,
+    from: '[REDACTED]',
+    subject: 're: a deeper conspiracy',
+    body: 'You are getting noticed. That is bad. The merger is a cover — HELIX and VANCE share more shareholders than is publicly known. The infrastructure jobs are not what they seem. Stay sharp.',
+    faction: 'neutral',
+  },
+];
+
 /** Where the arc begins, and how long after the trigger the first beat lands. */
 export const S1_OPENING = { act: 1, scene: 1, delay: 60, spread: 40 };
 
