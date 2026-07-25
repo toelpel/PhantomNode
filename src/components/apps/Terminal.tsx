@@ -65,6 +65,15 @@ function dispatchShellAction(action: ShellAction) {
     case 'startColdJob':
       player.startColdJob(action.host, net.currentTick);
       return;
+    case 'setAlias':
+      player.setAlias(action.name, action.body);
+      return;
+    case 'removeAlias':
+      player.removeAlias(action.name);
+      return;
+    case 'deployDisrupt':
+      net.deploySentinelDisrupt(action.version);
+      return;
   }
 }
 
@@ -138,34 +147,50 @@ export function Terminal() {
       ]),
   );
 
-  const submit = () => {
-    resetCompletion();
-    const raw = input;
-    const res = ShellEngine.run(raw, { mode: 'gateway' });
-    SoundEngine.keyThock?.();
-    // Dispatch the action intent (#208): the engine validated + returned it,
-    // the caller applies it to the store call a button already uses. The mouse
-    // stays the source of truth; the shell only mirrors it.
-    if (res.action) {
-      dispatchShellAction(res.action);
+  // Run one line through the pipeline, echoing the given prompt. An alias
+  // expands to sub-commands run sequentially (depth-capped against recursion),
+  // each executed AND dispatched in turn so a later command sees earlier
+  // effects (`bounce add x; connect`).
+  const execute = (raw: string, depth: number, prompt?: string) => {
+    if (depth > 8) {
+      setEntries((e) => [
+        ...e,
+        { prompt, lines: [{ text: 'alias: recursion too deep — stopped', tone: 'danger' }] },
+      ]);
+      return;
     }
-    // The visual is offered to the bus; the text prints either way. A refused
-    // cue costs the theatre and never the content.
+    const res = ShellEngine.run(raw, { mode: 'gateway' });
+    if (res.expand) {
+      // Echo the alias invocation once, then run its body silently-prompted.
+      if (prompt) {
+        setEntries((e) => [...e, { prompt, lines: [] }]);
+      }
+      for (const sub of res.expand) execute(sub, depth + 1, `  ${sub}`);
+      return;
+    }
+    if (res.action) dispatchShellAction(res.action);
     const verdict = playFx(res.fx);
     if (res.clear) {
       setEntries([]);
-    } else {
-      const played = verdict === 'play';
-      setEntries((e) => [
-        ...e,
-        {
-          prompt: raw,
-          lines: res.lines,
-          typing: played && res.fx === 'typewriter',
-          streaming: played && res.fx === 'ping_stream',
-        },
-      ]);
+      return;
     }
+    const played = verdict === 'play';
+    setEntries((e) => [
+      ...e,
+      {
+        prompt,
+        lines: res.lines,
+        typing: played && res.fx === 'typewriter',
+        streaming: played && res.fx === 'ping_stream',
+      },
+    ]);
+  };
+
+  const submit = () => {
+    resetCompletion();
+    const raw = input;
+    SoundEngine.keyThock?.();
+    execute(raw, 0, raw);
     if (raw.trim()) setHistory((h) => [...h, raw]);
     setHistIdx(-1);
     setInput('');
