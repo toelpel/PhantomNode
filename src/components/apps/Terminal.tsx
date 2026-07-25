@@ -10,15 +10,19 @@ import { useShellFx } from '../../hooks/useShellFx';
 import { useFxStore } from '../../store/fxStore';
 import { useGameStore } from '../../store/gameStore';
 import { useNetworkStore } from '../../store/networkStore';
+import { usePlayerStore } from '../../store/playerStore';
+import { SOFTWARE_CATALOG } from '../../data/software';
 
 /**
  * Apply a shell action intent to the store call a button already uses (#208).
  * The mouse remains the source of truth — the shell just mirrors it — so every
- * kind here maps to an existing affordance.
+ * kind here maps to an existing affordance. The engine has already validated;
+ * the buy/upgrade paths still mirror the store's deduct-then-refund flow exactly.
  */
 function dispatchShellAction(action: ShellAction) {
   const game = useGameStore.getState();
   const net = useNetworkStore.getState();
+  const player = usePlayerStore.getState();
   switch (action.kind) {
     case 'openApp':
       game.openOrFocusApp(action.app);
@@ -40,6 +44,26 @@ function dispatchShellAction(action: ShellAction) {
       return;
     case 'connect':
       net.startHack(action.missionId, net.currentTick);
+      return;
+    case 'buySoftware': {
+      const def = SOFTWARE_CATALOG.find((s) => s.id === action.id);
+      if (!def || !game.deductCredits(def.price)) return;
+      const r = player.buySoftware(action.id);
+      if (!r.ok) game.addCredits(def.price); // refund on a lost race
+      return;
+    }
+    case 'upgradeHardware': {
+      const cost = player.hardwareUpgradeCost(action.slot);
+      if (!game.deductCredits(cost)) return;
+      const r = player.upgradeHardware(action.slot);
+      if (!r.ok) game.addCredits(cost);
+      return;
+    }
+    case 'scrub':
+      net.scrubServerLogs(action.host);
+      return;
+    case 'startColdJob':
+      player.startColdJob(action.host, net.currentTick);
       return;
   }
 }
