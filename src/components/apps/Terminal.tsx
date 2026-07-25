@@ -9,6 +9,7 @@ import { useShellCompletion } from '../../hooks/useShellCompletion';
 import { useShellFx } from '../../hooks/useShellFx';
 import { useFxStore } from '../../store/fxStore';
 import { useGameStore } from '../../store/gameStore';
+import { useNetworkStore } from '../../store/networkStore';
 
 /**
  * Apply a shell action intent to the store call a button already uses (#208).
@@ -16,9 +17,29 @@ import { useGameStore } from '../../store/gameStore';
  * kind here maps to an existing affordance.
  */
 function dispatchShellAction(action: ShellAction) {
+  const game = useGameStore.getState();
+  const net = useNetworkStore.getState();
   switch (action.kind) {
     case 'openApp':
-      useGameStore.getState().openOrFocusApp(action.app);
+      game.openOrFocusApp(action.app);
+      return;
+    case 'acceptMission':
+      game.acceptMission(action.id);
+      return;
+    case 'dropMission':
+      game.dropActiveMission(action.id);
+      return;
+    case 'bounceAdd':
+      net.selectServer(action.host);
+      return;
+    case 'bounceDrop':
+      net.removeHop(action.host);
+      return;
+    case 'bounceClear':
+      net.clearRoute();
+      return;
+    case 'connect':
+      net.startHack(action.missionId, net.currentTick);
       return;
   }
 }

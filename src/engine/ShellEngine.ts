@@ -37,7 +37,14 @@ export interface ShellLine {
  * each kind to the store call a button already uses, so nothing becomes
  * terminal-only and the mouse stays the source of truth (House Rule §10).
  */
-export type ShellAction = { kind: 'openApp'; app: AppType };
+export type ShellAction =
+  | { kind: 'openApp'; app: AppType }
+  | { kind: 'acceptMission'; id: string }
+  | { kind: 'dropMission'; id: string }
+  | { kind: 'bounceAdd'; host: string }
+  | { kind: 'bounceDrop'; host: string }
+  | { kind: 'bounceClear' }
+  | { kind: 'connect'; missionId: string | null };
 
 export interface ShellResult {
   lines: ShellLine[];
@@ -305,6 +312,33 @@ const OPEN_APP_NAMES = [
 /** Commands whose first argument is an app name (completed against APP_ALIASES). */
 const APP_ARG_COMMANDS = new Set(['open']);
 
+/** A one-line danger result carrying no action — the inert-by-construction guard. */
+function fail(text: string): ShellResult {
+  return { lines: [line(text, 'danger')] };
+}
+
+/**
+ * Resolve a host the player typed — by id (first token) or by full name (the
+ * joined args, since names have spaces) — but only among DISCOVERED servers. A
+ * bounce route can't run through a node you haven't found yet.
+ */
+function resolveHost(
+  net: ReturnType<typeof useNetworkStore.getState>,
+  tokens: string[],
+): WorldServer | null {
+  if (tokens.length === 0) return null;
+  const known = new Set(net.discoveredServerIds);
+  const id = (tokens[0] ?? '').toLowerCase();
+  const name = tokens.join(' ').toLowerCase();
+  return (
+    net.servers.find(
+      (s) =>
+        known.has(s.id) &&
+        (s.id.toLowerCase() === id || s.name.toLowerCase() === name),
+    ) ?? null
+  );
+}
+
 function runGateway(cmd: string, args: string[]): ShellResult {
   const g = useGameStore.getState();
   const p = usePlayerStore.getState();
@@ -359,6 +393,123 @@ function runGateway(cmd: string, args: string[]): ShellResult {
       return {
         lines: [line(`◈ opening ${name} …`, 'primary')],
         action: { kind: 'openApp', app },
+      };
+    }
+
+    case 'mission':
+    case 'contract':
+    case 'contracts': {
+      const sub = (args[0] ?? 'list').toLowerCase();
+      if (sub === 'list' || sub === 'ls') {
+        const open = g.missions.filter((m) => !m.accepted && !m.completed && !m.failed);
+        if (open.length === 0) return { lines: [line('no open contracts', 'muted')] };
+        return {
+          lines: [
+            line('open contracts', 'accent'),
+            line(RULE, 'muted'),
+            ...open.map((m) =>
+              line(`  ${m.id.padEnd(10)} ¢${String(m.reward).padStart(6)}  ${m.title}`),
+            ),
+            line('  mission accept <id> to take one', 'muted'),
+          ],
+        };
+      }
+      if (sub === 'accept') {
+        const id = args[1];
+        if (!id) return fail('mission accept: which contract? try `mission list`');
+        const m = g.missions.find((x) => x.id === id);
+        if (!m) return fail(`mission accept: unknown contract '${id}'`);
+        if (m.completed) return fail(`mission accept: ${id} is already completed`);
+        if (m.accepted) return { lines: [line(`${id} is already your active contract`, 'muted')] };
+        return {
+          lines: [line(`◈ accepting ${m.title}`, 'primary')],
+          action: { kind: 'acceptMission', id: m.id },
+        };
+      }
+      if (sub === 'drop') {
+        const id = args[1];
+        const active = g.activeMission;
+        if (!active || active.id !== id) {
+          return fail(`mission drop: '${id ?? ''}' is not your active contract`);
+        }
+        if (active.awaitingDelivery) {
+          return fail(`mission drop: ${id} is awaiting payload — deliver it or forfeit the payout`);
+        }
+        return {
+          lines: [line(`◈ dropped ${active.title} — back on the open board`, 'primary')],
+          action: { kind: 'dropMission', id },
+        };
+      }
+      return fail(`mission: unknown subcommand '${sub}' — try list · accept <id> · drop <id>`);
+    }
+
+    case 'bounce':
+    case 'route': {
+      const sub = (args[0] ?? 'show').toLowerCase();
+      const rest = args.slice(1);
+      if (sub === 'show' || sub === 'ls') {
+        const route = net.selectedRoute;
+        if (route.length === 0) {
+          return { lines: [line('route: empty — build one with `bounce add <host>`', 'muted')] };
+        }
+        return {
+          lines: [
+            line('bounce route', 'accent'),
+            ...route.map((id, i) => {
+              const s = net.servers.find((x) => x.id === id);
+              const label = id === 'gateway' ? 'gateway (you)' : s?.name ?? id;
+              return line(`  ${i}. ${label}`);
+            }),
+          ],
+        };
+      }
+      if (sub === 'clear') {
+        if (net.selectedRoute.length === 0) return { lines: [line('route already empty', 'muted')] };
+        return { lines: [line('◈ route cleared', 'primary')], action: { kind: 'bounceClear' } };
+      }
+      if (sub === 'add') {
+        const host = resolveHost(net, rest);
+        if (!host) return fail(`bounce add: unknown or undiscovered host '${rest.join(' ')}'`);
+        if (net.selectedRoute.includes(host.id)) {
+          return { lines: [line(`${host.name} is already in the route`, 'muted')] };
+        }
+        return {
+          lines: [line(`◈ + ${host.name} → route`, 'primary')],
+          action: { kind: 'bounceAdd', host: host.id },
+        };
+      }
+      if (sub === 'drop') {
+        const host = resolveHost(net, rest);
+        if (!host) return fail(`bounce drop: unknown host '${rest.join(' ')}'`);
+        if (!net.selectedRoute.includes(host.id)) {
+          return fail(`bounce drop: ${host.name} isn't in the route`);
+        }
+        return {
+          lines: [line(`◈ − ${host.name}`, 'primary')],
+          action: { kind: 'bounceDrop', host: host.id },
+        };
+      }
+      return fail(`bounce: unknown subcommand '${sub}' — try add <host> · drop <host> · show · clear`);
+    }
+
+    case 'connect': {
+      const route = net.selectedRoute;
+      if (route.length < 2) {
+        return fail('connect: no route — `bounce add <host>` first (the last hop is your target)');
+      }
+      let missionId: string | null;
+      if (args[0]) {
+        const m = g.missions.find((x) => x.id === args[0] && x.accepted);
+        if (!m) return fail(`connect: '${args[0]}' is not an accepted contract`);
+        missionId = m.id;
+      } else {
+        missionId = g.activeMission?.id ?? null;
+      }
+      const targetId = route[route.length - 1]!;
+      const target = net.servers.find((s) => s.id === targetId);
+      return {
+        lines: [line(`◈ connecting → ${target?.name ?? targetId} …`, 'primary')],
+        action: { kind: 'connect', missionId },
       };
     }
 
@@ -1137,7 +1288,7 @@ function runCold(
 // the guessing. A test asserts it, and also asserts no hook shadows a command
 // listed here.
 export const GATEWAY_COMMANDS = [
-  'open',
+  'open', 'mission', 'bounce', 'connect',
   'help', 'ls', 'cat', 'less', 'more', 'whoami', 'hostname', 'id', 'pwd',
   'status', 'rep', 'wallet', 'cash', 'balance', 'tools', 'software', 'ps',
   'ifconfig', 'ip', 'scan', 'nmap', 'targets', 'neofetch', 'motd', 'echo',
@@ -1238,12 +1389,45 @@ function candidatesFor(
   const completingCommand = head.trim() === '';
   const lower = word.toLowerCase();
 
+  // Tokens already completed before the word under the cursor (command first).
+  const preceding = head.trim() === '' ? [] : head.trim().split(/\s+/);
+  const verb = firstToken.toLowerCase();
+  const sub = (preceding[1] ?? '').toLowerCase();
+
   let matches: string[];
   if (completingCommand) {
     matches = commands.filter((c) => c.startsWith(lower));
-  } else if (!cold && APP_ARG_COMMANDS.has(firstToken.toLowerCase())) {
+  } else if (!cold && APP_ARG_COMMANDS.has(verb)) {
     // `open <app>` completes against the canonical app names.
     matches = OPEN_APP_NAMES.filter((n) => n.startsWith(lower));
+  } else if (!cold && verb === 'mission') {
+    if (preceding.length === 1) {
+      matches = ['list', 'accept', 'drop'].filter((s) => s.startsWith(lower));
+    } else if (sub === 'accept') {
+      matches = useGameStore
+        .getState()
+        .missions.filter((m) => !m.accepted && !m.completed && !m.failed)
+        .map((m) => m.id)
+        .filter((id) => id.toLowerCase().startsWith(lower));
+    } else if (sub === 'drop') {
+      const active = useGameStore.getState().activeMission;
+      matches = active && active.id.toLowerCase().startsWith(lower) ? [active.id] : [];
+    } else {
+      matches = [];
+    }
+  } else if (!cold && verb === 'bounce') {
+    if (preceding.length === 1) {
+      matches = ['add', 'drop', 'show', 'clear'].filter((s) => s.startsWith(lower));
+    } else if (sub === 'add' || sub === 'drop') {
+      const net = useNetworkStore.getState();
+      const pool =
+        sub === 'drop'
+          ? net.selectedRoute.filter((id) => id !== 'gateway')
+          : net.discoveredServerIds.filter((id) => id !== 'gateway');
+      matches = pool.filter((id) => id.toLowerCase().startsWith(lower));
+    } else {
+      matches = [];
+    }
   } else if (cold) {
     // Paths, resolved against the working directory so `cat .e<Tab>` behaves.
     matches = COLD_PATH_COMMANDS.has(firstToken.toLowerCase())

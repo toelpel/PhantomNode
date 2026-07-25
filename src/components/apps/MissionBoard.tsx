@@ -35,6 +35,7 @@ export function MissionBoard() {
   const faction = usePlayerStore((s) => s.faction);
   const completedCount = usePlayerStore((s) => s.completedMissions.length);
   const acceptMission = useGameStore((s) => s.acceptMission);
+  const dropActiveMission = useGameStore((s) => s.dropActiveMission);
   const negotiateMission = useGameStore((s) => s.negotiateMission);
   const activeMission = useGameStore((s) => s.activeMission);
   const openOrFocusApp = useGameStore((s) => s.openOrFocusApp);
@@ -161,16 +162,29 @@ export function MissionBoard() {
                         [DELIVER ✉]
                       </button>
                     ) : isActive ? (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          SoundEngine.uiClick();
-                          openOrFocusApp('netmap');
-                        }}
-                        className="px-2 py-0.5 border border-primary text-primary text-[10px] tracking-widest glow-green"
-                      >
-                        [GO →]
-                      </button>
+                      <div className="flex flex-col items-end gap-1">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            SoundEngine.uiClick();
+                            openOrFocusApp('netmap');
+                          }}
+                          className="px-2 py-0.5 border border-primary text-primary text-[10px] tracking-widest glow-green"
+                        >
+                          [GO →]
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            SoundEngine.uiClick();
+                            dropActiveMission(m.id);
+                          }}
+                          title="Un-commit this contract — back to the open board."
+                          className="px-2 py-0.5 border border-border text-muted hover:border-danger hover:text-danger text-[9px] tracking-widest"
+                        >
+                          [DROP]
+                        </button>
+                      </div>
                     ) : m.accepted ? (
                       <span className="px-2 py-0.5 border border-border text-muted text-[10px] tracking-widest">
                         [ACCEPTED]

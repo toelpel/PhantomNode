@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { ShellEngine } from './ShellEngine';
 import { FileSystemEngine } from './FileSystemEngine';
+import { useNetworkStore } from '../store/networkStore';
 import type { WorldServer } from '../types/network';
 
 function makeServer(over: Partial<WorldServer> = {}): WorldServer {
@@ -204,5 +205,83 @@ describe('ShellEngine — action intents (#208): open <app>', () => {
     const all = ShellEngine.candidates('open ', { mode: 'gateway' });
     expect(all.matches).toContain('missions');
     expect(all.matches).toContain('vault');
+  });
+});
+
+describe('ShellEngine — mission verbs (#208)', () => {
+  it('`mission list` lists open contracts by id, read-only (no action)', () => {
+    const res = ShellEngine.run('mission list', { mode: 'gateway' });
+    expect(res.action).toBeUndefined();
+    expect(res.lines.some((l) => l.text.includes('m-t01'))).toBe(true);
+  });
+
+  it('`mission accept <id>` returns an acceptMission action', () => {
+    const res = ShellEngine.run('mission accept m-t01', { mode: 'gateway' });
+    expect(res.action).toEqual({ kind: 'acceptMission', id: 'm-t01' });
+  });
+
+  it('an unknown contract id returns danger + no action', () => {
+    const res = ShellEngine.run('mission accept m-nope', { mode: 'gateway' });
+    expect(res.action).toBeUndefined();
+    expect(res.lines[0]?.tone).toBe('danger');
+  });
+
+  it('`mission drop` of a non-active contract is inert', () => {
+    const res = ShellEngine.run('mission drop m-t01', { mode: 'gateway' });
+    expect(res.action).toBeUndefined();
+    expect(res.lines[0]?.tone).toBe('danger');
+  });
+
+  it('completes the mission subcommands and open contract ids', () => {
+    expect(ShellEngine.candidates('mission ', { mode: 'gateway' }).matches).toEqual(
+      expect.arrayContaining(['list', 'accept', 'drop']),
+    );
+    expect(
+      ShellEngine.candidates('mission accept ', { mode: 'gateway' }).matches,
+    ).toContain('m-t01');
+  });
+});
+
+describe('ShellEngine — bounce route + connect verbs (#208)', () => {
+  it('`bounce add <discovered host>` returns a bounceAdd action', () => {
+    const res = ShellEngine.run('bounce add isp-alpha', { mode: 'gateway' });
+    expect(res.action).toEqual({ kind: 'bounceAdd', host: 'isp-alpha' });
+  });
+
+  it('an unknown/undiscovered host is inert (danger + no action)', () => {
+    const res = ShellEngine.run('bounce add zzz-nope', { mode: 'gateway' });
+    expect(res.action).toBeUndefined();
+    expect(res.lines[0]?.tone).toBe('danger');
+  });
+
+  it('`bounce show` on an empty route is a read-only note', () => {
+    const res = ShellEngine.run('bounce show', { mode: 'gateway' });
+    expect(res.action).toBeUndefined();
+  });
+
+  it('`connect` with no route fails loudly and emits no action', () => {
+    const res = ShellEngine.run('connect', { mode: 'gateway' });
+    expect(res.action).toBeUndefined();
+    expect(res.lines[0]?.tone).toBe('danger');
+  });
+
+  it('`connect` with a built route returns a connect action', () => {
+    const net = useNetworkStore.getState();
+    net.selectServer('isp-alpha'); // gateway → isp-alpha (target)
+    try {
+      const res = ShellEngine.run('connect', { mode: 'gateway' });
+      expect(res.action).toEqual({ kind: 'connect', missionId: null });
+    } finally {
+      useNetworkStore.getState().clearRoute();
+    }
+  });
+
+  it('completes the bounce subcommands and discovered host ids', () => {
+    expect(ShellEngine.candidates('bounce ', { mode: 'gateway' }).matches).toEqual(
+      expect.arrayContaining(['add', 'drop', 'show', 'clear']),
+    );
+    expect(ShellEngine.candidates('bounce add ', { mode: 'gateway' }).matches).toContain(
+      'isp-alpha',
+    );
   });
 });

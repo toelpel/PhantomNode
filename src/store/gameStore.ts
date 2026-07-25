@@ -97,6 +97,8 @@ interface GameState {
   deductCredits: (n: number) => boolean;
 
   acceptMission: (id: string) => void;
+  /** Un-commit the active contract (back to open), if `id` is the active one. */
+  dropActiveMission: (id: string) => void;
   /**
    * Negotiate a contract's terms before accepting (reputation buys money /
    * up-front payment). One negotiation per contract; an up-front win credits
@@ -787,6 +789,20 @@ export const useGameStore = create<GameState>((set, get) => ({
     });
     // Trainer onboarding — first contract accepted teaches bounce routes.
     trainerOnAccept(get().clock.tick);
+  },
+
+  dropActiveMission: (id) => {
+    const active = get().activeMission;
+    // Only the currently-active contract can be dropped, and never once it's
+    // awaiting payload delivery (the deed's done — you'd forfeit the payout).
+    if (!active || active.id !== id || active.awaitingDelivery) return;
+    set((s) => ({
+      missions: s.missions.map((m) =>
+        m.id === id ? { ...m, accepted: false } : m,
+      ),
+      activeMission: null,
+    }));
+    useNetworkStore.getState().setActiveMissionTarget(null);
   },
 
   resolvePhish: (serverId, tier) => {
