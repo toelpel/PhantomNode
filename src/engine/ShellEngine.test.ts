@@ -2,6 +2,8 @@ import { describe, it, expect } from 'vitest';
 import { ShellEngine } from './ShellEngine';
 import { FileSystemEngine } from './FileSystemEngine';
 import { useNetworkStore } from '../store/networkStore';
+import { usePlayerStore } from '../store/playerStore';
+import { getPopulation } from './IdentityEngine';
 import type { WorldServer } from '../types/network';
 
 function makeServer(over: Partial<WorldServer> = {}): WorldServer {
@@ -339,5 +341,72 @@ describe('ShellEngine — economy & maintenance verbs (#208)', () => {
     expect(ShellEngine.candidates('upgrade ', { mode: 'gateway' }).matches).toContain('modem');
     expect(ShellEngine.candidates('scrub ', { mode: 'gateway' }).matches).toContain('isp-alpha');
     expect(ShellEngine.candidates('enum ', { mode: 'gateway' }).matches).toContain('isp-alpha');
+  });
+});
+
+describe('ShellEngine — intel verbs (#208 Tier 3)', () => {
+  const pop = getPopulation();
+  const payer = pop.identities.find(
+    (i) => (pop.financial(i.id)?.history.length ?? 0) > 0,
+  )!;
+  const reset = () => usePlayerStore.setState({ capturedIntel: [], capturedFacts: [] });
+
+  it('reports nothing when nothing is captured (read-only, no action)', () => {
+    reset();
+    const res = ShellEngine.run('intel', { mode: 'gateway' });
+    expect(res.action).toBeUndefined();
+    expect(res.lines[0]?.text).toMatch(/nothing on record/i);
+    expect(ShellEngine.run('whois anyone', { mode: 'gateway' }).action).toBeUndefined();
+  });
+
+  it('`whois <name>` prints a captured dossier, only the seen kinds', () => {
+    reset();
+    usePlayerStore.getState().captureRecord(payer.id, 'civil', 'bank-x', 1);
+    usePlayerStore.getState().captureRecord(payer.id, 'financial', 'bank-x', 1);
+    const res = ShellEngine.run(`whois ${payer.name}`, { mode: 'gateway' });
+    expect(res.action).toBeUndefined();
+    expect(res.lines.some((l) => l.text.includes(payer.name))).toBe(true);
+    expect(res.lines.some((l) => /financial/.test(l.text))).toBe(true);
+    // academic was never captured → not shown.
+    expect(res.lines.some((l) => /academic/.test(l.text))).toBe(false);
+  });
+
+  it('`dossier <id>` opens by identity id', () => {
+    reset();
+    usePlayerStore.getState().captureRecord(payer.id, 'civil', 'bank-x', 1);
+    const res = ShellEngine.run(`dossier ${payer.id}`, { mode: 'gateway' });
+    expect(res.lines.some((l) => l.text.includes(payer.name))).toBe(true);
+  });
+
+  it('`trace` follows the trail, marking known vs unknown counterparties', () => {
+    reset();
+    usePlayerStore.getState().captureRecord(payer.id, 'financial', 'bank-x', 1);
+    const cp = pop.financial(payer.id)!.history[0]!.counterpartyId;
+    // Unknown counterparty → its raw id shows.
+    let res = ShellEngine.run(`trace ${payer.name}`, { mode: 'gateway' });
+    expect(res.lines.some((l) => l.text.includes(cp))).toBe(true);
+    // Read the counterparty's record → it now resolves to a name.
+    const cpIdentity = pop.byId.get(cp);
+    if (cpIdentity) {
+      usePlayerStore.getState().captureRecord(cp, 'civil', 'bank-y', 2);
+      res = ShellEngine.run(`trace ${payer.name}`, { mode: 'gateway' });
+      expect(res.lines.some((l) => l.text.includes(cpIdentity.name))).toBe(true);
+    }
+  });
+
+  it('`trace` needs the financial record captured first', () => {
+    reset();
+    usePlayerStore.getState().captureRecord(payer.id, 'civil', 'bank-x', 1);
+    const res = ShellEngine.run(`trace ${payer.name}`, { mode: 'gateway' });
+    expect(res.lines[0]?.text).toMatch(/no financial record/i);
+  });
+
+  it('completes the intel verbs against captured identity ids', () => {
+    reset();
+    usePlayerStore.getState().captureRecord(payer.id, 'civil', 'bank-x', 1);
+    const stem = payer.id.slice(0, 3);
+    expect(
+      ShellEngine.candidates(`whois ${stem}`, { mode: 'gateway' }).matches,
+    ).toContain(payer.id);
   });
 });
