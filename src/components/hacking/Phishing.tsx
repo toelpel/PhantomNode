@@ -5,6 +5,7 @@ import { useGameStore } from '../../store/gameStore';
 import { getServerById } from '../../data/servers';
 import { SoundEngine } from '../../engine/SoundEngine';
 import { PhishingEngine, CREDENTIAL_ROTATE_TICKS } from '../../engine/PhishingEngine';
+import { ownerIdentityFor } from '../../engine/IdentityEngine';
 import type {
   PhishChannel,
   PhishImpersonate,
@@ -80,6 +81,15 @@ export function Phishing() {
 
   const profile = PhishingEngine.profileFor(server, PHISH_SEED);
   const alreadyHeld = !!usePlayerStore.getState().credentialFor(server.id);
+  // Carrier intel: a pulled Telecom location trail on this server's maintainer
+  // sharpens the lure. Keyed by the maintainer's identityId, so it only helps
+  // for the person you actually pulled.
+  const maintainer = ownerIdentityFor(server.id);
+  const carrierIntel =
+    !!maintainer &&
+    usePlayerStore
+      .getState()
+      .capturedIntel.some((r) => r.kind === 'telecom' && r.identityId === maintainer.id);
   const isFlagged = (pt: PhishPretext) =>
     pretextFlags.some(
       (f) => f.serverId === server.id && f.pretext === pt && f.untilTick > openedTick,
@@ -97,6 +107,7 @@ export function Phishing() {
         impersonate: impersonate!,
       },
       isFlagged(pretext!),
+      carrierIntel,
     );
     // Social-engineering mastery widens the success band (never guarantees it).
     const outcome = PhishingEngine.outcomeFor(score, socialMastery);
@@ -195,6 +206,12 @@ export function Phishing() {
             <div className="mt-1 text-[10px] text-primary">
               social read: sharp — mastery {Math.round(socialMastery)}/100 widens
               your margin
+            </div>
+          )}
+          {carrierIntel && (
+            <div className="mt-1 text-[10px]" style={{ color: '#4ad9c0' }}>
+              ☎ carrier intel held — you have their number and movements; the lure
+              lands harder
             </div>
           )}
         </div>

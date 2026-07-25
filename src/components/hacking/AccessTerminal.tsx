@@ -1378,9 +1378,15 @@ function applyChannelSideEffect(
       useNetworkStore.getState().boostScanner(SATELLITE_SCANNER_BONUS, now);
       break;
     case 'tel-location': {
-      // Pull a subscriber's location trail — bank it as a `telecom` record in
-      // Captured Intel via the same seam a record-file read uses.
-      const subject = telecomSubjectForHost(target.id);
+      // Pull the location trail of a connected host's maintainer — the same
+      // person a SIM-SWAP compromises and a later phish can target. Banked as a
+      // `telecom` record via the existing captureRecord seam; if the carrier
+      // links only to owned nodes, fall back to a host subscriber so the pull is
+      // never wasted.
+      const victim = simSwapVictimFor(target);
+      const subject = victim
+        ? ownerIdentityFor(victim.id)
+        : telecomSubjectForHost(target.id);
       if (subject) {
         usePlayerStore
           .getState()

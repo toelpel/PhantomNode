@@ -76,6 +76,14 @@ const clamp01 = (n: number) => Math.max(0, Math.min(1, n));
  */
 export const CREDENTIAL_ROTATE_TICKS = 400;
 
+/**
+ * Score bonus when the player holds carrier intel (a pulled `telecom` record —
+ * number + movement trail) on the mark. Knowing where the target physically is
+ * and their real number makes a lure land materially harder, lifting the graded
+ * credential tier. Additive on the lure score, like a matched tell.
+ */
+export const CARRIER_INTEL_BONUS = 0.15;
+
 export const PhishingEngine = {
   /** Is this credential still warm (not yet rotated)? Absent clock → always. */
   credentialFresh(cred: { rotatesAtTick?: number }, tick: number): boolean {
@@ -122,6 +130,7 @@ export const PhishingEngine = {
     profile: TargetProfile,
     lure: Lure,
     flaggedPretext = false,
+    carrierIntel = false,
   ): number {
     let score = lure.pretext === profile.bestPretext ? 0.5 : 0.05;
     if (lure.channel) score += lure.channel === profile.bestChannel ? 0.15 : -0.08;
@@ -136,6 +145,9 @@ export const PhishingEngine = {
     // Approach-burn: this pretext already bounced off the org recently and is
     // on their guard list, so it lands much worse until the flag decays.
     if (flaggedPretext) score -= 0.25;
+    // Carrier intel on the mark (a pulled Telecom location trail) sharpens the
+    // lure — you know their number and where they are.
+    if (carrierIntel) score += CARRIER_INTEL_BONUS;
     score -= profile.wariness * 0.35;
     return clamp01(score);
   },

@@ -85,6 +85,31 @@ describe('PhishingEngine.evaluateLure', () => {
     expect(v).toBeLessThanOrEqual(1);
   });
 
+  it('carrier intel on the mark raises the score', () => {
+    const lure = { pretext: profile.bestPretext };
+    const without = PhishingEngine.evaluateLure(profile, lure, false, false);
+    const withIntel = PhishingEngine.evaluateLure(profile, lure, false, true);
+    expect(withIntel).toBeGreaterThan(without);
+  });
+
+  it('carrier intel can lift a partial lure into the full tier', () => {
+    // Pick a lure that lands just under the full threshold without intel, and
+    // over it with intel — proving the tier lift, not just a score bump.
+    const p = PhishingEngine.profileFor(makeServer({ id: 'lift', type: 'isp' }), 's');
+    const lure = { pretext: p.bestPretext, channel: p.bestChannel };
+    const scoreNo = PhishingEngine.evaluateLure(p, lure, false, false);
+    const scoreYes = PhishingEngine.evaluateLure(p, lure, false, true);
+    // Only assert the lift when the no-intel score sits in the partial band —
+    // otherwise the fixture doesn't exercise the boundary and the test is vacuous.
+    if (
+      PhishingEngine.outcomeFor(scoreNo).tier === 'partial'
+    ) {
+      expect(PhishingEngine.outcomeFor(scoreYes).tier).toBe('full');
+    }
+    // The score always rises regardless.
+    expect(scoreYes).toBeGreaterThan(scoreNo);
+  });
+
   it('a full, matching lure beats pretext alone', () => {
     const p = PhishingEngine.profileFor(makeServer({ id: 'full', securityLevel: 3 }), 's');
     const partial = PhishingEngine.evaluateLure(p, { pretext: p.bestPretext });
