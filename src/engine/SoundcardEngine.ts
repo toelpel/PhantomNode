@@ -32,8 +32,12 @@ const PROFILES: readonly FidelityProfile[] = [
     // render is the goal, a different and worse song is not.
     channelCap: 6,
     stereo: false,
+    stereoWidth: 1,
     reverb: 0,
     chorus: 0,
+    // The FM path is deliberately conservative already, so it is the reference
+    // the wavetable trims are pulled down to match rather than the other way.
+    outputTrim: 1,
     blurb: 'FM synthesis · 6 voices · mono — cheap, and it sounds it',
   },
   {
@@ -42,8 +46,13 @@ const PROFILES: readonly FidelityProfile[] = [
     renderer: 'soundfont',
     channelCap: 8,
     stereo: false,
+    stereoWidth: 1,
     reverb: 0.3,
     chorus: 0,
+    // Full-scale samples through the synth are much hotter than the FM voices;
+    // this pulls tier 2 back to the tier-1 reference so the generation change
+    // is heard as instruments, not as a volume jump. Ear-tuned starting point.
+    outputTrim: 0.5,
     blurb: 'wavetable · 8 voices · mono — real instruments, finally',
   },
   {
@@ -52,8 +61,11 @@ const PROFILES: readonly FidelityProfile[] = [
     renderer: 'soundfont',
     channelCap: 10,
     stereo: true,
+    // Authored stereo — the mono→stereo step is the headline of tier 3.
+    stereoWidth: 1,
     reverb: 0.7,
     chorus: 0.3,
+    outputTrim: 0.5,
     blurb: 'wavetable · 10 voices · stereo + reverb',
   },
   {
@@ -62,9 +74,14 @@ const PROFILES: readonly FidelityProfile[] = [
     renderer: 'soundfont',
     channelCap: 16,
     stereo: true,
+    // The top card can't add voices (no track uses more than 10), so its step
+    // over tier 3 is a genuinely wider field plus the fullest reverb/chorus —
+    // the difference you're meant to hear when you plug in the AURA-64.
+    stereoWidth: 1.6,
     reverb: 1,
     chorus: 0.6,
-    blurb: 'wavetable · full polyphony · wide stereo, reverb + chorus',
+    outputTrim: 0.5,
+    blurb: 'wavetable · wide stereo · full reverb + chorus',
   },
 ];
 

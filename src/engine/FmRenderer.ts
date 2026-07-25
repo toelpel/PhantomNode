@@ -95,7 +95,13 @@ const TICK_MS = 200;
 
 export class FmRenderer {
   private ctx: AudioContext;
-  private out: AudioNode;
+  /**
+   * Loudness-calibration gain between every voice and the shared music bus, so
+   * the FM path and the wavetable path reach the bus at the same reference
+   * level. Every voice connects here instead of the bus directly. See
+   * `FidelityProfile.outputTrim`.
+   */
+  private trim: GainNode;
   private track: ComposedTrack | null = null;
   private profile: FidelityProfile | null = null;
   private allowed = new Set<number>();
@@ -115,7 +121,8 @@ export class FmRenderer {
 
   constructor(ctx: AudioContext, out: AudioNode) {
     this.ctx = ctx;
-    this.out = out;
+    this.trim = ctx.createGain();
+    this.trim.connect(out);
   }
 
   // eslint-disable-next-line @typescript-eslint/require-await
@@ -123,6 +130,7 @@ export class FmRenderer {
     this.stop();
     this.track = track;
     this.profile = profile;
+    this.trim.gain.value = profile.outputTrim;
     this.allowed = new Set(allowed);
     this.queue = track.notes
       .filter((n) => this.allowed.has(n.channel))
@@ -272,11 +280,14 @@ export class FmRenderer {
     let tail: AudioNode = env;
     if (profile.stereo && cfg) {
       const panner = this.ctx.createStereoPanner();
-      panner.pan.value = (cfg.pan - 64) / 64;
+      // Authored pan, spread by the card's stereo width and clamped to the
+      // hardware's [-1, 1] — the same widening the wavetable path applies.
+      const spread = ((cfg.pan - 64) / 64) * profile.stereoWidth;
+      panner.pan.value = Math.max(-1, Math.min(1, spread));
       env.connect(panner);
       tail = panner;
     }
-    tail.connect(this.out);
+    tail.connect(this.trim);
 
     const a = when + patch.attack;
     const d = a + patch.decay;
@@ -317,7 +328,7 @@ export class FmRenderer {
       osc.frequency.exponentialRampToValueAtTime(44, when + 0.11);
       g.gain.setValueAtTime(level * 1.5, when);
       g.gain.exponentialRampToValueAtTime(0.0001, when + 0.24);
-      osc.connect(g).connect(this.out);
+      osc.connect(g).connect(this.trim);
       osc.start(when);
       osc.stop(when + 0.26);
       this.live.push({ stop: when + 0.26, nodes: [osc] });
@@ -341,7 +352,7 @@ export class FmRenderer {
     const g = this.ctx.createGain();
     g.gain.setValueAtTime(level * (isCrash ? 0.5 : 1), when);
     g.gain.exponentialRampToValueAtTime(0.0001, when + dur);
-    src.connect(filter).connect(g).connect(this.out);
+    src.connect(filter).connect(g).connect(this.trim);
     src.start(when);
     this.live.push({ stop: when + dur, nodes: [src] });
 
@@ -354,7 +365,7 @@ export class FmRenderer {
       tone.frequency.exponentialRampToValueAtTime(160, when + 0.1);
       tg.gain.setValueAtTime(level * 0.5, when);
       tg.gain.exponentialRampToValueAtTime(0.0001, when + 0.13);
-      tone.connect(tg).connect(this.out);
+      tone.connect(tg).connect(this.trim);
       tone.start(when);
       tone.stop(when + 0.15);
       this.live.push({ stop: when + 0.15, nodes: [tone] });

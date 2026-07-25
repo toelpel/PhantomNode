@@ -26,6 +26,24 @@ const CC_CHORUS = 93;
 
 const clamp127 = (n: number) => Math.max(0, Math.min(127, Math.round(n)));
 
+/** Pan centre in MIDI CC10 terms. */
+const PAN_CENTRE = 64;
+
+/**
+ * Where a channel's authored pan lands once the card's stereo profile is
+ * applied.
+ *
+ * A mono card collapses everything to centre. A stereo card keeps the authored
+ * position, and a card with `stereoWidth > 1` pushes it further out from centre
+ * — which is how the top tier sounds wider than the one below without touching
+ * the arrangement. Pure and exported so the widening is asserted without a
+ * synth or an audio context.
+ */
+export function spreadPan(pan: number, profile: FidelityProfile): number {
+  if (!profile.stereo) return PAN_CENTRE;
+  return clamp127(PAN_CENTRE + (pan - PAN_CENTRE) * profile.stereoWidth);
+}
+
 /**
  * Serialise a composed track to Standard MIDI File bytes, with the sound
  * card's fidelity profile applied.
@@ -72,9 +90,10 @@ export function toMidiFile(
       );
     };
     cc(CC_VOLUME, cfg.volume);
-    // A mono card puts everything dead centre. Authored pan is kept in the
-    // data so the same track widens the moment a stereo card is installed.
-    cc(CC_PAN, profile.stereo ? cfg.pan : 64);
+    // A mono card puts everything dead centre; a stereo card keeps the authored
+    // pan, and the top card spreads it wider (see spreadPan). The authored pan
+    // stays in the data so the same track widens the moment a better card is in.
+    cc(CC_PAN, spreadPan(cfg.pan, profile));
     cc(CC_REVERB, cfg.reverb * profile.reverb);
     cc(CC_CHORUS, cfg.chorus * profile.chorus);
 
@@ -133,7 +152,12 @@ let soundFontLoaded = false;
 
 export class SoundFontRenderer {
   private ctx: AudioContext;
-  private out: AudioNode;
+  /**
+   * Loudness-calibration gain between the synth and the shared music bus. The
+   * wavetable path is much hotter than the FM path on its own; this pulls it to
+   * one reference so a card upgrade is heard, not just felt in the volume.
+   */
+  private trim: GainNode;
   private seq: Sequencer | null = null;
   private booting: Promise<void> | null = null;
   private endCb: (() => void) | null = null;
@@ -141,7 +165,8 @@ export class SoundFontRenderer {
 
   constructor(ctx: AudioContext, out: AudioNode) {
     this.ctx = ctx;
-    this.out = out;
+    this.trim = ctx.createGain();
+    this.trim.connect(out);
   }
 
   /** Idempotent: worklet module + synth + bank + sequencer, once. */
@@ -151,7 +176,7 @@ export class SoundFontRenderer {
         await this.ctx.audioWorklet.addModule(WORKLET_URL);
         const synth = new WorkletSynthesizer(this.ctx);
         await synth.isReady;
-        synth.connect(this.out);
+        synth.connect(this.trim);
         const bank = await prefetchSoundFont();
         // The manager takes ownership of the buffer, so hand it a copy —
         // otherwise a second renderer instance gets a detached ArrayBuffer.
@@ -177,6 +202,9 @@ export class SoundFontRenderer {
     await this.boot();
     const seq = this.seq;
     if (!seq) return;
+    // Re-applied every load: a mid-session tier change (WAVE-16 → AURA-64) is a
+    // reload, and each tier carries its own trim.
+    this.trim.gain.value = profile.outputTrim;
     const bytes = toMidiFile(track, profile, allowed);
     seq.loadNewSongList([
       { binary: bytes.buffer as ArrayBuffer, fileName: 'track.mid' },
