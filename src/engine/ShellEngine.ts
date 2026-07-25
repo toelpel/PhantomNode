@@ -350,6 +350,16 @@ const HOST_ARG_COMMANDS = new Set(['scrub', 'enum']);
 /** Commands whose argument is a captured person (completed against dossier ids). */
 const INTEL_ARG_COMMANDS = new Set(['whois', 'trace', 'dossier']);
 
+/**
+ * Read-only listings whose output may be piped into `grep`. Deliberately a
+ * whitelist: a pipe filters *lines*, it is not a general shell, and only a verb
+ * that already just prints can be the left side (no write ever rides a pipe).
+ */
+const PIPE_SOURCES = new Set([
+  'scan', 'nmap', 'targets', 'tools', 'software', 'vault', 'intel',
+  'mission', 'contracts', 'ps', 'status', 'rep', 'wallet', 'cash', 'balance',
+]);
+
 /** Load every dossier the player has captured, freshest-first. */
 function capturedDossiers(): IntelDossier[] {
   return IntelEngine.dossiersFrom(
@@ -473,6 +483,8 @@ function runGateway(cmd: string, args: string[]): ShellResult {
           line('  whois <name>      a captured person across the databases'),
           line('  trace <name>      follow their transfer trail to counterparties'),
           line('  dossier <id>      open a captured identity by id'),
+          line('  vault             stolen assets held'),
+          line('  <list> | grep <term>   filter any listing (scan · vault · intel …)'),
           line('system', 'accent'),
           line('  ifconfig          gateway interface + bounce route'),
           line('  ls [-a] · cat <file>   gateway files'),
@@ -875,16 +887,52 @@ function runGateway(cmd: string, args: string[]): ShellResult {
     }
 
     case 'tools':
-    case 'software':
+    case 'software': {
+      const hw = p.hardware;
       return {
         lines: [
           line('installed software', 'accent'),
           line(RULE, 'muted'),
-          ...p.software.map((s) =>
-            line(`  ${(s.name + ' v' + s.version).padEnd(28)} [${s.category}]`),
-          ),
+          ...p.software.map((s) => {
+            const demands = RequirementsEngine.demands(s);
+            const cost = (Object.keys(demands) as Array<keyof typeof demands>)
+              .map((axis) => `${RequirementsEngine.AXIS_LABEL[axis]}${demands[axis]}`)
+              .join(' ');
+            const runs = RequirementsEngine.canRun(s, hw);
+            return line(
+              `  ${(s.name + ' v' + s.version).padEnd(26)} ${cost.padEnd(16)} ${runs ? '✓ runs' : '⚠ needs upgrade'}`,
+              runs ? 'default' : 'danger',
+            );
+          }),
+          line('  buy <id> to purchase · upgrade <axis> to make one run', 'muted'),
         ],
       };
+    }
+
+    case 'vault': {
+      const assets = usePlayerStore.getState().vault;
+      if (assets.length === 0) {
+        return { lines: [line('vault empty — nothing stolen yet', 'muted')] };
+      }
+      return {
+        lines: [
+          line('vault — stolen assets', 'accent'),
+          line(RULE, 'muted'),
+          ...assets.map((a) => {
+            const status = a.sold
+              ? 'SOLD'
+              : a.delivered
+                ? 'DELIVERED'
+                : a.used
+                  ? 'USED'
+                  : a.flooded
+                    ? 'flooded'
+                    : `¢${a.saleValue.toLocaleString()}`;
+            return line(`  ${a.filename.padEnd(34)} [${a.kind}] ${status}`);
+          }),
+        ],
+      };
+    }
 
     case 'ps':
       return {
@@ -1591,7 +1639,7 @@ function runCold(
 // listed here.
 export const GATEWAY_COMMANDS = [
   'open', 'mission', 'bounce', 'connect', 'buy', 'upgrade', 'scrub', 'enum',
-  'intel', 'whois', 'trace', 'dossier',
+  'intel', 'whois', 'trace', 'dossier', 'vault',
   'help', 'ls', 'cat', 'less', 'more', 'whoami', 'hostname', 'id', 'pwd',
   'status', 'rep', 'wallet', 'cash', 'balance', 'tools', 'software', 'ps',
   'ifconfig', 'ip', 'scan', 'nmap', 'targets', 'neofetch', 'motd', 'echo',
@@ -1863,6 +1911,31 @@ export const ShellEngine = {
       // never shadows a real command.
       const egg = EggEngine.resolve(input);
       if (egg && EggEngine.answersItself(egg)) return runEgg(egg, input);
+
+      // Pipe a listing into grep — a read-only filter over your own data
+      // (`scan | grep bank`, `vault | grep IBAN`). The left must be a whitelisted
+      // listing verb, and any action/side-effect it produces is dropped: no write
+      // ever rides a pipe. Single stage only — not a general shell.
+      const pipe = input.match(/^(.*?)\s*\|\s*grep\s+(.+)$/i);
+      if (pipe) {
+        const leftRaw = pipe[1]!.trim();
+        const term = pipe[2]!.trim();
+        const leftVerb = (leftRaw.split(/\s+/)[0] ?? '').toLowerCase();
+        if (!PIPE_SOURCES.has(leftVerb)) {
+          return {
+            lines: [
+              line(`grep: '${leftVerb || '?'}' is not a list you can pipe`, 'danger'),
+              line(`  pipeable: ${[...PIPE_SOURCES].join(' · ')}`, 'muted'),
+            ],
+          };
+        }
+        const left = this.run(leftRaw, ctx); // one stage; left is read-only
+        const t = term.toLowerCase();
+        const filtered = left.lines.filter((l) => l.text.toLowerCase().includes(t));
+        return filtered.length > 0
+          ? { lines: filtered } // action/fx deliberately dropped
+          : { lines: [line(`(no lines match '${term}')`, 'muted')] };
+      }
     }
 
     const tokens = input.trim().split(/\s+/);
