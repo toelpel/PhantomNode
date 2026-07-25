@@ -27,7 +27,11 @@ import { ExfilEngine } from '../../engine/ExfilEngine';
 import { SecurityResponse, type RefusalKind } from '../../engine/SecurityResponse';
 import { CpuPoolEngine } from '../../engine/CpuPoolEngine';
 import { RequirementsEngine } from '../../engine/RequirementsEngine';
-import { ownerIdentityFor, getPopulation } from '../../engine/IdentityEngine';
+import {
+  ownerIdentityFor,
+  getPopulation,
+  telecomSubjectForHost,
+} from '../../engine/IdentityEngine';
 import type { MissionType } from '../../types/game';
 
 const ALL_ACTIONS: Array<{ type: MissionType; label: string }> = [
@@ -1355,6 +1359,17 @@ function applyChannelSideEffect(
       // Piggyback the satellite uplink — widen the scanner reach map-wide.
       useNetworkStore.getState().boostScanner(SATELLITE_SCANNER_BONUS, now);
       break;
+    case 'tel-location': {
+      // Pull a subscriber's location trail — bank it as a `telecom` record in
+      // Captured Intel via the same seam a record-file read uses.
+      const subject = telecomSubjectForHost(target.id);
+      if (subject) {
+        usePlayerStore
+          .getState()
+          .captureRecord(subject.id, 'telecom', target.id, now);
+      }
+      break;
+    }
     default:
       break;
   }

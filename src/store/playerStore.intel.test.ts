@@ -31,6 +31,18 @@ describe('playerStore — captured intel (seen set)', () => {
     player().resetAll();
     expect(player().capturedIntel).toEqual([]);
   });
+
+  it('captures a telecom location record (PULL LOCATION), idempotent by kind', () => {
+    player().captureRecord('id-9', 'telecom', 'pg-telecom-00', 42);
+    player().captureRecord('id-9', 'telecom', 'pg-telecom-01', 99); // same person+kind
+    expect(player().capturedIntel).toHaveLength(1);
+    expect(player().capturedIntel[0]).toMatchObject({
+      identityId: 'id-9',
+      kind: 'telecom',
+      serverId: 'pg-telecom-00',
+      tick: 42,
+    });
+  });
 });
 
 describe('playerStore — captured facts (Cold Approach)', () => {

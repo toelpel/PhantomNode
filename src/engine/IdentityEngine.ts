@@ -13,6 +13,8 @@ import type {
   IdentityWorldConfig,
   RecordMutation,
   RecordKind,
+  TelecomRecord,
+  LocationPing,
 } from '../types/identity';
 import { mulberry32, hashString, shortToken } from './rng';
 import { NPC_HANDLES } from '../data/npc';
@@ -183,6 +185,34 @@ function deriveAcademic(identity: Identity): AcademicRecord {
   return { identityId: identity.id, hasDegree, degreeClass, qualifications };
 }
 
+/** Cities a subscriber's number registers in / travels between. */
+const CITIES = [
+  'Zurich', 'Berlin', 'Lisbon', 'Tallinn', 'Reykjavik', 'Valletta',
+  'Nicosia', 'Riga', 'Sofia', 'Ljubljana', 'Porto', 'Gdansk',
+  'Bergen', 'Cluj', 'Thessaloniki', 'Bratislava',
+];
+
+/**
+ * Telecom record — a carrier's view of a subscriber: number, home city, and a
+ * movement trail. Derived from the identity (seeded on its id) so it is coherent
+ * and reproduces from the seed, exactly like the financial history. A wealthier /
+ * younger subscriber travels a little more; most pings are home.
+ */
+function deriveTelecom(identity: Identity): TelecomRecord {
+  const rng = mulberry32(hashString(`${identity.id}:telecom`));
+  const cc = 30 + Math.floor(rng() * 60);
+  const number = `+${cc} ${100 + Math.floor(rng() * 900)} ${1000 + Math.floor(rng() * 9000)}`;
+  const homeCity = pick(rng, CITIES);
+  const travelBias = 0.22 + (identity.wealth / 100) * 0.28; // 0.22..0.5
+  const pings = 4 + Math.floor(rng() * 5); // 4..8
+  const trail: LocationPing[] = [];
+  for (let t = 0; t < pings; t++) {
+    const away = rng() < travelBias;
+    trail.push({ place: away ? pick(rng, CITIES) : homeCity, tick: t });
+  }
+  return { identityId: identity.id, number, homeCity, trail };
+}
+
 function deriveFinancialBase(
   identity: Identity,
   bankServerIds: string[],
@@ -311,11 +341,13 @@ export const IdentityEngine = {
     const criminal = new Map<string, CriminalRecord>();
     const academic = new Map<string, AcademicRecord>();
     const financial = new Map<string, FinancialRecord>();
+    const telecom = new Map<string, TelecomRecord>();
     for (const person of byId.values()) {
       civil.set(person.id, deriveCivil(person));
       criminal.set(person.id, deriveCriminal(person));
       academic.set(person.id, deriveAcademic(person));
       financial.set(person.id, deriveFinancialBase(person, bankServerIds));
+      telecom.set(person.id, deriveTelecom(person));
     }
 
     // Back-dated transaction history: a deterministic sequence of transfers among
@@ -353,6 +385,7 @@ export const IdentityEngine = {
       criminal: (id) => criminal.get(id),
       academic: (id) => academic.get(id),
       financial: (id) => financial.get(id),
+      telecom: (id) => telecom.get(id),
       query: (dsl) => {
         const clauses = parseQuery(dsl);
         return list.filter((person) => clauses.every((c) => matches(c, person, pop)));
@@ -410,6 +443,19 @@ export function getPopulation(): Population {
   if (!basePop) basePop = IdentityEngine.generate(liveSeed, liveConfig);
   if (!livePop) livePop = applyOverlay(basePop, overlay);
   return livePop;
+}
+
+/**
+ * The subscriber a PULL LOCATION on a given telecom host surfaces — the carrier's
+ * "person of interest" for that host. Deterministic per host id so pulling the
+ * same carrier always yields the same subject (capture is idempotent anyway).
+ * Undefined only if the population is empty.
+ */
+export function telecomSubjectForHost(hostId: string): Identity | undefined {
+  const pop = getPopulation();
+  if (pop.identities.length === 0) return undefined;
+  const idx = hashString(`${hostId}:telecom-subject`) % pop.identities.length;
+  return pop.identities[idx];
 }
 
 // ── Overlay appliers ─────────────────────────────────────────────────────────
@@ -487,6 +533,8 @@ function applyOverlay(base: Population, o: RecordMutation): Population {
     criminal: (id) => mutCriminal(base.criminal(id), id),
     academic: (id) => mutAcademic(base.academic(id), id),
     financial: (id) => mutFinancial(base.financial(id), id),
+    // Telecom records aren't editable via the overlay — pass through the base.
+    telecom: (id) => base.telecom(id),
     query: (dsl) => {
       const clauses = parseQuery(dsl);
       return base.identities.filter((person) =>
