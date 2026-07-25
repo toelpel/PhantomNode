@@ -129,6 +129,20 @@ export const CLUSTERS: ClusterSpec[] = [
     owners: ['NimbusOne', 'TerracottaCloud', 'AzimuthIO'],
   },
   {
+    id: 'gambling',
+    name: 'casino network',
+    minRating: 18,
+    type: 'corporate',
+    sector: 'gambling',
+    count: 2,
+    sec: [3, 4],
+    // Deep east band, near the banks the mixer accounts touch.
+    box: { x0: 1320, y0: 200, x1: 1560, y1: 460 },
+    anchors: ['bank-helios', 'darknet-shade'],
+    bannerLabel: 'casino network surfaces',
+    owners: ['Golden Vault Casino', 'Neon Palace', 'RiverBet Group'],
+  },
+  {
     id: 'identity',
     name: 'identity federation',
     minRating: 20,

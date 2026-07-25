@@ -26,7 +26,8 @@ export type Sector =
   | 'underground'
   | 'telecom'
   | 'identity'
-  | 'ics';
+  | 'ics'
+  | 'gambling';
 
 export interface SectorMeta {
   id: Sector;
@@ -142,6 +143,13 @@ export const SECTOR_META: Record<Sector, SectorMeta> = {
     glyph: '⎔',
     accent: '#ff9a3c',
     blurb: 'grid SCADA, breaker control, RTU telemetry',
+  },
+  gambling: {
+    id: 'gambling',
+    label: 'CASINO',
+    glyph: '♠',
+    accent: '#ff5aa8',
+    blurb: 'cash floor, chip ledger, mixer accounts',
   },
 };
 
@@ -377,5 +385,18 @@ export const SECTOR_SIDE_CHANNELS: Record<Sector, SideChannel[]> = {
       reward: 500,
       traceCost: 6,
     },
+  ],
+  gambling: [
+    {
+      id: 'gam-skim',
+      label: 'SKIM FLOOR',
+      blurb: 'lift a slice of the cash floor — pit bosses count fast',
+      reward: 1300,
+      traceCost: 8,
+      heatBump: 3,
+    },
+    // The LAUNDER heat-sink is not a fixed-reward channel (it spends credits to
+    // buy down heat); it is a dedicated panel driven by the pure LaunderEngine,
+    // gated per-visit by the same host cooldown machinery.
   ],
 };

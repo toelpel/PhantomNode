@@ -89,6 +89,7 @@ const POOL: EventDef[] = [
         'telecom',
         'identity',
         'ics',
+        'gambling',
       ];
       const sector =
         sectors[Math.floor(Math.random() * sectors.length)] ?? 'biotech';
@@ -108,6 +109,7 @@ const POOL: EventDef[] = [
         telecom: 'a carrier merger leaked — subscriber location logs are suddenly worth a fortune.',
         identity: 'an SSO breach is going public — federated directory dumps are red-hot before the reset.',
         ics: 'a regulator is auditing grid operators — anyone with SCADA logs wants them gone.',
+        gambling: 'a casino group is under a money-laundering probe — chip ledgers are worth a mint.',
       };
       useGameStore.getState().addMail({
         from: 'SHARD',

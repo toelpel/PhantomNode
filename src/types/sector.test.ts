@@ -55,4 +55,10 @@ describe('sector data completeness', () => {
     const ids = (SECTOR_SIDE_CHANNELS.ics ?? []).map((c) => c.id);
     expect(ids).toContain('ics-blackout');
   });
+
+  it('exposes the gambling sector with a floor-skim channel', () => {
+    expect(SECTOR_META.gambling).toBeDefined();
+    const ids = (SECTOR_SIDE_CHANNELS.gambling ?? []).map((c) => c.id);
+    expect(ids).toContain('gam-skim');
+  });
 });

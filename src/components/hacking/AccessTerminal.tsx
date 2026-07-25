@@ -20,6 +20,7 @@ import { ServerSigil } from '../ui/Sigil';
 import { useUIStore } from '../../store/uiStore';
 import { SECTOR_META, SECTOR_SIDE_CHANNELS } from '../../types/sector';
 import { SideChannelEngine } from '../../engine/SideChannelEngine';
+import { LaunderEngine } from '../../engine/LaunderEngine';
 import { ScreenGraph, type ScreenId } from '../../engine/ScreenGraph';
 import { MonitorEngine, MONITOR_CATCH_TRACE } from '../../engine/MonitorEngine';
 import { ExfilEngine } from '../../engine/ExfilEngine';
@@ -1203,6 +1204,7 @@ export function AccessTerminal() {
       />
 
       <SideChannelStrip target={target} />
+      {target.sector === 'gambling' && <LaunderPanel target={target} />}
     </HackOverlay>
   );
 }
@@ -1458,6 +1460,108 @@ function SideChannelStrip({
                 {spent
                   ? `◷ refills ${SideChannelEngine.formatRemaining(remaining)}`
                   : `+¢${c.reward} · +${c.traceCost}% trace`}
+              </div>
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Casino LAUNDER panel — the first active heat sink. Feed a tranche of dirty
+ * credits through the floor: it comes back minus the house fee, and the heat
+ * that was building on you cools. The pure LaunderEngine owns the curve; the
+ * per-visit cap plus the host cooldown (reusing the side-channel cooldown, keyed
+ * `gam-launder`) stop it being a one-click heat reset.
+ */
+const LAUNDER_CHANNEL_ID = 'gam-launder';
+const LAUNDER_TRANCHES = [2000, 5000, 10000];
+
+function LaunderPanel({
+  target,
+}: {
+  target: import('../../types/network').WorldServer;
+}) {
+  const meta = SECTOR_META[target.sector];
+  const credits = useGameStore((s) => s.credits);
+  const heat = usePlayerStore((s) => s.heat);
+  const tick = useGameStore((s) => s.clock.tick);
+  const liveServer = useNetworkStore((s) =>
+    s.servers.find((sv) => sv.id === target.id),
+  );
+  const remaining = liveServer
+    ? SideChannelEngine.remainingTicks(liveServer, LAUNDER_CHANNEL_ID, tick)
+    : 0;
+  const onCooldown = remaining > 0;
+
+  const wash = (amount: number) => {
+    const now = useGameStore.getState().clock.tick;
+    const server = useNetworkStore.getState().servers.find((sv) => sv.id === target.id);
+    if (server && SideChannelEngine.isOnCooldown(server, LAUNDER_CHANNEL_ID, now)) return;
+    const nowHeat = usePlayerStore.getState().heat;
+    const nowCredits = useGameStore.getState().credits;
+    if (nowCredits < amount || nowHeat <= 0) return;
+    const { fee, heatCleaned } = LaunderEngine.quote(amount, nowHeat);
+    if (heatCleaned <= 0) return;
+    SoundEngine.creditGain();
+    useGameStore.getState().addCredits(-fee);
+    usePlayerStore.getState().addHeat(-heatCleaned);
+    useNetworkStore
+      .getState()
+      .lockSideChannel(target.id, LAUNDER_CHANNEL_ID, now + SideChannelEngine.COOLDOWN_TICKS);
+    useUIStore.getState().pushToast({
+      kind: 'success',
+      title: `[${meta.label}] LAUNDER`,
+      body: `−${heatCleaned} heat · house fee ¢${fee.toLocaleString()}`,
+      ttl: 4000,
+    });
+  };
+
+  return (
+    <div className="mt-3 border-t border-border pt-3">
+      <div className="text-[9px] tracking-[0.3em] mb-2 flex items-center justify-between">
+        <span style={{ color: meta.accent }}>♠ LAUNDER — HEAT SINK</span>
+        <span className="text-muted italic normal-case">
+          heat {Math.round(heat)} · washes clean the paper trail
+        </span>
+      </div>
+      <div className="flex flex-wrap gap-1.5">
+        {LAUNDER_TRANCHES.map((amount) => {
+          const { fee, heatCleaned } = LaunderEngine.quote(amount, heat);
+          const affordable = credits >= amount;
+          const disabled = onCooldown || !affordable || heat <= 0 || heatCleaned <= 0;
+          return (
+            <button
+              key={amount}
+              type="button"
+              disabled={disabled}
+              onClick={() => wash(amount)}
+              title={
+                onCooldown
+                  ? `the floor is watching — try again in ${SideChannelEngine.formatRemaining(remaining)}`
+                  : !affordable
+                    ? `need ¢${amount.toLocaleString()} of liquidity to run through`
+                    : heat <= 0
+                      ? 'no heat to wash'
+                      : `wash ¢${amount.toLocaleString()} → −${heatCleaned} heat, fee ¢${fee.toLocaleString()}`
+              }
+              className={[
+                'px-2 py-1 border text-[10px] tracking-widest text-left',
+                disabled
+                  ? 'border-border text-muted opacity-40 cursor-not-allowed'
+                  : 'border-border text-muted hover:border-accent hover:text-accent',
+              ].join(' ')}
+              style={disabled ? {} : { borderColor: meta.accent + '55' }}
+            >
+              <div style={{ color: disabled ? undefined : meta.accent }}>
+                WASH ¢{(amount / 1000).toFixed(0)}k
+              </div>
+              <div className="text-[9px] text-muted">
+                {onCooldown
+                  ? `◷ ${SideChannelEngine.formatRemaining(remaining)}`
+                  : `−${heatCleaned} heat · fee ¢${fee.toLocaleString()}`}
               </div>
             </button>
           );
