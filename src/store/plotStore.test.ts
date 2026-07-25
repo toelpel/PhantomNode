@@ -58,6 +58,52 @@ describe('plotStore — the Phantom Node arc', () => {
   });
 });
 
+describe('plotStore — migrated rating-milestone mail (#188)', () => {
+  beforeEach(() => {
+    useGameStore.getState().hardReset();
+  });
+
+  // addMail prepends (newest first), so the freshest mail is at index 0.
+  const newest = (n: number) => useGameStore.getState().mail.slice(0, n).map((m) => m.from);
+
+  it('fires the HELIX proposal at rating 20 with the right faction', () => {
+    const before = useGameStore.getState().mail.length;
+    usePlotStore.getState().tickRating(20);
+    const mail = useGameStore.getState().mail;
+    expect(mail.length).toBe(before + 1);
+    const helix = mail[0]!;
+    expect(helix.from).toBe('HELIX Industries');
+    expect(helix.faction).toBe('helix');
+    expect(usePlotStore.getState().fired).toContain('r.helix');
+  });
+
+  it('does not fire a beat below its threshold', () => {
+    const before = useGameStore.getState().mail.length;
+    usePlotStore.getState().tickRating(19);
+    expect(useGameStore.getState().mail.length).toBe(before);
+    expect(usePlotStore.getState().fired).not.toContain('r.helix');
+  });
+
+  it('fires every crossed beat at once, and never re-fires', () => {
+    const before = useGameStore.getState().mail.length;
+    usePlotStore.getState().tickRating(65); // crosses 20, 40, 60 together
+    expect(useGameStore.getState().mail.length).toBe(before + 3);
+    expect(new Set(newest(3))).toEqual(
+      new Set(['HELIX Industries', 'VANCE Corporation', '[REDACTED]']),
+    );
+    // A second call at the same/higher rating adds nothing.
+    const after = useGameStore.getState().mail.length;
+    usePlotStore.getState().tickRating(100);
+    expect(useGameStore.getState().mail.length).toBe(after);
+  });
+
+  it('shares the fire-once set, so a reload (persisted `fired`) will not repeat it', () => {
+    usePlotStore.getState().tickRating(20);
+    const fired = usePlotStore.getState().fired;
+    expect(fired.filter((k) => k === 'r.helix')).toHaveLength(1);
+  });
+});
+
 describe('plotStore — the loyalty fork', () => {
   beforeEach(() => {
     useGameStore.getState().hardReset();
