@@ -5,8 +5,12 @@ import type { FxCueId } from '../types/fx';
 import type { ShellEggDef } from '../types/shellEgg';
 import type { SystemImage } from '../types/cold';
 import type { AppType } from '../types/game';
-import { ColdEngine } from './ColdEngine';
+import { ColdEngine, COLD_JOB_CAP } from './ColdEngine';
 import { FileSystemEngine } from './FileSystemEngine';
+import { RequirementsEngine } from './RequirementsEngine';
+import { SOFTWARE_CATALOG } from '../data/software';
+import { HARDWARE_CAPS } from '../store/playerStore';
+import { useUIStore } from '../store/uiStore';
 import { CheatEngine } from './CheatEngine';
 import { EggEngine } from './EggEngine';
 import { FORTUNES, cowsay } from '../data/shellEggs';
@@ -44,7 +48,14 @@ export type ShellAction =
   | { kind: 'bounceAdd'; host: string }
   | { kind: 'bounceDrop'; host: string }
   | { kind: 'bounceClear' }
-  | { kind: 'connect'; missionId: string | null };
+  | { kind: 'connect'; missionId: string | null }
+  | { kind: 'buySoftware'; id: string }
+  | { kind: 'upgradeHardware'; slot: HwSlot }
+  | { kind: 'scrub'; host: string }
+  | { kind: 'startColdJob'; host: string };
+
+/** The hardware axes `upgrade <axis>` can raise. */
+export type HwSlot = keyof typeof HARDWARE_CAPS;
 
 export interface ShellResult {
   lines: ShellLine[];
@@ -312,6 +323,27 @@ const OPEN_APP_NAMES = [
 /** Commands whose first argument is an app name (completed against APP_ALIASES). */
 const APP_ARG_COMMANDS = new Set(['open']);
 
+/** Friendly `upgrade <axis>` names → the hardware slot they raise. */
+const UPGRADE_ALIASES: Record<string, HwSlot> = {
+  cpu: 'cpuLevel', cpulevel: 'cpuLevel',
+  cpuslots: 'cpuSlots', slots: 'cpuSlots',
+  ram: 'ramGb', memory: 'ramGb',
+  modem: 'modemSpeed', bandwidth: 'modemSpeed', bw: 'modemSpeed',
+  gpu: 'gpu',
+  scanner: 'scanner', scan: 'scanner',
+  sensor: 'sensor',
+  encryption: 'encryption', crypto: 'encryption', enc: 'encryption',
+  soundcard: 'soundcard', sound: 'soundcard',
+};
+
+/** The canonical `upgrade` axis names offered in help + Tab completion. */
+const UPGRADE_AXIS_NAMES = [
+  'cpu', 'ram', 'modem', 'gpu', 'scanner', 'sensor', 'encryption', 'soundcard',
+];
+
+/** Commands whose first argument is a host id (completed against discovered hosts). */
+const HOST_ARG_COMMANDS = new Set(['scrub', 'enum']);
+
 /** A one-line danger result carrying no action — the inert-by-construction guard. */
 function fail(text: string): ShellResult {
   return { lines: [line(text, 'danger')] };
@@ -358,8 +390,15 @@ function runGateway(cmd: string, args: string[]): ShellResult {
           line('  status            rep, faction, tier'),
           line('  wallet            credits + portfolio'),
           line('  tools             installed software'),
+          line('  buy <tool>        purchase software'),
+          line('  upgrade <axis>    cpu · ram · modem · gpu · scanner · sensor · encryption'),
           line('route & recon', 'accent'),
           line('  scan              known servers on the map'),
+          line('  mission list|accept <id>|drop <id>'),
+          line('  bounce add|drop <host> · show · clear'),
+          line('  connect [mission] start the hack on your route'),
+          line('  scrub <host>      wipe your prints on a host'),
+          line('  enum <host>       start a cold-approach recon job'),
           line('  ifconfig          gateway interface + bounce route'),
           line('system', 'accent'),
           line('  ls [-a] · cat <file>   gateway files'),
@@ -510,6 +549,85 @@ function runGateway(cmd: string, args: string[]): ShellResult {
       return {
         lines: [line(`◈ connecting → ${target?.name ?? targetId} …`, 'primary')],
         action: { kind: 'connect', missionId },
+      };
+    }
+
+    case 'buy': {
+      const id = args[0];
+      if (!id) return fail('buy: which tool? see `tools` or `open store`');
+      const def = SOFTWARE_CATALOG.find((s) => s.id === id);
+      if (!def) return fail(`buy: unknown tool '${id}' — see the store`);
+      if (p.software.some((s) => s.id === def.id)) {
+        return { lines: [line(`you already own ${def.name}`, 'muted')] };
+      }
+      if (g.credits < def.price) {
+        return fail(
+          `buy: can't afford ${def.name} — ¢${def.price.toLocaleString()} (you have ¢${g.credits.toLocaleString()})`,
+        );
+      }
+      // Buying ahead of the hardware is allowed (mirrors the store's confirm),
+      // but say so — an unrunnable tool is dead weight until you upgrade.
+      const runnable = RequirementsEngine.canRun(def, p.hardware);
+      const lines = [line(`◈ bought ${def.name} · −¢${def.price.toLocaleString()}`, 'primary')];
+      if (!runnable) {
+        lines.push(line("  ⚠ your gateway can't run it yet — upgrade to deploy it", 'danger'));
+      }
+      return { lines, action: { kind: 'buySoftware', id: def.id } };
+    }
+
+    case 'upgrade': {
+      const name = (arg ?? '').toLowerCase();
+      if (!name) return fail(`upgrade: which axis? ${UPGRADE_AXIS_NAMES.join(' · ')}`);
+      const slot = UPGRADE_ALIASES[name];
+      if (!slot) {
+        return fail(`upgrade: unknown axis '${name}' — try ${UPGRADE_AXIS_NAMES.join(' · ')}`);
+      }
+      if (p.hardware[slot] >= HARDWARE_CAPS[slot]) {
+        return fail(`upgrade: ${name} is already maxed (${HARDWARE_CAPS[slot]})`);
+      }
+      const cost = p.hardwareUpgradeCost(slot);
+      if (g.credits < cost) {
+        return fail(
+          `upgrade: can't afford ${name} — ¢${cost.toLocaleString()} (you have ¢${g.credits.toLocaleString()})`,
+        );
+      }
+      return {
+        lines: [line(`◈ upgrading ${name} · −¢${cost.toLocaleString()}`, 'primary')],
+        action: { kind: 'upgradeHardware', slot },
+      };
+    }
+
+    case 'scrub': {
+      const host = resolveHost(net, args);
+      if (!host) return fail(`scrub: unknown or undiscovered host '${args.join(' ')}'`);
+      if (!host.logs.some((l) => l.player && !l.deleted)) {
+        return { lines: [line(`no prints to scrub on ${host.name}`, 'muted')] };
+      }
+      return {
+        lines: [line(`◈ scrubbing your prints on ${host.name} …`, 'primary')],
+        action: { kind: 'scrub', host: host.id },
+      };
+    }
+
+    case 'enum': {
+      if (!useUIStore.getState().coldApproach) {
+        return fail('enum: cold-approach is off — enable it in settings');
+      }
+      const host = resolveHost(net, args);
+      if (!host) return fail(`enum: unknown or undiscovered host '${args.join(' ')}'`);
+      if (host.id === 'gateway') return fail("enum: that's your own gateway");
+      if (p.coldImages.some((i) => i.serverId === host.id)) {
+        return fail(`enum: you already hold an image of ${host.name}`);
+      }
+      if (p.coldJobs.some((j) => j.serverId === host.id)) {
+        return fail(`enum: a reconstruction of ${host.name} is already running`);
+      }
+      if (p.coldJobs.length >= COLD_JOB_CAP) {
+        return fail(`enum: reconstruction queue full (${COLD_JOB_CAP}) — wait for one to finish`);
+      }
+      return {
+        lines: [line(`◈ starting cold-approach reconstruction of ${host.name} …`, 'primary')],
+        action: { kind: 'startColdJob', host: host.id },
       };
     }
 
@@ -1288,7 +1406,7 @@ function runCold(
 // the guessing. A test asserts it, and also asserts no hook shadows a command
 // listed here.
 export const GATEWAY_COMMANDS = [
-  'open', 'mission', 'bounce', 'connect',
+  'open', 'mission', 'bounce', 'connect', 'buy', 'upgrade', 'scrub', 'enum',
   'help', 'ls', 'cat', 'less', 'more', 'whoami', 'hostname', 'id', 'pwd',
   'status', 'rep', 'wallet', 'cash', 'balance', 'tools', 'software', 'ps',
   'ifconfig', 'ip', 'scan', 'nmap', 'targets', 'neofetch', 'motd', 'echo',
@@ -1428,6 +1546,19 @@ function candidatesFor(
     } else {
       matches = [];
     }
+  } else if (!cold && verb === 'buy' && preceding.length === 1) {
+    // Buyable tools — anything in the catalog you don't already own.
+    const owned = new Set(usePlayerStore.getState().software.map((s) => s.id));
+    matches = SOFTWARE_CATALOG.filter((s) => !owned.has(s.id))
+      .map((s) => s.id)
+      .filter((id) => id.toLowerCase().startsWith(lower));
+  } else if (!cold && verb === 'upgrade' && preceding.length === 1) {
+    matches = UPGRADE_AXIS_NAMES.filter((n) => n.startsWith(lower));
+  } else if (!cold && HOST_ARG_COMMANDS.has(verb) && preceding.length === 1) {
+    matches = useNetworkStore
+      .getState()
+      .discoveredServerIds.filter((id) => id !== 'gateway')
+      .filter((id) => id.toLowerCase().startsWith(lower));
   } else if (cold) {
     // Paths, resolved against the working directory so `cat .e<Tab>` behaves.
     matches = COLD_PATH_COMMANDS.has(firstToken.toLowerCase())

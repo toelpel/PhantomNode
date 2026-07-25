@@ -285,3 +285,59 @@ describe('ShellEngine — bounce route + connect verbs (#208)', () => {
     );
   });
 });
+
+describe('ShellEngine — economy & maintenance verbs (#208)', () => {
+  it('`buy <tool>` returns a buySoftware action for an affordable, unowned tool', () => {
+    const res = ShellEngine.run('buy proxy-2', { mode: 'gateway' });
+    expect(res.action).toEqual({ kind: 'buySoftware', id: 'proxy-2' });
+  });
+
+  it('an already-owned tool is inert (a note, no action)', () => {
+    const res = ShellEngine.run('buy crack-1', { mode: 'gateway' });
+    expect(res.action).toBeUndefined();
+  });
+
+  it('an unaffordable tool fails loudly with no action', () => {
+    const res = ShellEngine.run('buy crack-4', { mode: 'gateway' }); // ¢13000 > ¢5000
+    expect(res.action).toBeUndefined();
+    expect(res.lines[0]?.tone).toBe('danger');
+  });
+
+  it('an unknown tool id fails', () => {
+    const res = ShellEngine.run('buy nope-9', { mode: 'gateway' });
+    expect(res.action).toBeUndefined();
+    expect(res.lines[0]?.tone).toBe('danger');
+  });
+
+  it('`upgrade <axis>` returns an upgradeHardware action for a known affordable axis', () => {
+    const res = ShellEngine.run('upgrade modem', { mode: 'gateway' });
+    expect(res.action).toEqual({ kind: 'upgradeHardware', slot: 'modemSpeed' });
+  });
+
+  it('an unknown upgrade axis fails', () => {
+    const res = ShellEngine.run('upgrade zzz', { mode: 'gateway' });
+    expect(res.action).toBeUndefined();
+    expect(res.lines[0]?.tone).toBe('danger');
+  });
+
+  it('`scrub` fails on an unknown host, and is inert on a host with no prints', () => {
+    expect(ShellEngine.run('scrub zzz', { mode: 'gateway' }).action).toBeUndefined();
+    const clean = ShellEngine.run('scrub isp-alpha', { mode: 'gateway' });
+    expect(clean.action).toBeUndefined(); // no player prints on a fresh box
+  });
+
+  it('`enum` refuses while cold-approach is off (default)', () => {
+    const res = ShellEngine.run('enum isp-alpha', { mode: 'gateway' });
+    expect(res.action).toBeUndefined();
+    expect(res.lines[0]?.tone).toBe('danger');
+  });
+
+  it('completes tool ids, upgrade axes, and host ids', () => {
+    const buy = ShellEngine.candidates('buy ', { mode: 'gateway' }).matches;
+    expect(buy).toContain('proxy-2'); // buyable
+    expect(buy).not.toContain('crack-1'); // already owned
+    expect(ShellEngine.candidates('upgrade ', { mode: 'gateway' }).matches).toContain('modem');
+    expect(ShellEngine.candidates('scrub ', { mode: 'gateway' }).matches).toContain('isp-alpha');
+    expect(ShellEngine.candidates('enum ', { mode: 'gateway' }).matches).toContain('isp-alpha');
+  });
+});
