@@ -98,6 +98,10 @@ export function MailClient() {
 
   const handleDelete = () => {
     if (!selected) return;
+    // Employer's [AWAITING PAYLOAD] mail is the reply channel for the
+    // contract — carries the target line and is the only mail sendReply
+    // will accept. Deleting it strands the mission.
+    if (selected.expectsDelivery && !selected.delivered) return;
     SoundEngine.keyThock();
     const next = pickNextAfter(selected.id);
     deleteMail(selected.id);
@@ -300,14 +304,30 @@ export function MailClient() {
                       RESTORE
                     </button>
                   ) : null}
-                  <button
-                    type="button"
-                    onClick={handleDelete}
-                    title="Delete permanently"
-                    className="text-[10px] tracking-[0.15em] px-1.5 py-0.5 border border-border text-muted hover:text-danger hover:border-danger transition-colors"
-                  >
-                    DELETE
-                  </button>
+                  {(() => {
+                    const locked =
+                      selected.expectsDelivery && !selected.delivered;
+                    return (
+                      <button
+                        type="button"
+                        onClick={handleDelete}
+                        disabled={locked}
+                        title={
+                          locked
+                            ? 'Cannot delete — reply channel for an open contract. ARCHIVE instead.'
+                            : 'Delete permanently'
+                        }
+                        className={[
+                          'text-[10px] tracking-[0.15em] px-1.5 py-0.5 border transition-colors',
+                          locked
+                            ? 'border-border/40 text-muted/40 cursor-not-allowed'
+                            : 'border-border text-muted hover:text-danger hover:border-danger',
+                        ].join(' ')}
+                      >
+                        DELETE
+                      </button>
+                    );
+                  })()}
                 </div>
               </div>
               <div className="text-primary tracking-widest">

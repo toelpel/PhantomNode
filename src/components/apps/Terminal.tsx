@@ -176,7 +176,15 @@ export function Terminal() {
     }
     const played = verdict === 'play';
     setEntries((e) => [
-      ...e,
+      // Freeze every prior entry's animation flags. Only the newest entry may
+      // own the FX slot. Without this, typing `ping` again while the previous
+      // one is still animating re-fires ping_stream, bumps the fxStore nonce
+      // and remounts every stale LineFeed — the whole earlier ping restarts
+      // from line 0 alongside the new one and reads as duplicated output.
+      // Same trap in Typewriter's nonce dep; strip both flags together.
+      ...e.map((x) =>
+        x.typing || x.streaming ? { ...x, typing: false, streaming: false } : x,
+      ),
       {
         prompt,
         lines: res.lines,

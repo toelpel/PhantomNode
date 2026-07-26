@@ -34,6 +34,7 @@ const FACTION_LABEL: Record<Faction, string> = {
 export function ContractsView() {
   const missions = useGameStore((s) => s.missions);
   const acceptMission = useGameStore((s) => s.acceptMission);
+  const dropActiveMission = useGameStore((s) => s.dropActiveMission);
   const activeMission = useGameStore((s) => s.activeMission);
   const rating = usePlayerStore((s) => s.rating);
   const faction = usePlayerStore((s) => s.faction);
@@ -125,20 +126,44 @@ export function ContractsView() {
                       DELIVER ✉
                     </button>
                   ) : isActive ? (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        SoundEngine.uiClick();
-                        setTab('net');
-                      }}
-                      className="tap h-11 px-6 border border-primary text-primary type-micro tracking-widest glow-green active:bg-primary active:text-background"
-                    >
-                      GO →
-                    </button>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          SoundEngine.uiClick();
+                          dropActiveMission(m.id);
+                        }}
+                        className="tap h-11 px-3 border border-border text-muted type-micro tracking-widest active:border-danger active:text-danger"
+                      >
+                        DROP
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          SoundEngine.uiClick();
+                          setTab('net');
+                        }}
+                        className="tap h-11 px-6 border border-primary text-primary type-micro tracking-widest glow-green active:bg-primary active:text-background"
+                      >
+                        GO →
+                      </button>
+                    </div>
                   ) : m.accepted ? (
-                    <span className="h-11 px-5 flex items-center border border-border text-muted type-micro tracking-widest">
-                      ACCEPTED
-                    </span>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          SoundEngine.uiClick();
+                          dropActiveMission(m.id);
+                        }}
+                        className="tap h-11 px-3 border border-border text-muted type-micro tracking-widest active:border-danger active:text-danger"
+                      >
+                        DROP
+                      </button>
+                      <span className="h-11 px-5 flex items-center border border-border text-muted type-micro tracking-widest">
+                        ACCEPTED
+                      </span>
+                    </div>
                   ) : (
                     <button
                       type="button"

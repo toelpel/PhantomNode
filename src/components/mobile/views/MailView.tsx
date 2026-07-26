@@ -225,17 +225,38 @@ export function MailView() {
                 RESTORE
               </button>
             )}
-            <button
-              type="button"
-              onClick={() => {
-                SoundEngine.keyThock();
-                deleteMail(selected.id);
-                back();
-              }}
-              className="tap h-11 px-4 border border-border text-muted type-micro tracking-widest active:text-danger active:border-danger"
-            >
-              DELETE
-            </button>
+            {(() => {
+              // Employer's [AWAITING PAYLOAD] mail is the reply channel for
+              // the contract — carries the target line and is the only mail
+              // sendReply will accept. Deleting it strands the mission.
+              const locked =
+                selected.expectsDelivery && !selected.delivered;
+              return (
+                <button
+                  type="button"
+                  disabled={locked}
+                  onClick={() => {
+                    if (locked) return;
+                    SoundEngine.keyThock();
+                    deleteMail(selected.id);
+                    back();
+                  }}
+                  title={
+                    locked
+                      ? 'Reply channel for an open contract — ARCHIVE instead.'
+                      : undefined
+                  }
+                  className={[
+                    'tap h-11 px-4 border type-micro tracking-widest',
+                    locked
+                      ? 'border-border/40 text-muted/40'
+                      : 'border-border text-muted active:text-danger active:border-danger',
+                  ].join(' ')}
+                >
+                  DELETE
+                </button>
+              );
+            })()}
           </div>
         )}
       </MobileView>

@@ -796,17 +796,23 @@ export const useGameStore = create<GameState>((set, get) => ({
   },
 
   dropActiveMission: (id) => {
-    const active = get().activeMission;
-    // Only the currently-active contract can be dropped, and never once it's
-    // awaiting payload delivery (the deed's done — you'd forfeit the payout).
-    if (!active || active.id !== id || active.awaitingDelivery) return;
+    // Any *accepted* contract can be dropped — not just the currently active
+    // one. Accepting a second contract displaces the first from
+    // `activeMission` (single-active model), which used to strand the first
+    // as `accepted: true` with no way to cancel it.
+    const mission = get().missions.find((m) => m.id === id);
+    // Never once the deed is done and payment is pending — you'd forfeit the
+    // payout. Completed missions are obviously not droppable either.
+    if (!mission || !mission.accepted || mission.completed) return;
+    if (mission.awaitingDelivery) return;
+    const wasActive = get().activeMission?.id === id;
     set((s) => ({
       missions: s.missions.map((m) =>
         m.id === id ? { ...m, accepted: false } : m,
       ),
-      activeMission: null,
+      activeMission: wasActive ? null : s.activeMission,
     }));
-    useNetworkStore.getState().setActiveMissionTarget(null);
+    if (wasActive) useNetworkStore.getState().setActiveMissionTarget(null);
   },
 
   resolvePhish: (serverId, tier) => {

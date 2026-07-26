@@ -1221,6 +1221,10 @@ function runGateway(cmd: string, args: string[]): ShellResult {
       // hands `set` a new state object, so the outer `net.mapMark` is the stale
       // previous value (usually null). The ttl=0 line quotes this IP.
       const echo = useNetworkStore.getState().mapMark;
+      // Real ping reports the replying host's address in every line. The whole
+      // point of the ttl=0 line is that its `from` IP is *different* from the
+      // ones above it — pinning the four honest replies to `host` is what lets
+      // the ghost line pop.
       return {
         // Terminal-scoped: the lines arrive one at a time, which is the whole
         // point of a ping. The rising latency is a build-up, and a build-up
@@ -1228,10 +1232,10 @@ function runGateway(cmd: string, args: string[]): ShellResult {
         fx: 'ping_stream',
         lines: [
           line(`PING ${host} — 56 bytes`, 'muted'),
-          line(`64 bytes from 10.0.0.1: icmp_seq=1 ttl=64  time=0.4ms`, 'muted'),
-          line(`64 bytes from 10.0.0.1: icmp_seq=2 ttl=64  time=1.9ms`, 'muted'),
-          line(`64 bytes from 10.0.0.1: icmp_seq=3 ttl=64  time=17.2ms`, 'muted'),
-          line(`64 bytes from 10.0.0.1: icmp_seq=4 ttl=64  time=308.6ms`, 'muted'),
+          line(`64 bytes from ${host}: icmp_seq=1 ttl=64  time=0.4ms`, 'muted'),
+          line(`64 bytes from ${host}: icmp_seq=2 ttl=64  time=1.9ms`, 'muted'),
+          line(`64 bytes from ${host}: icmp_seq=3 ttl=64  time=17.2ms`, 'muted'),
+          line(`64 bytes from ${host}: icmp_seq=4 ttl=64  time=308.6ms`, 'muted'),
           line(
             `64 bytes from ${echo?.ip ?? '???.???.???.???'}: icmp_seq=5 ttl=0   time=0.0ms`,
             'egg',

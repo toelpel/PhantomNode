@@ -186,9 +186,22 @@ export function MissionBoard() {
                         </button>
                       </div>
                     ) : m.accepted ? (
-                      <span className="px-2 py-0.5 border border-border text-muted text-[10px] tracking-widest">
-                        [ACCEPTED]
-                      </span>
+                      <div className="flex flex-col items-end gap-1">
+                        <span className="px-2 py-0.5 border border-border text-muted text-[10px] tracking-widest">
+                          [ACCEPTED]
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            SoundEngine.uiClick();
+                            dropActiveMission(m.id);
+                          }}
+                          title="Un-commit this contract — back to the open board."
+                          className="px-2 py-0.5 border border-border text-muted hover:border-danger hover:text-danger text-[9px] tracking-widest"
+                        >
+                          [DROP]
+                        </button>
+                      </div>
                     ) : (
                       <div className="flex flex-col items-end gap-1">
                         <button
