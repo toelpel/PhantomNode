@@ -59,10 +59,19 @@ export function HackSession() {
     case 'password':
       return <PasswordCracker />;
     case 'access': {
-      // LAN-flagged targets open into an internal network instead of the
-      // single-target access step (same pattern as BankWash below).
+      // LAN infiltration is a mission-typed access variant — reaching the
+      // mainframe IS the deed — so it only replaces AccessTerminal when the
+      // active contract is `lan_infil`. Previously LanView rendered for ANY
+      // mission on a LAN-flagged host (iot / mesh / maze archetype), which
+      // shipped the player straight from "found the mainframe" to log-scrub
+      // with no way to perform steal_file / delete_record / plant / trace,
+      // leaving the contract un-completable.
       const target = session ? getServerById(session.targetServerId) : null;
-      if (target && LanEngine.hasLan(target)) {
+      if (
+        target &&
+        LanEngine.hasLan(target) &&
+        activeMission?.type === 'lan_infil'
+      ) {
         return <LanView />;
       }
       // Bank wash replaces the AccessTerminal for bank_transfer contracts.

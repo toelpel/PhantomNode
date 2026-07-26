@@ -76,6 +76,14 @@ export function LanView() {
       usePlayerStore
         .getState()
         .gainMastery('lan_infil', target.securityLevel, cleanRef.current);
+      // Reaching the mainframe IS the deed for a lan_infil contract — mark
+      // the objective so completeMissionFromHack credits it on the clean
+      // disconnect. Without this, free-roam's `if (!c.objectiveDone) return;`
+      // guard leaves even a legitimately-finished LAN contract un-completable.
+      const s = useNetworkStore.getState().session;
+      if (s && !s.objectiveDone) {
+        useNetworkStore.setState({ session: { ...s, objectiveDone: true } });
+      }
       const t = setTimeout(() => setPhase('cleaning'), 800);
       return () => clearTimeout(t);
     }
