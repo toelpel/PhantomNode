@@ -470,7 +470,6 @@ export function AccessTerminal() {
   ) => {
     const player = usePlayerStore.getState();
     const flooded = player.hasExfiltrated(target.id, file.name);
-    if (!flooded) player.recordExfiltration(target.id, file.name);
     const tick = useGameStore.getState().clock.tick;
     const asset = LootForge.fromFile({
       server: target,
@@ -480,12 +479,21 @@ export function AccessTerminal() {
       missionId,
       flooded,
     });
+    // Mark exactly when the deed lands, never up-front. An orphaned
+    // beginExfil (player disconnects mid-transfer) used to burn the record
+    // as `exfiltratedFiles` while `deliverAsset` never fired — the row
+    // showed "✓ done" and the mission's objectiveDone stayed false, leaving
+    // it un-completable AND un-repeatable (the button greyed on reconnect).
+    const markThenDeliver = (deliveryOpts: { skipDownloadSpike?: boolean } = {}) => {
+      if (!flooded) player.recordExfiltration(target.id, file.name);
+      deliverAsset(asset, deliveryOpts);
+    };
     if (opts.instant) {
-      deliverAsset(asset);
+      markThenDeliver();
       return;
     }
     beginExfil(file.sizeKb, asset.filename, () =>
-      deliverAsset(asset, { skipDownloadSpike: true }),
+      markThenDeliver({ skipDownloadSpike: true }),
     );
   };
 
@@ -654,6 +662,12 @@ export function AccessTerminal() {
   // Apply the contract verb to a chosen record. Immediate verbs (delete/drain)
   // validate the record now; deliverables (copy/trace/plant) go to the vault and
   // are validated at mail-delivery, so a wrong pick isn't spoiled here.
+  //
+  // Immediate verbs are instant by design: `delete_record` and `bank_transfer`
+  // aren't file transfers — they're deeds that happen ON the host, so routing
+  // them through `beginExfil` was a semantic mismatch that also produced the
+  // "clicked delete, disconnected, mission never completed" bug — a bailed
+  // exfil orphaned the delivery and left `objectiveDone` false.
   const onRecordAction = (file: ServerFile) => {
     SoundEngine.uiClick();
     if (!recordTargeted) {
@@ -664,7 +678,9 @@ export function AccessTerminal() {
       refuse('wrong-record', 'Read the subjects.');
       return;
     }
-    forgeAndDeliver(file, activeMission!.type, activeMission!.id);
+    forgeAndDeliver(file, activeMission!.type, activeMission!.id, {
+      instant: immediateVerb,
+    });
   };
 
   // Leave cleanly: hand off to the log-scrub phase, then a clean disconnect.
@@ -977,12 +993,26 @@ export function AccessTerminal() {
             const acted = rowActed(f.name);
             const isMatch =
               recordTargeted && wantedFile && f.subject === wantedFile.subject;
+            // Recovery path: if this row is the contract's wanted record and
+            // the contract deed hasn't landed yet, unblock the button even
+            // though `exfiltratedFiles` says it was "done" — a stale save
+            // from before the immediate-verb / orphan-mark fix has that
+            // mark AND a mission that is still open. Bounded to the exact
+            // bug case (record-targeted contract, wantedFile match,
+            // objective not done) so a legitimately-completed record can
+            // never re-fire.
+            const canRetryDeed =
+              !!activeMission &&
+              recordTargeted &&
+              !!isMatch &&
+              !session?.objectiveDone;
+            const rowDisabled = acted && !canRetryDeed;
             return (
               <div key={f.name} className="px-1 py-0.5">
                 <div className="flex w-full items-center justify-between">
                   <span
                     className={
-                      acted
+                      rowDisabled
                         ? 'text-muted line-through'
                         : hasFileIntel && isMatch
                           ? 'text-accent'
@@ -1010,22 +1040,24 @@ export function AccessTerminal() {
                     <button
                       type="button"
                       onClick={() => onRecordAction(f)}
-                      disabled={acted}
+                      disabled={rowDisabled}
                       title={
-                        acted
+                        rowDisabled
                           ? 'already done on this record'
-                          : recordTargeted
-                            ? `${rowVerb} this record (contract action)`
-                            : 'download this file → vault'
+                          : canRetryDeed && acted
+                            ? `retry ${rowVerb} — previous attempt didn't confirm`
+                            : recordTargeted
+                              ? `${rowVerb} this record (contract action)`
+                              : 'download this file → vault'
                       }
                       className={[
                         'tap border px-2 py-1 min-h-[32px] text-[10px]',
-                        acted
+                        rowDisabled
                           ? 'border-border text-muted opacity-40 cursor-not-allowed'
                           : 'border-border hover:border-primary hover:text-primary active:border-primary active:text-primary',
                       ].join(' ')}
                     >
-                      {acted ? '✓ done' : rowVerb}
+                      {rowDisabled ? '✓ done' : rowVerb}
                     </button>
                   </span>
                 </div>
