@@ -8,7 +8,7 @@ import type {
 } from '../types/player';
 import { LoadoutEngine } from '../engine/LoadoutEngine';
 import { setPlayerRapSheet, FileSystemEngine } from '../engine/FileSystemEngine';
-import type { Faction, StockTicker } from '../types/game';
+import type { Faction, MissionType, StockTicker } from '../types/game';
 import type { StolenAsset } from '../types/loot';
 import type { Credential, PhishPretext } from '../types/phishing';
 import type { ColdImage, ColdJob, ColdPayout, PayoutKind } from '../types/cold';
@@ -25,6 +25,7 @@ import {
 import { MasteryEngine } from '../engine/MasteryEngine';
 import { RequirementsEngine } from '../engine/RequirementsEngine';
 import { TraceReadout, type TraceFidelity } from '../engine/TraceReadout';
+import { ObituaryEngine } from '../engine/ObituaryEngine';
 import { PhishingEngine, CREDENTIAL_ROTATE_TICKS } from '../engine/PhishingEngine';
 
 /**
@@ -111,6 +112,21 @@ interface PlayerState {
    * sale value and never enters the Vault, so this is the only place it lives.
    */
   unlockedTrackIds: string[];
+
+  /**
+   * Uplink's three obituary counters (`score_peoplefucked` /
+   * `score_systemsfucked` / `score_highsecurityhacks`). What this life actually
+   * did to the world, as opposed to how well it scored — they are what make two
+   * runs at the same rating read as different lives. Persisted with the run and
+   * cleared for a new identity. See `engine/ObituaryEngine`.
+   */
+  peopleBurned: number;
+  systemsDestroyed: number;
+  highSecBreaches: number;
+  /** Credit a completed verb against the obituary counters (verb-driven). */
+  recordDeed: (type: MissionType) => void;
+  /** Credit a breach of a hard target (security ≥ HIGH_SECURITY_AT). */
+  recordBreach: (securityLevel: number) => void;
 
   hasSoftware: (category: Software['category']) => Software | undefined;
   /**
@@ -440,6 +456,9 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
   vault: [],
   totalHacks: 0,
   totalTraceEscapes: 0,
+  peopleBurned: 0,
+  systemsDestroyed: 0,
+  highSecBreaches: 0,
   mastery: { ...DEFAULT_MASTERY },
   heat: 0,
   credentials: [],
@@ -689,6 +708,19 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
   recordHack: () => set((s) => ({ totalHacks: s.totalHacks + 1 })),
   recordTraceEscape: () =>
     set((s) => ({ totalTraceEscapes: s.totalTraceEscapes + 1 })),
+
+  recordDeed: (type) =>
+    set((s) => ({
+      peopleBurned: s.peopleBurned + (ObituaryEngine.burnsAPerson(type) ? 1 : 0),
+      systemsDestroyed:
+        s.systemsDestroyed + (ObituaryEngine.destroysASystem(type) ? 1 : 0),
+    })),
+
+  recordBreach: (securityLevel) =>
+    set((s) => ({
+      highSecBreaches:
+        s.highSecBreaches + (ObituaryEngine.isHighSecurity(securityLevel) ? 1 : 0),
+    })),
 
   addAsset: (a) =>
     set((s) => ({ vault: [a, ...s.vault].slice(0, 200) })),
@@ -1105,6 +1137,9 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
       vault: [],
       totalHacks: 0,
       totalTraceEscapes: 0,
+  peopleBurned: 0,
+  systemsDestroyed: 0,
+  highSecBreaches: 0,
       mastery: { ...DEFAULT_MASTERY },
       heat: 0,
       credentials: [],

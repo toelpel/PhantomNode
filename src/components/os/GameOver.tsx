@@ -1,9 +1,12 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useGameStore } from '../../store/gameStore';
 import { useNetworkStore } from '../../store/networkStore';
 import { usePlayerStore } from '../../store/playerStore';
 import { SoundEngine } from '../../engine/SoundEngine';
 import { ConfirmDialog } from './ConfirmDialog';
+import { Persistence } from '../../engine/Persistence';
+import { ObituaryEngine } from '../../engine/ObituaryEngine';
+import { useCheatStore } from '../../store/cheatStore';
 
 export function GameOver() {
   const seized = useNetworkStore((s) => s.trace.gatewaySeized);
@@ -15,6 +18,19 @@ export function GameOver() {
     'idle',
   );
   const [confirmReset, setConfirmReset] = useState(false);
+  // One headstone per seizure, however often this effect re-runs.
+  const writtenRef = useRef(false);
+  // Who closed the run, if a named hunter's pursuit was the thing that landed.
+  const closedByRef = useRef<string | undefined>(undefined);
+  const causeRef = useRef('Gateway seized — trace completed');
+  const tracers = useNetworkStore((s) => s.tracers);
+  useEffect(() => {
+    const caughtBy = tracers.find((t) => t.caught && t.handle)?.handle;
+    if (caughtBy) {
+      closedByRef.current = caughtBy;
+      causeRef.current = `Traced home by ${caughtBy} on a bounty contract`;
+    }
+  }, [tracers]);
 
   useEffect(() => {
     if (!seized) {
@@ -22,6 +38,36 @@ export function GameOver() {
       return;
     }
     SoundEngine.gatewaySeized();
+    // Write the headstone exactly once. It goes to its own storage key, outside
+    // the save slot, so `hardReset` below cannot take it with the run.
+    if (!writtenRef.current) {
+      writtenRef.current = true;
+      const p = usePlayerStore.getState();
+      Persistence.addObituary(
+        ObituaryEngine.evaluate({
+          handle: Persistence.listSlots().find(
+            (s) => s.id === Persistence.getActiveSlotId(),
+          )?.name ?? 'UNNAMED AGENT',
+          diedAt: Date.now(),
+          tick: useGameStore.getState().clock.tick,
+          cause: causeRef.current,
+          closedBy: closedByRef.current,
+          credits: useGameStore.getState().credits,
+          rating: p.rating,
+          ethics: p.ethics,
+          totalHacks: p.totalHacks,
+          totalTraceEscapes: p.totalTraceEscapes,
+          peopleBurned: p.peopleBurned,
+          systemsDestroyed: p.systemsDestroyed,
+          highSecBreaches: p.highSecBreaches,
+          // 'clean' is the absence of a mark, not a mark — don't stamp it.
+          mark:
+            useCheatStore.getState().mark === 'clean'
+              ? undefined
+              : (useCheatStore.getState().mark as 'assisted' | 'compromised'),
+        }),
+      );
+    }
     setPhase('glitch');
     const t1 = setTimeout(() => setPhase('reveal'), 800);
     const t2 = setTimeout(() => setPhase('stats'), 2400);
@@ -73,6 +119,23 @@ export function GameOver() {
               <Stat label="Credits at seizure" value={`¢${credits.toLocaleString()}`} />
               <Stat label="Final rating" value={player.rating.toString()} />
               <Stat label="Faction" value={player.faction.toUpperCase()} />
+              {/* Uplink's three obituary counters — what this life did to the
+                  world, as opposed to how well it scored. Two runs with the same
+                  rating should not read the same. */}
+              <Stat label="People burned" value={player.peopleBurned.toString()} />
+              <Stat
+                label="Systems destroyed"
+                value={player.systemsDestroyed.toString()}
+              />
+              <Stat
+                label="Hard targets breached"
+                value={player.highSecBreaches.toString()}
+              />
+              <Stat label="Trace escapes" value={player.totalTraceEscapes.toString()} />
+            </div>
+            <div className="text-muted text-[10px] tracking-widest mb-6 max-w-[480px] mx-auto">
+              This identity has been added to the graveyard. It stays there after
+              you start a new one.
             </div>
             <button
               type="button"

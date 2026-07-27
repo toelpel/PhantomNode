@@ -5,6 +5,11 @@ import { usePlayerStore } from '../../store/playerStore';
 import { getServerById } from '../../data/servers';
 import { SoundEngine } from '../../engine/SoundEngine';
 import { LanEngine } from '../../engine/LanEngine';
+import {
+  ADMIN_LABEL,
+  LanAdminEngine,
+  type LanAdmin,
+} from '../../engine/LanAdminEngine';
 import { disabledToolId } from '../../engine/Nemesis';
 import type { LanGraph, LanNode, LanState, LanVerb } from '../../types/lan';
 import { HackOverlay } from './HackOverlay';
@@ -57,14 +62,21 @@ export function LanView() {
     graph ? LanEngine.initialState(graph) : null,
   );
 
+  // The sysadmin on the network with you. Lives beside the traversal state —
+  // ephemeral and per-session, which is correct: sessions never restore.
+  const [admin, setAdmin] = useState<LanAdmin | null>(
+    graph ? LanAdminEngine.initial(graph, LAN_SEED) : null,
+  );
+
   // Apply each fired sentinel LOCK HARDEN exactly once (guarded by a nonce).
   const lockHardenNonce = session?.sentinel?.lockHardenNonce ?? 0;
   const hardenAppliedRef = useRef(0);
   useEffect(() => {
     if (lockHardenNonce > hardenAppliedRef.current && graph && lan) {
       hardenAppliedRef.current = lockHardenNonce;
-      setGraph((g) => (g ? LanEngine.hardenOne(g, lan) : g));
+      hardenGraph(lan);
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lockHardenNonce, graph, lan]);
 
   // Objective reached → drop an implant beat, then hand off to log-scrub, which
@@ -88,6 +100,25 @@ export function LanView() {
       return () => clearTimeout(t);
     }
   }, [lan?.objectiveReached, setPhase, target]);
+
+  /**
+   * Harden one lock, in BOTH places that hold the graph.
+   *
+   * `graph` drives the render; `lan.graph` is what `LanEngine.applyAction` reads
+   * when it decides whether your verb was right. A previous version only called
+   * `setGraph`, so a hardened lock was *drawn* but never *enforced* — the
+   * sentinel's LOCK HARDEN countermeasure changed a label and nothing else.
+   * Found while wiring the sysadmin's catch, which uses the same call and would
+   * have delivered the same non-consequence.
+   */
+  const hardenGraph = (state: LanState) => {
+    setGraph((g) => {
+      if (!g) return g;
+      const hardened = LanEngine.hardenOne(g, state);
+      setLan((l) => (l ? { ...l, graph: hardened } : l));
+      return hardened;
+    });
+  };
 
   // BFS order from entry so the map reads left→right along the path.
   const ordered = useMemo(() => {
@@ -142,6 +173,45 @@ export function LanView() {
     else SoundEngine.proxyCrunch();
     bumpTrace(r.traceCost);
     setLan(r.state);
+
+    // Feed the sysadmin. `ok` here is "the action did what it was for" — a
+    // rejected gate is a failed credential in somebody's log, which is exactly
+    // the loud case. He hears the OUTCOME, not the verb.
+    //
+    // He then takes ONE step. On player actions, not on ticks: every move of his
+    // is an answer to a move of yours (so the chase is readable), he can't run
+    // away from a player who steps away from the keyboard, and it makes "one more
+    // Probe versus one more step of his" the actual decision.
+    setAdmin((a) => {
+      if (!a) return a;
+      const heard = LanAdminEngine.hear(a, verb, !r.spiked, nodeId, {
+        toolVersion,
+        mastery: lanMastery,
+      });
+      const moved = LanAdminEngine.step(heard, r.state.graph);
+      // Your position is your frontier — the last node you took. That is the
+      // honest analogue of Uplink's `sysAdminCurrentSystem` in a model where you
+      // own a growing SET of nodes rather than standing on one.
+      const pos = r.state.breached[r.state.breached.length - 1] ?? r.state.graph.entryId;
+      if (!LanAdminEngine.catches(moved, pos)) return moved;
+
+      // He has you. A trace spike and a door shut in front of you — then he
+      // loses the thread (resolveCatch), so this is a chase and not a grinder.
+      // Deliberately NOT fed to the sentinel: a trace spike plus a hardened lock
+      // is already the consequence, and stacking a countermeasure on top would
+      // punish one mistake three times.
+      cleanRef.current = false;
+      bumpTrace(LanAdminEngine.CAUGHT_TRACE_COST);
+      hardenGraph(r.state);
+      SoundEngine.traceWarning();
+      useUIStore.getState().pushToast({
+        kind: 'warning',
+        title: 'SYSADMIN FOUND YOU',
+        body: `He walked onto your position — trace +${LanAdminEngine.CAUGHT_TRACE_COST}% and he has locked a gate ahead of you. He has lost you again; go quiet before he picks the trail back up.`,
+        ttl: 6000,
+      });
+      return LanAdminEngine.resolveCatch(moved, pos);
+    });
   };
 
   const nodeById = (id: string) => graph.nodes.find((n) => n.id === id)!;
@@ -190,6 +260,49 @@ export function LanView() {
         </div>
       }
     >
+      {/* The other person on this network. Hidden while he's asleep — the first
+          loud action is the reveal, which is what makes Force a decision rather
+          than a cost. Named in words, never colour alone. */}
+      {admin && LanAdminEngine.isVisible(admin.state) && (
+        <div
+          className={[
+            'flex items-center gap-2 flex-wrap border px-2 py-1 text-[10px] tracking-widest mt-2',
+            admin.state === 'found_you'
+              ? 'border-danger text-danger'
+              : LanAdminEngine.isHunting(admin.state)
+                ? 'border-danger/70 text-danger'
+                : 'border-trace-warm/70 text-trace-warm',
+          ].join(' ')}
+        >
+          <span className={admin.state === 'found_you' ? 'glitch' : undefined}>
+            ◉ SYSADMIN {ADMIN_LABEL[admin.state]}
+          </span>
+          <span className="text-muted">
+            at{' '}
+            {lan.discovered.includes(admin.nodeId)
+              ? (nodeById(admin.nodeId).kind === 'objective'
+                  ? 'the mainframe'
+                  : KIND_LABEL[nodeById(admin.nodeId).kind])
+              : 'an unmapped node — scan to find him'}
+          </span>
+          {LanAdminEngine.isHunting(admin.state) && admin.bearingNodeId && (
+            <span className="text-trace-warm">
+              ◂ working toward{' '}
+              {lan.discovered.includes(admin.bearingNodeId)
+                ? KIND_LABEL[nodeById(admin.bearingNodeId).kind]
+                : 'where he heard you'}
+            </span>
+          )}
+          <span className="text-muted">
+            {admin.state === 'curious'
+              ? '· he heard something — go quiet and he loses interest'
+              : LanAdminEngine.isHunting(admin.state)
+                ? '· he is looking for you'
+                : ''}
+          </span>
+        </div>
+      )}
+
       <div className="flex items-center justify-center gap-2 my-6 flex-wrap">
         {discoveredNodes.map((id) => {
           const node = nodeById(id);
@@ -199,6 +312,10 @@ export function LanView() {
           const probeable = LanEngine.canProbe(lan, id);
           const attemptable = LanEngine.canAttempt(lan, id);
           const isObjective = id === graph.objectiveId;
+          // He is only drawn on a node you've actually mapped — fog-of-war holds,
+          // which gives SCAN a second job: find out where he is.
+          const adminHere =
+            !!admin && LanAdminEngine.isVisible(admin.state) && admin.nodeId === id;
           const lockLine = !probed
             ? '??? probe to identify'
             : node.honeypot
@@ -212,16 +329,23 @@ export function LanView() {
             <div
               key={id}
               className={[
-                'w-32 border p-2 text-center',
-                breached
-                  ? 'border-primary bg-[#0a1a0f]'
-                  : probed && node.honeypot
-                    ? 'border-danger'
-                    : isObjective && probed
+                'w-32 border p-2 text-center relative',
+                adminHere
+                  ? 'border-danger'
+                  : breached
+                    ? 'border-primary bg-[#0a1a0f]'
+                    : probed && node.honeypot
                       ? 'border-danger'
-                      : 'border-border',
+                      : isObjective && probed
+                        ? 'border-danger'
+                        : 'border-border',
               ].join(' ')}
             >
+              {adminHere && (
+                <div className="absolute -top-2 left-1/2 -translate-x-1/2 px-1 bg-surface border border-danger text-danger text-[8px] tracking-[0.2em] whitespace-nowrap">
+                  ◉ SYSADMIN
+                </div>
+              )}
               <div
                 className={[
                   'text-[10px] tracking-[0.3em]',

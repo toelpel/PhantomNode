@@ -7,6 +7,7 @@ import { usePlayerStore } from '../../store/playerStore';
 import { usePlotStore } from '../../store/plotStore';
 import { useUIStore } from '../../store/uiStore';
 import { MissionEngine } from '../../engine/MissionEngine';
+import { BountyEngine } from '../../engine/BountyEngine';
 import { SoundEngine } from '../../engine/SoundEngine';
 import { getServerById } from '../../data/servers';
 import { FactionEmblem } from '../ui/Sigil';
@@ -31,6 +32,10 @@ const FACTION_LABEL: Record<Faction, string> = {
 
 export function MissionBoard() {
   const missions = useGameStore((s) => s.missions);
+  // Subscribed so a bounty's pickup countdown ticks down in place.
+  const tick = useGameStore((s) => s.clock.tick);
+  const credits = useGameStore((s) => s.credits);
+  const buyOutBounty = useGameStore((s) => s.buyOutBounty);
   const rating = usePlayerStore((s) => s.rating);
   const faction = usePlayerStore((s) => s.faction);
   const completedCount = usePlayerStore((s) => s.completedMissions.length);
@@ -77,8 +82,13 @@ export function MissionBoard() {
     <div className="font-mono text-xs h-full flex flex-col">
       <AppHeader title="Contracts">
         <HeaderPill tone="muted">
-          {available.length} OPEN · TIER {tier}
+          {available.filter((m) => !m.bounty).length} OPEN · TIER {tier}
         </HeaderPill>
+        {available.some((m) => m.bounty) && (
+          <HeaderPill tone="danger">
+            {available.filter((m) => m.bounty).length} ON YOU
+          </HeaderPill>
+        )}
       </AppHeader>
 
       {loyalty !== 0 && (
@@ -103,6 +113,86 @@ export function MissionBoard() {
           available.map((m) => {
             const target = getServerById(m.targetServerId);
             const isActive = activeMission?.id === m.id;
+            // A contract that is about YOU. Uplink posted these to the open
+            // market when a host noticed a break-in; once one listing can be
+            // about you, every other listing retroactively reads as somebody
+            // else's bad night.
+            const bounty = m.bounty;
+            const bountyOpen = bounty && BountyEngine.isOpen(m);
+            const toPickup = bounty ? BountyEngine.ticksToPickup(m, tick) : 0;
+            if (bounty) {
+              return (
+                <div
+                  key={m.id}
+                  className="mb-2 p-2 border-2 border-danger bg-[#180a0e]"
+                >
+                  <div className="flex items-center gap-2 mb-1 flex-wrap">
+                    <span className="text-[10px] tracking-[0.28em] text-danger font-bold">
+                      ⚠ THIS ONE IS ABOUT YOU
+                    </span>
+                    <span className="text-[9px] tracking-widest text-muted">
+                      posted by {bounty.reportedById === 'gateway' ? 'a host' : (getServerById(bounty.reportedById)?.name ?? bounty.reportedById)}
+                    </span>
+                  </div>
+                  <div className="text-danger leading-snug">{m.title}</div>
+                  <div className="text-muted text-[10px] mt-1 leading-relaxed">
+                    {m.description}
+                  </div>
+                  <div className="flex items-center justify-between gap-3 mt-2 flex-wrap">
+                    <span className="text-[10px] tracking-widest">
+                      {bounty.divertedTo ? (
+                        <span className="text-primary">
+                          ✓ DIVERTED — the evidence now points at {bounty.divertedTo}
+                        </span>
+                      ) : bounty.takenBy ? (
+                        <span className="text-danger">
+                          ◉ TAKEN BY {bounty.takenBy} — they are already walking your route
+                        </span>
+                      ) : (
+                        <span className="text-trace-warm">
+                          ◷ UNCLAIMED · somebody takes it in {toPickup}t
+                        </span>
+                      )}
+                    </span>
+                    <span className="text-danger">
+                      ¢{m.reward.toLocaleString()} on your head
+                    </span>
+                  </div>
+                  {bountyOpen && (
+                    <div className="flex items-center justify-between gap-2 mt-1 flex-wrap">
+                      <span className="text-[9px] text-muted tracking-widest">
+                        still open: scrub or falsify that host's logs — or outbid them
+                      </span>
+                      <button
+                        type="button"
+                        disabled={credits < bounty.buyoutCost}
+                        onClick={() => {
+                          SoundEngine.uiClick();
+                          const r = buyOutBounty(m.id);
+                          if (!r.ok) {
+                            pushToast({
+                              kind: 'warning',
+                              title: 'CANNOT BUY IT OUT',
+                              body: `That listing costs ¢${r.cost.toLocaleString()} to take off the board.`,
+                              ttl: 4000,
+                            });
+                          }
+                        }}
+                        className={[
+                          'px-2 py-0.5 border text-[10px] tracking-widest',
+                          credits >= bounty.buyoutCost
+                            ? 'border-accent text-accent hover:bg-accent hover:text-background'
+                            : 'border-border text-muted',
+                        ].join(' ')}
+                        title="Outbid the employer and take the contract off the board. The underground will notice you paid."
+                      >
+                        [BUY OUT ¢{bounty.buyoutCost.toLocaleString()}]
+                      </button>
+                    </div>
+                  )}
+                </div>
+              );
+            }
             return (
               <div
                 key={m.id}

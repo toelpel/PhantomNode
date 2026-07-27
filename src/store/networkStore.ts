@@ -408,6 +408,19 @@ interface NetworkState {
   tracers: TracerState[];
   /** Advance every live tracer; a catch spikes heat + telegraphs. */
   tickTracers: (currentTick: number) => void;
+  /**
+   * An operator has accepted a bounty on the player: mark one of the agents on
+   * the wire as hunting (so the NetMap draws them racing at your gateway with a
+   * live ETA, exactly as a contract-racing rival is drawn) and put a named
+   * pursuer on the route the evidence recorded. Returns the handle that took it,
+   * or null if nobody was free.
+   */
+  assignHunter: (opts: {
+    bountyId: string;
+    reportedById: string;
+    evidenceLogId: string;
+    currentTick: number;
+  }) => string | null;
   /** Wipe the player's footprints from a host (LogViewer reconnect). Cancels
    *  any pending notice and clears its trace preload. */
   scrubServerLogs: (serverId: string) => void;
@@ -540,6 +553,52 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
       ),
     }));
     return RivalEngine.etaTicks(hops, 0);
+  },
+
+  assignHunter: ({ bountyId, reportedById, evidenceLogId, currentTick }) => {
+    const servers = get().servers;
+    // Somebody who isn't already busy racing a contract.
+    const free = get().npcAgents.find((n) => !n.raceTargetId);
+    if (!free) return null;
+
+    // The route the evidence recorded — that is the trail they bought. No route
+    // on the footprint means no trail to walk: the job is still taken (that is
+    // market truth) but nobody can pursue it, which the caller reflects.
+    const host = servers.find((s) => s.id === reportedById);
+    const route = host?.logs.find((l) => l.id === evidenceLogId)?.route;
+
+    const nextHop = RivalEngine.nextHopToward(servers, free.currentNodeId, 'gateway');
+    set((s) => ({
+      npcAgents: s.npcAgents.map((n) =>
+        n.id === free.id
+          ? {
+              ...n,
+              // They race at YOUR gateway, which is the literal truth of the job.
+              raceMissionId: bountyId,
+              raceTargetId: 'gateway',
+              targetNodeId: nextHop ?? n.targetNodeId,
+              progress: 0,
+            }
+          : n,
+      ),
+      tracers:
+        route && route.length > 0 && !s.tracers.some((t) => t.bountyId === bountyId)
+          ? [
+              ...s.tracers,
+              {
+                ...TracerEngine.spawn(
+                  `bounty-tracer-${bountyId}`,
+                  route,
+                  usePlayerStore.getState().heat,
+                  currentTick,
+                ),
+                handle: free.handle,
+                bountyId,
+              },
+            ]
+          : s.tracers,
+    }));
+    return free.handle;
   },
 
   cancelRivalFor: (targetId) => {
@@ -1699,6 +1758,9 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
 
     let heatGained = 0;
     const noticedHosts: string[] = [];
+    // Footprints noticed on this pass, with the host that caught them — the
+    // employer side of a bounty (Uplink's ConsequenceGenerator::ComputerHacked).
+    const freshlyNoticed: Array<{ server: WorldServer; log: LogEntry }> = [];
     const nextServers = servers.map((s) => {
       let hostNoticed = false;
       const logs = s.logs.map((l) => {
@@ -1711,6 +1773,7 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
         ) {
           heatGained += LogEngine.heatFor(l.severity ?? 0);
           hostNoticed = true;
+          freshlyNoticed.push({ server: s, log: l });
           return { ...l, noticed: true };
         }
         return l;
@@ -1757,6 +1820,21 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
       tracers: newTracers.length ? [...get().tracers, ...newTracers] : get().tracers,
     });
     if (heatGained > 0) usePlayerStore.getState().addHeat(heatGained);
+
+    // The host doesn't just harden — it posts a contract. Deliberately at the
+    // ordinary notice threshold, not the elite tracer's heat gate: this is the
+    // visible, actionable layer in front of that one, and its whole value is
+    // that the player can see it coming and do something about it.
+    for (const { server, log } of freshlyNoticed) {
+      useGameStore.getState().postBounty({
+        logId: log.id,
+        reportedById: server.id,
+        reportedByName: server.name,
+        employer: server.owner,
+        severity: log.severity ?? 0,
+        securityLevel: server.securityLevel,
+      });
+    }
     if (noticedHosts.length > 0) {
       SoundEngine.traceWarning();
       useUIStore.getState().pushToast({
@@ -1793,14 +1871,28 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
       return 'deleted' as const;
     };
     let caught = false;
+    // Bounty pursuits whose trail went cold: the player shook a hunter somebody
+    // was paying. Nothing ever un-deletes a player's logs, so a stall on a
+    // bounty tracer is permanent in practice — resolving it now makes the win
+    // legible instead of leaving the contract hanging in limbo forever.
+    const shaken: string[] = [];
     const advanced = tracers.map((t) => TracerEngine.advance(t, currentTick, stateOf));
     const survivors = advanced.filter((t) => {
       if (t.caught) {
         caught = true;
         return false; // retire — consequence applied below
       }
+      if (t.bountyId && t.stalledAt) {
+        shaken.push(t.bountyId);
+        return false;
+      }
       return true;
     });
+    for (const bountyId of shaken) {
+      useGameStore.getState().resolveBountySurvived(bountyId);
+      // Their contract is dead, so put them back on the wire as ordinary traffic.
+      get().cancelRivalFor('gateway');
+    }
     if (caught) {
       // A tracer walked a route all the way home — open the legal ladder
       // (warning → fine → raid). A residual heat bump on top; the case is the
@@ -1814,7 +1906,7 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
     set({ tracers: survivors });
   },
 
-  scrubServerLogs: (serverId) =>
+  scrubServerLogs: (serverId) => {
     set((s) => ({
       servers: s.servers.map((srv) =>
         srv.id === serverId
@@ -1826,9 +1918,12 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
             }
           : srv,
       ),
-    })),
+    }));
+    // No evidence, no contract — but only while nobody has taken the job yet.
+    useGameStore.getState().cancelBountiesFor(serverId);
+  },
 
-  overwriteServerLogs: (serverId, decoyIp) =>
+  overwriteServerLogs: (serverId, decoyIp) => {
     set((s) => ({
       servers: s.servers.map((srv) =>
         srv.id === serverId
@@ -1843,7 +1938,12 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
             }
           : srv,
       ),
-    })),
+    }));
+    // Falsifying works even after pickup — the hunter is now working somebody
+    // else's problem. That is what makes LogForge the premium answer rather than
+    // just a faster scrub.
+    useGameStore.getState().divertBountiesFor(serverId, decoyIp);
+  },
 
   closeAllBackdoors: () => {
     const live = get().servers.filter((srv) => srv.backdoor).length;
