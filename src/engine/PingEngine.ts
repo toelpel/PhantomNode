@@ -261,8 +261,20 @@ function measure(
 
 export interface PingLine {
   text: string;
-  /** Reply lines carry their own round trip, so the reveal can be paced by it. */
+  /**
+   * How long the wire took, for pacing. Present on anything the reveal should
+   * wait for — including a timeout, which is the longest wait of all.
+   */
   ms?: number;
+  /**
+   * True only for an actual echo reply.
+   *
+   * Kept separate from `ms` because the two answer different questions and one
+   * field cannot do both: a timeout has a duration and is emphatically not a
+   * reply, and when the shell toned by `ms` alone it drew "no answer" in the
+   * same bright green as "answered".
+   */
+  reply?: boolean;
 }
 
 const fmt = (ms: number) => ms.toFixed(1);
@@ -330,6 +342,7 @@ export function transcript(verdict: PingVerdict): PingLine[] {
         out.push({
           text: `64 bytes from ${verdict.address}: icmp_seq=${i + 1} ttl=${verdict.ttl}  time=${fmt(ms)} ms`,
           ms,
+          reply: true,
         });
       }
       const times = verdict.times;

@@ -132,9 +132,8 @@ export const PING_ADDRESSES: readonly PingAddressDef[] = [
     eggId: 'ping-reloaded',
     reply: [
       'PORT     STATE  SERVICE',
-      '22/tcp   open   ssh',
-      '',
-      '  ssh-1.99 — crc32 compensation attack detector vulnerable',
+      '22/tcp   open   ssh  (ssh-1.99)',
+      'crc32 compensation attack detector: VULNERABLE',
       '',
       '64 bytes from 10.2.2.2: icmp_seq=1 ttl=62  time=3.1 ms',
       '',

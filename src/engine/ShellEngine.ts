@@ -506,7 +506,7 @@ function runPing(
       // numbers in the text are the same statement.
       fx: 'ping_stream',
       streamGaps: PingEngine.streamGaps(head),
-      lines: head.map((l) => line(l.text, l.ms !== undefined ? 'default' : 'muted')),
+      lines: head.map((l) => line(l.text, l.reply ? 'default' : 'muted')),
     };
   }
 
@@ -530,23 +530,22 @@ function runPing(
 }
 
 /**
- * Tone for a special address's transcript.
+ * Tone for a special address's transcript, decided by INDENTATION.
  *
- * The machine-shaped lines stay muted so they read as output; the commentary
- * underneath is the egg talking, and takes the egg colour every other one in
- * the catalog uses.
+ * Machine output sits at column zero and stays muted so it reads as output;
+ * the commentary underneath is indented, and takes the egg colour every other
+ * entry in the catalog uses.
+ *
+ * Deliberately not a regex over the prose. The first version sniffed for
+ * `PING` / `64 bytes` / `packets transmitted`, which meant every new address
+ * was a fresh chance to mis-tone its own output — and the nmap block on
+ * 10.2.2.2 duly came out amber while the statistics line beneath it did not,
+ * inside one transcript. Indentation is a convention the data already follows
+ * and a test can hold it to.
  */
 function specialTone(text: string): ShellTone {
-  if (
-    text.startsWith('PING') ||
-    text.startsWith('---') ||
-    text.startsWith('64 bytes') ||
-    text.startsWith('ping:') ||
-    /packets? transmitted/.test(text)
-  ) {
-    return 'muted';
-  }
-  return text.trim() ? 'egg' : 'muted';
+  if (!text.trim()) return 'muted';
+  return text.startsWith('  ') ? 'egg' : 'muted';
 }
 
 /**

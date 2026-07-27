@@ -42,6 +42,20 @@ describe('the address catalog', () => {
     }
   });
 
+  it('separates machine output from commentary by indentation', () => {
+    // The shell tones these lines by that indentation rather than by sniffing
+    // the prose, so the convention is load-bearing: a commentary line written
+    // flush left renders as output, and a stray one-space indent renders as
+    // neither.
+    for (const def of PING_ADDRESSES) {
+      for (const l of def.reply ?? []) {
+        if (!l.trim()) continue;
+        const indent = l.length - l.trimStart().length;
+        expect([0, 2], `${def.address}: "${l}"`).toContain(indent);
+      }
+    }
+  });
+
   it('writes a different answer for every address', () => {
     // The value of the channel is that a player who knows what an address
     // means can predict roughly what will happen. Two addresses sharing a

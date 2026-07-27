@@ -188,6 +188,29 @@ describe('transcript', () => {
   });
 });
 
+describe('a timeout is not a reply', () => {
+  it('paces like one and is never marked as one', () => {
+    // The shell colours by `reply`, not by `ms`. Conflating the two drew "no
+    // answer" in the same bright green as "answered".
+    const lines = PingEngine.transcript(PingEngine.classify(['203.0.113.9'], world()));
+    const timeouts = lines.filter((l) => l.text.startsWith('Request timeout'));
+    expect(timeouts).toHaveLength(PROBES);
+    for (const l of timeouts) {
+      expect(l.ms).toBeGreaterThan(0);
+      expect(l.reply).toBeFalsy();
+    }
+    expect(lines.every((l) => !l.reply)).toBe(true);
+  });
+
+  it('marks a real echo reply and nothing else', () => {
+    const lines = PingEngine.transcript(PingEngine.classify(['91.12.4.77'], world()));
+    expect(lines.filter((l) => l.reply)).toHaveLength(PROBES);
+    for (const l of lines.filter((l) => l.reply)) {
+      expect(l.text).toContain('64 bytes from');
+    }
+  });
+});
+
 describe('pacing', () => {
   it('waits longer for a slower reply', () => {
     const gaps = PingEngine.streamGaps([

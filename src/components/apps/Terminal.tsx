@@ -281,7 +281,12 @@ export function Terminal() {
             {entry.typing && typing ? (
               <Typewriter lines={entry.lines} nonce={cueNonce} scrollRef={scrollRef} />
             ) : entry.streaming && streaming ? (
-              <LineFeed lines={entry.lines} gaps={entry.gaps} nonce={cueNonce} />
+              <LineFeed
+                lines={entry.lines}
+                gaps={entry.gaps}
+                nonce={cueNonce}
+                scrollRef={scrollRef}
+              />
             ) : (
               entry.lines.map((l, j) => (
                 <div key={j} className={TONE_CLASS[l.tone ?? 'default']}>
@@ -411,10 +416,12 @@ function LineFeed({
   lines,
   gaps: supplied,
   nonce,
+  scrollRef,
 }: {
   lines: ShellLine[];
   gaps?: number[];
   nonce: number;
+  scrollRef: React.RefObject<HTMLDivElement | null>;
 }) {
   const [shown, setShown] = useState(0);
 
@@ -429,11 +436,20 @@ function LineFeed({
         window.setTimeout(() => {
           setShown(i + 1);
           if (i < 5) SoundEngine.keystroke();
+          // Follow the reveal. `entries` does not change while the transcript
+          // arrives, so nothing else scrolls the window — and the payoff is at
+          // the BOTTOM of a ping: the statistics line, and then whatever the
+          // shell has to say about them. Without this the whole build-up plays
+          // out below the fold. Same trap the typewriter documents above; this
+          // one now matters more, because a transcript grew from nine lines to
+          // as many as sixteen.
+          const el = scrollRef.current;
+          if (el) el.scrollTop = el.scrollHeight;
         }, at),
       );
     });
     return () => timers.forEach(clearTimeout);
-  }, [lines, supplied, nonce]);
+  }, [lines, supplied, nonce, scrollRef]);
 
   return (
     <>
