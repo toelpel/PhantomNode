@@ -1526,27 +1526,71 @@ export function NetMap() {
           })}
 
           {/* The `ping` echo — a free-floating anomaly, not a server. It draws
-              itself here rather than on a node because the whole point is that
-              nothing is behind the address: a red crosshair with expanding
-              rings and the IP, sitting in the player's space being wrong. */}
+              in the same mini-window grammar as every host (icon rail · name ·
+              IP · bottom line) so it belongs to the map instead of sitting on
+              top of it as a stray mark — but the red palette, the dashed border
+              (the map's language for 'not a solid node'), the crosshair sigil
+              and a dead `ttl=0` where a host wears its security bar all say the
+              whole point out loud: nothing is behind this address. */}
           {mapMark && mapMark.kind === 'echo' && mapMark.pos && (
             <g transform={`translate(${mapMark.pos.x}, ${mapMark.pos.y})`} pointerEvents="none">
+              {/* Sonar rings — a ping, expanding out. Kept from the original
+                  mark, but now framing the card rather than a bare crosshair. */}
               {[0, 1, 2].map((i) => (
-                <circle key={i} cx={0} cy={0} r={6} fill="none" stroke="#ff3355" strokeWidth={1.1}>
-                  <animate attributeName="r" values="6;40" dur="2.4s" begin={`${i * 0.8}s`} repeatCount="indefinite" />
-                  <animate attributeName="opacity" values="0.85;0" dur="2.4s" begin={`${i * 0.8}s`} repeatCount="indefinite" />
-                </circle>
+                <rect
+                  key={i}
+                  x={CARD_X - 6}
+                  y={CARD_Y - 6}
+                  width={CARD_W + 12}
+                  height={CARD_H + 12}
+                  fill="none"
+                  stroke="#ff3355"
+                  strokeWidth={1}
+                >
+                  <animate attributeName="x" values={`${CARD_X - 6};${CARD_X - 30}`} dur="2.4s" begin={`${i * 0.8}s`} repeatCount="indefinite" />
+                  <animate attributeName="y" values={`${CARD_Y - 6};${CARD_Y - 30}`} dur="2.4s" begin={`${i * 0.8}s`} repeatCount="indefinite" />
+                  <animate attributeName="width" values={`${CARD_W + 12};${CARD_W + 60}`} dur="2.4s" begin={`${i * 0.8}s`} repeatCount="indefinite" />
+                  <animate attributeName="height" values={`${CARD_H + 12};${CARD_H + 60}`} dur="2.4s" begin={`${i * 0.8}s`} repeatCount="indefinite" />
+                  <animate attributeName="opacity" values="0.65;0" dur="2.4s" begin={`${i * 0.8}s`} repeatCount="indefinite" />
+                </rect>
               ))}
-              {/* Crosshair — reads as a fix on a location, not a host. */}
-              <line x1={-13} y1={0} x2={13} y2={0} stroke="#ff3355" strokeWidth={1.2} />
-              <line x1={0} y1={-13} x2={0} y2={13} stroke="#ff3355" strokeWidth={1.2} />
-              <circle cx={0} cy={0} r={4} fill="#ff3355">
-                <animate attributeName="opacity" values="1;0.3;1" dur="1.1s" repeatCount="indefinite" />
-              </circle>
-              <rect x={10} y={-9} width={mapMark.ip.length * 4.3 + 20} height={16} fill="#0b0d12" stroke="#ff3355" strokeWidth={0.6} />
-              <text x={16} y={2} fill="#ff3355" fontSize={8} className="font-mono" dominantBaseline="middle">
-                ⌁ {mapMark.ip} · ttl=0
+
+              {/* Card body — same shape/fills as a host card, red-tinted. */}
+              <rect x={CARD_X} y={CARD_Y} width={CARD_W} height={CARD_H} fill="#0b0d12" />
+              <rect x={CARD_X} y={CARD_Y} width={ICON_COL} height={CARD_H} fill="#ff3355" opacity={0.14} />
+              <rect x={CARD_X + ICON_COL} y={CARD_Y} width={CARD_W - ICON_COL} height={CARD_H / 2} fill="#ff3355" opacity={0.08} />
+              <rect x={CARD_X} y={CARD_Y} width={2.5} height={CARD_H} fill="#ff3355" opacity={0.85} />
+              <line x1={CARD_X + ICON_COL} y1={DIVIDER_Y} x2={CARD_X + CARD_W} y2={DIVIDER_Y} stroke="#ff3355" strokeWidth={0.8} opacity={0.28} />
+              <line x1={CARD_X + ICON_COL} y1={CARD_Y} x2={CARD_X + ICON_COL} y2={CARD_Y + CARD_H} stroke="#ff3355" strokeWidth={0.8} opacity={0.28} />
+
+              {/* Crosshair as the sigil — the old mark, now living in the icon
+                  rail where every other host wears its emblem. */}
+              <g opacity={0.95}>
+                <circle cx={SIGIL_X + SIGIL_BOX / 2} cy={0} r={7} fill="none" stroke="#ff3355" strokeWidth={1} />
+                <line x1={SIGIL_X + SIGIL_BOX / 2 - 10} y1={0} x2={SIGIL_X + SIGIL_BOX / 2 + 10} y2={0} stroke="#ff3355" strokeWidth={1} />
+                <line x1={SIGIL_X + SIGIL_BOX / 2} y1={-10} x2={SIGIL_X + SIGIL_BOX / 2} y2={10} stroke="#ff3355" strokeWidth={1} />
+                <circle cx={SIGIL_X + SIGIL_BOX / 2} cy={0} r={2} fill="#ff3355">
+                  <animate attributeName="opacity" values="1;0.3;1" dur="1.1s" repeatCount="indefinite" />
+                </circle>
+              </g>
+
+              {/* Name / IP in the same slots as a real card. */}
+              <text x={TEXT_X} y={-6.5} fontSize={NAME_SIZE} fill="#ff5c72" textAnchor="start" style={{ fontFamily: MONO, fontWeight: 600 }}>
+                ⌁ ECHO
               </text>
+              <text x={TEXT_X} y={9} fontSize="7" fill="#ff5c72" textAnchor="start" style={{ fontFamily: MONO, letterSpacing: 0.4 }}>
+                {mapMark.ip}
+              </text>
+              {/* Where a host shows its security bar, the phantom shows why it
+                  is not one: a dead hop count. */}
+              <text x={TEXT_X} y={15.5} fontSize="6.5" fill="#b83" textAnchor="start" style={{ fontFamily: MONO, letterSpacing: 0.3 }}>
+                ttl=0 · no route
+              </text>
+
+              {/* Dashed red border last — 'not a solid node', gently pulsing. */}
+              <rect x={CARD_X} y={CARD_Y} width={CARD_W} height={CARD_H} fill="none" stroke="#ff3355" strokeWidth={1} strokeDasharray="4 3">
+                <animate attributeName="opacity" values="0.9;0.5;0.9" dur="1.6s" repeatCount="indefinite" />
+              </rect>
             </g>
           )}
 
