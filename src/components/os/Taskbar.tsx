@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import type { AppType } from '../../types/game';
 import { useGameStore } from '../../store/gameStore';
 import { usePlayerStore } from '../../store/playerStore';
+import { useLegalStore } from '../../store/legalStore';
+import { LegalEngine } from '../../engine/LegalEngine';
 import { useUIStore } from '../../store/uiStore';
 import { useCheatStore } from '../../store/cheatStore';
 import { CheatEngine } from '../../engine/CheatEngine';
@@ -139,6 +141,15 @@ export function Taskbar() {
   );
   const rating = usePlayerStore((s) => s.rating);
   const heat = usePlayerStore((s) => s.heat);
+  // Gateway motion sensor: hardware you buy, reading a case you cannot change.
+  const motionLevel = usePlayerStore((s) => s.hardware.motion);
+  const legalStage = useLegalStore((s) => s.stage);
+  const raidAtTick = useLegalStore((s) => s.raidAtTick);
+  const nowTick = useGameStore((s) => s.clock.tick);
+  const proximity = LegalEngine.proximityFor({
+    stage: legalStage,
+    ticksToRaid: raidAtTick === null ? null : Math.max(0, raidAtTick - nowTick),
+  });
   const toggleHotkeys = useUIStore((s) => s.toggleHotkeys);
   const pushToast = useUIStore((s) => s.pushToast);
   const unreadNotices = useUIStore(
@@ -508,6 +519,17 @@ export function Taskbar() {
             value={hookReadout.value}
             tone="warn"
             title={hookReadout.title}
+          />
+        )}
+        {/* The room, before the HUD. Only present if the hardware is — and
+            strictly redundant: every notice and countdown fires either way
+            (§8a.15). Word AND colour, never colour alone. */}
+        {motionLevel > 0 && (
+          <Stat
+            label="PROX"
+            value={LegalEngine.PROXIMITY_LABEL[proximity]}
+            tone={proximity >= 3 ? 'danger' : proximity >= 1 ? 'warn' : 'idle'}
+            title={`Gateway motion sensor — how close they are to the machine itself. ${LegalEngine.PROXIMITY_LABEL[proximity]}.`}
           />
         )}
         <Stat

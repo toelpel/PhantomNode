@@ -61,6 +61,15 @@ const ROWS: Array<{ slot: Slot; label: string; max: number; format: (v: number) 
       `L${v} · ${SCANNER_RANGE_BY_LEVEL[v] ?? 1}-hop reach · ${SCANNER_PROBE_TICKS_BY_LEVEL[v] ?? 30}t probe`,
   },
   {
+    slot: 'motion',
+    label: 'MOTION SENSOR',
+    max: CAPS.motion,
+    format: (v) =>
+      v === 0
+        ? 'no sensor — you will read about the raid, not hear it'
+        : `L${v} · reads how close they are to the gateway itself`,
+  },
+  {
     slot: 'soundcard',
     label: 'SOUND CARD',
     max: CAPS.soundcard,

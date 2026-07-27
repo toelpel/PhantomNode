@@ -382,6 +382,8 @@ function restore(blob: AnyBlob): void {
       gpu: blob.player.hardware.gpu ?? 0,
       // Pre-soundcard saves load onto the stock board: no audio hardware.
       soundcard: blob.player.hardware.soundcard ?? 0,
+      // Pre-motion-sensor saves have no proximity dial — the base of the axis.
+      motion: blob.player.hardware.motion ?? 0,
     },
     software: blob.player.software,
     rating: blob.player.rating,

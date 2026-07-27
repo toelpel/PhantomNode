@@ -32,6 +32,14 @@ export interface PlayerHardware {
    * music. See `engine/SoundcardEngine` and ADR-0001.
    */
   soundcard: number;
+  /**
+   * Gateway Motion Sensor, 0..MOTION_MAX. Uplink sold this for ¢10,000 and drove
+   * it off a proximity counter that rose as federal agents closed on the physical
+   * machine. It renders `LegalEngine`'s live case as a four-step reading in the
+   * taskbar and gates NOTHING: without it every notice and countdown is unchanged.
+   * The room tells you first; it is never the only thing that tells you.
+   */
+  motion: number;
 }
 
 export type SoftwareCategory =
