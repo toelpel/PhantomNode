@@ -408,6 +408,19 @@ interface NetworkState {
   tracers: TracerState[];
   /** Advance every live tracer; a catch spikes heat + telegraphs. */
   tickTracers: (currentTick: number) => void;
+  /**
+   * An operator has accepted a bounty on the player: mark one of the agents on
+   * the wire as hunting (so the NetMap draws them racing at your gateway with a
+   * live ETA, exactly as a contract-racing rival is drawn) and put a named
+   * pursuer on the route the evidence recorded. Returns the handle that took it,
+   * or null if nobody was free.
+   */
+  assignHunter: (opts: {
+    bountyId: string;
+    reportedById: string;
+    evidenceLogId: string;
+    currentTick: number;
+  }) => string | null;
   /** Wipe the player's footprints from a host (LogViewer reconnect). Cancels
    *  any pending notice and clears its trace preload. */
   scrubServerLogs: (serverId: string) => void;
@@ -540,6 +553,52 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
       ),
     }));
     return RivalEngine.etaTicks(hops, 0);
+  },
+
+  assignHunter: ({ bountyId, reportedById, evidenceLogId, currentTick }) => {
+    const servers = get().servers;
+    // Somebody who isn't already busy racing a contract.
+    const free = get().npcAgents.find((n) => !n.raceTargetId);
+    if (!free) return null;
+
+    // The route the evidence recorded — that is the trail they bought. No route
+    // on the footprint means no trail to walk: the job is still taken (that is
+    // market truth) but nobody can pursue it, which the caller reflects.
+    const host = servers.find((s) => s.id === reportedById);
+    const route = host?.logs.find((l) => l.id === evidenceLogId)?.route;
+
+    const nextHop = RivalEngine.nextHopToward(servers, free.currentNodeId, 'gateway');
+    set((s) => ({
+      npcAgents: s.npcAgents.map((n) =>
+        n.id === free.id
+          ? {
+              ...n,
+              // They race at YOUR gateway, which is the literal truth of the job.
+              raceMissionId: bountyId,
+              raceTargetId: 'gateway',
+              targetNodeId: nextHop ?? n.targetNodeId,
+              progress: 0,
+            }
+          : n,
+      ),
+      tracers:
+        route && route.length > 0 && !s.tracers.some((t) => t.bountyId === bountyId)
+          ? [
+              ...s.tracers,
+              {
+                ...TracerEngine.spawn(
+                  `bounty-tracer-${bountyId}`,
+                  route,
+                  usePlayerStore.getState().heat,
+                  currentTick,
+                ),
+                handle: free.handle,
+                bountyId,
+              },
+            ]
+          : s.tracers,
+    }));
+    return free.handle;
   },
 
   cancelRivalFor: (targetId) => {

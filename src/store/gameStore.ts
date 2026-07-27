@@ -119,6 +119,12 @@ interface GameState {
     severity: number;
     securityLevel: number;
   }) => boolean;
+  /**
+   * Advance every open bounty: once its pickup window closes, a named operator
+   * accepts it and starts walking your route. One telegraph per pickup, never a
+   * repeating alarm.
+   */
+  tickBounties: (currentTick: number) => void;
   acceptMission: (id: string) => void;
   /** Un-commit the active contract (back to open), if `id` is the active one. */
   dropActiveMission: (id: string) => void;
@@ -444,6 +450,9 @@ export const useGameStore = create<GameState>((set, get) => ({
     net.tickProbe(nextTick);
     // Deferred access-log fallout — admins notice unscrubbed footprints.
     net.tickLogNotices(nextTick);
+    // A posted bounty gets accepted when its window closes — before the tracers
+    // advance, so a freshly-hired hunter starts moving on the same tick.
+    get().tickBounties(nextTick);
     net.tickTracers(nextTick);
     useLegalStore.getState().tickLegal(nextTick);
     usePlotStore.getState().tickPlot(nextTick);
@@ -807,6 +816,42 @@ export const useGameStore = create<GameState>((set, get) => ({
       ttl: 8000,
     });
     return true;
+  },
+
+  tickBounties: (currentTick) => {
+    const due = get().missions.filter(
+      (m) =>
+        BountyEngine.isOpen(m) &&
+        !m.bounty!.divertedTo &&
+        BountyEngine.isDue(m, currentTick),
+    );
+    if (due.length === 0) return;
+
+    for (const m of due) {
+      const handle = useNetworkStore.getState().assignHunter({
+        bountyId: m.id,
+        reportedById: m.bounty!.reportedById,
+        evidenceLogId: m.bounty!.evidenceLogId,
+        currentTick,
+      });
+      // Nobody free on the wire. Leave it open rather than inventing a hunter —
+      // it will be picked up on a later tick, and until then the player's cheap
+      // counterplays are still available.
+      if (!handle) continue;
+      set((s) => ({
+        missions: s.missions.map((x) =>
+          x.id === m.id
+            ? { ...x, bounty: { ...x.bounty!, takenBy: handle } }
+            : x,
+        ),
+      }));
+      useUIStore.getState().pushToast({
+        kind: 'warning',
+        title: 'BOUNTY TAKEN',
+        body: `${handle} accepted the contract on you and is working back along your route. Scrubbing that host will not call them off now — you either divert them or shake them.`,
+        ttl: 9000,
+      });
+    }
   },
 
   acceptMission: (id) => {

@@ -30,6 +30,15 @@ export interface TracerState {
   stalledAt: string | null;
   /** True once it reaches the gateway — you're identified. */
   caught: boolean;
+  /**
+   * Handle of the operator behind it, when one is known. Present on a pursuer
+   * that came from a **bounty** somebody accepted; absent on the anonymous
+   * high-heat FSB pursuer, which has no face by design. Optional so pre-bounty
+   * saves load unchanged.
+   */
+  handle?: string;
+  /** The bounty contract this pursuit was hired under, if any. */
+  bountyId?: string;
 }
 
 /** Ticks the tracer takes to walk one hop. Long enough to give a scrub window. */

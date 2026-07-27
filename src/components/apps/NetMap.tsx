@@ -1677,11 +1677,16 @@ export function NetMap() {
             // an unresolved contact is a steel blip with no name and no stance.
             const racing = contact.stance === 'racing';
             const unresolved = contact.stance === null;
+            // A HUNTER is racing at your own gateway — somebody accepted a
+            // bounty on you. Distinct from a rival racing a contract: the
+            // destination is you. Their handle is known from the contract that
+            // named them, not read off the wire, so the monitor never masks it.
+            const hunter = npc.raceTargetId === 'gateway';
             // GHOST_7 haunt — after nemesis is contacted + hostility ≥ 40
             // the first NPC carries her signature.
             const haunted =
               nemesisContacted && hostility >= 40 && i === 1 && !unresolved;
-            const color = haunted
+            const color = haunted || hunter
               ? '#ff3355'
               : unresolved
                 ? '#5f7488'
@@ -1699,7 +1704,7 @@ export function NetMap() {
               <g key={npc.id} pointerEvents="none">
                 {/* Lead line to whatever they're racing for — the threat is
                     the destination, not the dot. */}
-                {racing && raceTarget && (
+                {(racing || hunter) && raceTarget && (
                   <line
                     x1={p.x}
                     y1={p.y}
@@ -1766,11 +1771,11 @@ export function NetMap() {
                   fontSize="6.5"
                   fill={color}
                   textAnchor="middle"
-                  opacity={contact.handle ? 0.85 : 0.6}
+                  opacity={contact.handle || hunter ? 0.85 : 0.6}
                   style={{ fontFamily: MONO, letterSpacing: 0.6 }}
                 >
-                  {contact.handle ?? '· · ·'}
-                  {racing && eta != null ? ` ▸ ${eta}t` : ''}
+                  {hunter ? `⚑ ${npc.handle}` : (contact.handle ?? '· · ·')}
+                  {(racing || hunter) && eta != null ? ` ▸ ${eta}t` : ''}
                 </text>
               </g>
             );
