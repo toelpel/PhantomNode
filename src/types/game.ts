@@ -124,6 +124,14 @@ export interface Mission {
   upfrontPaid?: number;
   negotiated?: boolean;
   /**
+   * Which of the three pre-acceptance questions have been put to the contact
+   * (Uplink's `whysomuchmoney` / `howsecure` / `whoisthetarget`). Persisted so
+   * the answers don't re-roll on reload and the UI can show what you already
+   * know. Asking is free; standing decides how straight the answer is.
+   * See `engine/BriefingEngine`.
+   */
+  asked?: string[];
+  /**
    * Present iff this listing is a **bounty on the player** — posted by a host
    * that noticed their footprints (Uplink's `ComputerHacked` → trace-hacker
    * contract). Carried on `Mission` rather than in a parallel structure so the
