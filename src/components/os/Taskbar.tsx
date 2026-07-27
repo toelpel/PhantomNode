@@ -265,18 +265,17 @@ export function Taskbar() {
       setCtxApp(null);
     };
 
-  // ── One launcher tile. Reused inline and inside the overflow popover. ──
-  const LauncherButton = ({
-    entry,
-    tint,
-  }: {
-    entry: AppEntry;
-    tint: string;
-  }) => {
+  // ── One launcher tile. A *called* render function, NOT a nested component:
+  // Taskbar re-renders every clock tick, and a component defined in-render gets
+  // a fresh identity each time, so React would unmount/remount every tile a few
+  // times a second — which flickered the hover, killed the native tooltip
+  // (it never reached its show delay) and dropped clicks that landed mid-remount.
+  // Inlining the JSX keeps the DOM stable across ticks.
+  const renderTile = (entry: AppEntry, tint: string) => {
     const { isOpen, isActive, isMinimized } = stateOf(entry.app);
     const badge = badgeFor(entry.app);
     return (
-      <div className="relative">
+      <div key={entry.app} className="relative">
         <button
           type="button"
           title={entry.label}
@@ -362,9 +361,7 @@ export function Taskbar() {
               >
                 {group.label}
               </span>
-              {primary.map((entry) => (
-                <LauncherButton key={entry.app} entry={entry} tint={group.tint} />
-              ))}
+              {primary.map((entry) => renderTile(entry, group.tint))}
               {overflow.length > 0 && (
                 <OverflowButton
                   open={overflowKey === group.key}
