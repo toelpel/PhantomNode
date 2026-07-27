@@ -10,6 +10,7 @@ import { setPlayerRapSheet } from './FileSystemEngine';
 import { useEggStore } from '../store/eggStore';
 import type { SaveMark } from '../types/cheat';
 import { defaultStorage, type StorageLike } from './storage';
+import { ObituaryEngine, type Obituary } from './ObituaryEngine';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Storage layout (v2, multi-slot)
@@ -23,6 +24,15 @@ import { defaultStorage, type StorageLike } from './storage';
 
 const LEGACY_SAVE_KEY = 'phantomnode_save_v1';
 const MANIFEST_KEY = 'phantomnode_manifest_v2';
+/**
+ * The graveyard lives in its OWN key, outside every slot payload.
+ *
+ * This is the load-bearing decision of the obituary feature: `hardReset` wipes
+ * the run, and the whole point of a headstone is that it outlives the identity
+ * it belongs to. Put it in a `SaveBlob` and the feature deletes itself on the
+ * first reroll — which is also the first time anyone would look for it.
+ */
+const GRAVEYARD_KEY = 'phantomnode_graveyard_v1';
 const SLOT_PREFIX = 'phantomnode_slot_v2_';
 
 const slotKey = (id: string) => `${SLOT_PREFIX}${id}`;
@@ -86,6 +96,13 @@ interface SaveBlob {
     vault: ReturnType<typeof usePlayerStore.getState>['vault'];
     totalHacks: number;
     totalTraceEscapes: number;
+    /**
+     * Obituary counters. Absent on pre-graveyard saves → load as 0, so an
+     * existing run starts counting from now rather than inventing a history.
+     */
+    peopleBurned?: number;
+    systemsDestroyed?: number;
+    highSecBreaches?: number;
     achievements: string[];
     mastery?: ReturnType<typeof usePlayerStore.getState>['mastery'];
     heat?: number;
@@ -244,6 +261,9 @@ function snapshot(): SaveBlob {
       vault: player.vault,
       totalHacks: player.totalHacks,
       totalTraceEscapes: player.totalTraceEscapes,
+      peopleBurned: player.peopleBurned,
+      systemsDestroyed: player.systemsDestroyed,
+      highSecBreaches: player.highSecBreaches,
       // Unlocked achievements live in the UI store; keep them on the blob's
       // `player.achievements` channel so the on-disk shape stays stable.
       achievements: useUIStore.getState().achievements,
@@ -373,6 +393,9 @@ function restore(blob: AnyBlob): void {
     vault: blob.player.vault ?? [],
     totalHacks: blob.player.totalHacks,
     totalTraceEscapes: blob.player.totalTraceEscapes,
+    peopleBurned: blob.player.peopleBurned ?? 0,
+    systemsDestroyed: blob.player.systemsDestroyed ?? 0,
+    highSecBreaches: blob.player.highSecBreaches ?? 0,
     // Spread over a full default so old saves missing a newer category
     // (e.g. social_engineering) are backfilled rather than left undefined.
     mastery: {
@@ -638,6 +661,40 @@ export const Persistence = {
       newId: () =>
         `slot-${Date.now().toString(36)}-${Math.floor(Math.random() * 1e6).toString(36)}`,
     };
+  },
+
+  // ── The graveyard (cross-slot, survives hardReset) ───────────────────────
+
+  /** Every headstone, newest first. Empty (never throwing) on a fresh install. */
+  listGraveyard(): Obituary[] {
+    try {
+      const raw = deps.storage.getItem(GRAVEYARD_KEY);
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? (parsed as Obituary[]) : [];
+    } catch {
+      return [];
+    }
+  },
+
+  /** Add a headstone, pruned to the engine's cap. Returns the new list. */
+  addObituary(o: Obituary): Obituary[] {
+    const next = ObituaryEngine.add(this.listGraveyard(), o);
+    try {
+      deps.storage.setItem(GRAVEYARD_KEY, JSON.stringify(next));
+    } catch {
+      /* storage full / unavailable — the run is over either way */
+    }
+    return next;
+  },
+
+  /** Wipe the graveyard. Only ever an explicit player choice, never a reset. */
+  clearGraveyard(): void {
+    try {
+      deps.storage.removeItem(GRAVEYARD_KEY);
+    } catch {
+      /* ignore */
+    }
   },
 
   // ── Slot listing / pointers ──────────────────────────────────────────────

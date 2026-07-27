@@ -1096,6 +1096,8 @@ export const useGameStore = create<GameState>((set, get) => ({
       usePlayerStore.getState().gainRating(m.reputationGain);
       usePlayerStore.getState().shiftEthics(EthicsEngine.deltaFor(m.type));
       usePlayerStore.getState().markMissionCompleted(m.id);
+      usePlayerStore.getState().recordDeed(m.type);
+      usePlayerStore.getState().recordBreach(m.securityLevel);
       useNetworkStore.getState().setActiveMissionTarget(null);
       trainerOnComplete(
         usePlayerStore.getState().completedMissions.length,
@@ -1235,6 +1237,9 @@ export const useGameStore = create<GameState>((set, get) => ({
     usePlayerStore.getState().shiftEthics(EthicsEngine.deltaFor(mission.type));
     usePlayerStore.getState().markMissionCompleted(id);
     usePlayerStore.getState().recordHack();
+    // Obituary counters — what this life did to the world, beside what it scored.
+    usePlayerStore.getState().recordDeed(mission.type);
+    usePlayerStore.getState().recordBreach(mission.securityLevel);
     // The first job you land stirs the Phantom Node arc (idempotent). Every
     // completion nudges the season's number-race toward your committed side.
     usePlotStore.getState().startArc(get().clock.tick);

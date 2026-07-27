@@ -12,6 +12,7 @@ import { useEggStore } from '../store/eggStore';
 import { getWorldSeed } from './FileSystemEngine';
 import { getPopulation } from './IdentityEngine';
 import { usePlotStore } from '../store/plotStore';
+import { ObituaryEngine } from './ObituaryEngine';
 
 // ── Deterministic fixtures ───────────────────────────────────────────────────
 
@@ -911,5 +912,125 @@ describe('the Phantom Node arc', () => {
     const imported = Persistence.importSlot(JSON.stringify(raw), 'no plot');
     Persistence.load(imported);
     expect(usePlotStore.getState().started).toBe(false);
+  });
+});
+
+describe('Persistence — the graveyard outlives the run', () => {
+  const stone = (handle: string) =>
+    ObituaryEngine.evaluate({
+      handle,
+      diedAt: 1,
+      tick: 60 * 24 * 3,
+      cause: 'Gateway seized',
+      credits: 100,
+      rating: 10,
+      ethics: 0,
+      totalHacks: 5,
+      totalTraceEscapes: 1,
+      peopleBurned: 2,
+      systemsDestroyed: 0,
+      highSecBreaches: 1,
+    });
+
+  beforeEach(() => {
+    useMemory();
+  });
+
+  it('is empty on a fresh install, and does not throw', () => {
+    expect(Persistence.listGraveyard()).toEqual([]);
+  });
+
+  it('round-trips a headstone', () => {
+    Persistence.addObituary(stone('AGENT_A'));
+    const out = Persistence.listGraveyard();
+    expect(out).toHaveLength(1);
+    expect(out[0]!.handle).toBe('AGENT_A');
+    expect(out[0]!.peopleBurned).toBe(2);
+  });
+
+  it('keeps the newest first', () => {
+    Persistence.addObituary(stone('OLD'));
+    Persistence.addObituary(stone('NEW'));
+    expect(Persistence.listGraveyard().map((o) => o.handle)).toEqual(['NEW', 'OLD']);
+  });
+
+  it('SURVIVES hardReset — the guarantee this whole feature stands on', () => {
+    Persistence.addObituary(stone('THE_DEAD'));
+    useGameStore.getState().hardReset();
+    expect(Persistence.listGraveyard().map((o) => o.handle)).toEqual(['THE_DEAD']);
+  });
+
+  it('survives creating and loading a whole new slot', () => {
+    Persistence.addObituary(stone('THE_DEAD'));
+    useGameStore.getState().hardReset();
+    const id = Persistence.createSlot('next life');
+    Persistence.load(id);
+    expect(Persistence.listGraveyard()).toHaveLength(1);
+  });
+
+  it('lives outside every slot payload', () => {
+    const storage = useMemory();
+    Persistence.addObituary(stone('THE_DEAD'));
+    const id = Persistence.createSlot('run');
+    const blob = storage.getItem(`phantomnode_slot_v2_${id}`)!;
+    expect(blob).not.toContain('THE_DEAD');
+  });
+
+  it('is only ever cleared explicitly', () => {
+    Persistence.addObituary(stone('A'));
+    Persistence.clearGraveyard();
+    expect(Persistence.listGraveyard()).toEqual([]);
+  });
+
+  it('reads corrupt storage as empty rather than throwing', () => {
+    const storage = useMemory();
+    storage.setItem('phantomnode_graveyard_v1', '{not json');
+    expect(Persistence.listGraveyard()).toEqual([]);
+  });
+});
+
+describe('Persistence — obituary counters ride the slot', () => {
+  beforeEach(() => {
+    useMemory();
+    usePlayerStore.getState().resetAll();
+  });
+
+  it('round-trips the three counters', () => {
+    usePlayerStore.setState({
+      peopleBurned: 4,
+      systemsDestroyed: 2,
+      highSecBreaches: 7,
+    });
+    const id = Persistence.createSlot('run');
+    usePlayerStore.getState().resetAll();
+    Persistence.load(id);
+    const p = usePlayerStore.getState();
+    expect(p.peopleBurned).toBe(4);
+    expect(p.systemsDestroyed).toBe(2);
+    expect(p.highSecBreaches).toBe(7);
+  });
+
+  it('a new identity does not inherit the dead run’s counters', () => {
+    usePlayerStore.setState({ peopleBurned: 9, systemsDestroyed: 9, highSecBreaches: 9 });
+    useGameStore.getState().hardReset();
+    const p = usePlayerStore.getState();
+    expect(p.peopleBurned).toBe(0);
+    expect(p.systemsDestroyed).toBe(0);
+    expect(p.highSecBreaches).toBe(0);
+  });
+
+  it('a pre-graveyard save loads with zeroed counters rather than throwing', () => {
+    const storage = useMemory();
+    usePlayerStore.setState({ peopleBurned: 5 });
+    const id = Persistence.createSlot('legacy');
+    const key = `phantomnode_slot_v2_${id}`;
+    const blob = JSON.parse(storage.getItem(key)!);
+    delete blob.player.peopleBurned;
+    delete blob.player.systemsDestroyed;
+    delete blob.player.highSecBreaches;
+    storage.setItem(key, JSON.stringify(blob));
+    usePlayerStore.getState().resetAll();
+    expect(Persistence.load(id)).toBe(true);
+    expect(usePlayerStore.getState().peopleBurned).toBe(0);
   });
 });
