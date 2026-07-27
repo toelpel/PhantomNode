@@ -6,6 +6,7 @@ import { usePlayerStore } from '../../store/playerStore';
 import { SoundEngine } from '../../engine/SoundEngine';
 import { TraceEngine } from '../../engine/TraceEngine';
 import { TraceReadout } from '../../engine/TraceReadout';
+import { CardEngine } from '../../engine/CardEngine';
 import { DiscoveryEngine } from '../../engine/DiscoveryEngine';
 import { BackdoorEngine } from '../../engine/BackdoorEngine';
 import * as AgentEngine from '../../engine/AgentEngine';
@@ -2142,6 +2143,12 @@ function RouteSummary({
   // Phished intel is the sharpest but perishable — it rotates on a T-minus.
   const scannerLevel = usePlayerStore((s) => s.hardware.scanner);
   const currentTick = useNetworkStore((s) => s.currentTick);
+  // Card auth is a property of (host, world seed); whether it will actually be
+  // used also depends on whether you are carrying a card.
+  const cardWorldSeed = useNetworkStore((s) => s.worldSeed);
+  const holdsAnyCard = usePlayerStore((s) =>
+    s.vault.some((a) => a.kind === 'code_card' && !a.used && a.identityId),
+  );
   const coldEnabled = useUIStore((s) => s.coldApproach);
   const coldHeld = usePlayerStore((s) =>
     s.coldImages.find((i) => i.serverId === target.id),
@@ -2345,6 +2352,17 @@ function RouteSummary({
               <DefChip on={t.monitor} label="MONITOR" />
               <DefChip on={t.sentinel} label="SENTINEL" danger />
             </div>
+            {/* Card auth is telegraphed BEFORE the breach so "go and find whose
+                card it is first" is a plan you can form rather than a surprise
+                you eat — the same courtesy the Cold Approach and Phishing get. */}
+            {CardEngine.usesCardAuth(target, cardWorldSeed) && (
+              <div className="mt-0.5 text-[9px] text-trace-warm">
+                ⚿ CARD AUTH — its login asks for one cell of a staff code card.
+                {holdsAnyCard
+                  ? ' You are carrying one; it will be used.'
+                  : ' Without one you break in the hard way.'}
+              </div>
+            )}
             {recon.live ? (
               <div className="mt-0.5 text-[9px]">
                 {recon.live.sentinel ? (

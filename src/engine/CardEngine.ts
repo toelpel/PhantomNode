@@ -30,6 +30,11 @@ export const CODE_LENGTH = 3;
 
 const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // no I/O/0/1 — read off a card
 
+/** Organisations that issue staff authentication cards. */
+const CARD_AUTH_TYPES = new Set(['corporate', 'government', 'bank', 'academic']);
+/** Share of eligible hosts that use it. A minority, on purpose. */
+export const CARD_AUTH_RATE = 22;
+
 export interface CardCell {
   row: number;
   col: number;
@@ -131,6 +136,21 @@ export const CardEngine = {
   /** A complete card is one that covers every cell. */
   isComplete(coverage: number): boolean {
     return clamp(coverage, 0, 1) >= 1;
+  },
+
+  /**
+   * Does this host authenticate by code card? Deterministic per (host, world
+   * seed), and only on the kinds of organisation that would issue staff cards.
+   *
+   * Deliberately a minority of hosts: card auth is a reason to go and rob a
+   * particular person's desk, and that only reads as an opportunity if most
+   * targets don't do it.
+   */
+  usesCardAuth(server: { id: string; type: string; passwordStrength: number }, worldSeed: number): boolean {
+    // A host with no auth layer at all has nothing to challenge with.
+    if (server.passwordStrength <= 0) return false;
+    if (!CARD_AUTH_TYPES.has(server.type)) return false;
+    return hashString(`cardauth:${server.id}:${worldSeed}`) % 100 < CARD_AUTH_RATE;
   },
 };
 

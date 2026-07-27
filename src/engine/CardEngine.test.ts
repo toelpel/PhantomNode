@@ -208,3 +208,88 @@ describe('code cards in the world', () => {
     }
   });
 });
+
+describe('CardEngine.usesCardAuth — who challenges by card', () => {
+  const host = (over: Partial<{ id: string; type: string; passwordStrength: number }> = {}) => ({
+    id: 'corp-1',
+    type: 'corporate',
+    passwordStrength: 2,
+    ...over,
+  });
+
+  it('is deterministic per (host, world seed)', () => {
+    const h = host();
+    expect(CardEngine.usesCardAuth(h, 7)).toBe(CardEngine.usesCardAuth(h, 7));
+  });
+
+  it('can differ between worlds — a new seed reshuffles who uses it', () => {
+    const results = new Set(
+      Array.from({ length: 40 }, (_, seed) => CardEngine.usesCardAuth(host(), seed)),
+    );
+    expect(results.size).toBe(2);
+  });
+
+  it('never applies to a host with no auth layer at all', () => {
+    for (let seed = 0; seed < 60; seed += 1) {
+      expect(CardEngine.usesCardAuth(host({ passwordStrength: 0 }), seed)).toBe(false);
+    }
+  });
+
+  it('only applies to organisations that would issue staff cards', () => {
+    for (let seed = 0; seed < 60; seed += 1) {
+      expect(CardEngine.usesCardAuth(host({ type: 'isp' }), seed)).toBe(false);
+      expect(CardEngine.usesCardAuth(host({ type: 'personal' }), seed)).toBe(false);
+    }
+  });
+
+  it('is a minority of eligible hosts — it must read as an opportunity', () => {
+    let hits = 0;
+    const n = 500;
+    for (let i = 0; i < n; i += 1) {
+      if (CardEngine.usesCardAuth(host({ id: `corp-${i}` }), 3)) hits += 1;
+    }
+    expect(hits / n).toBeGreaterThan(0.05);
+    expect(hits / n).toBeLessThan(0.45);
+  });
+
+  it('actually applies to some hosts in the real world', () => {
+    const eligible = WORLD_SERVERS.filter((s) =>
+      CardEngine.usesCardAuth(s, 1234),
+    );
+    expect(eligible.length).toBeGreaterThan(0);
+    expect(eligible.length).toBeLessThan(WORLD_SERVERS.length);
+  });
+});
+
+describe('CardEngine — the challenge is answerable', () => {
+  it('a complete card answers every challenge a host can put', () => {
+    for (let attempt = 0; attempt < 200; attempt += 1) {
+      const cellAsked = CardEngine.challengeFor('corp-b', attempt);
+      expect(CardEngine.canRead('p-1', 1, cellAsked)).toBe(true);
+      expect(CardEngine.cellFor('p-1', 5, cellAsked)).toHaveLength(CODE_LENGTH);
+    }
+  });
+
+  it('a card with no coverage answers none of them', () => {
+    for (let attempt = 0; attempt < 50; attempt += 1) {
+      expect(
+        CardEngine.canRead('p-1', 0, CardEngine.challengeFor('corp-b', attempt)),
+      ).toBe(false);
+    }
+  });
+
+  it('a partial card eventually gets a cell it CAN answer — never a dead end', () => {
+    // The re-challenge loop only terminates if a partial card is guaranteed to
+    // hit a covered cell sooner or later. With coverage > 0 it always does.
+    for (const coverage of [0.1, 0.4, 0.62]) {
+      let found = -1;
+      for (let attempt = 0; attempt < 500; attempt += 1) {
+        if (CardEngine.canRead('p-1', coverage, CardEngine.challengeFor('corp-b', attempt))) {
+          found = attempt;
+          break;
+        }
+      }
+      expect(found).toBeGreaterThanOrEqual(0);
+    }
+  });
+});

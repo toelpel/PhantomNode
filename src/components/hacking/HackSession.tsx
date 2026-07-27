@@ -12,6 +12,8 @@ import { BankWash } from './BankWash';
 import { LanView } from './LanView';
 import { LogDeleter } from './LogDeleter';
 import { LanEngine } from '../../engine/LanEngine';
+import { CardEngine } from '../../engine/CardEngine';
+import { CardAuth } from './CardAuth';
 
 export function HackSession() {
   const phase = useNetworkStore((s) => s.session?.phase);
@@ -56,8 +58,21 @@ export function HackSession() {
       return <Connecting />;
     case 'proxies':
       return <ProxyBreaker />;
-    case 'password':
+    case 'password': {
+      // Card auth is an auth-phase VARIANT (like BankWash and the LAN) — no new
+      // HackPhase. It only takes over when the host uses it AND the player is
+      // actually holding a card, so a card-auth host is never a wall: with no
+      // card the ordinary cracker runs and you break in the hard way.
+      const t = session ? getServerById(session.targetServerId) : null;
+      const holdsCard = usePlayerStore
+        .getState()
+        .vault.some((a) => a.kind === 'code_card' && !a.used && a.identityId);
+      const seed = useNetworkStore.getState().worldSeed;
+      if (t && holdsCard && CardEngine.usesCardAuth(t, seed)) {
+        return <CardAuth />;
+      }
       return <PasswordCracker />;
+    }
     case 'access': {
       // LAN infiltration is a mission-typed access variant — reaching the
       // mainframe IS the deed — so it only replaces AccessTerminal when the
