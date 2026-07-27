@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useUIStore } from '../../store/uiStore';
 import { useCheatStore } from '../../store/cheatStore';
 import { ACHIEVEMENTS } from '../../engine/Achievements';
@@ -6,6 +6,8 @@ import { CHEATS } from '../../data/cheats';
 import { DebugHooks } from './DebugHooks';
 import { ShellEggs } from './ShellEggs';
 import { SHELL_EGGS } from '../../data/shellEggs';
+import { Persistence } from '../../engine/Persistence';
+import { Graveyard } from '../ui/Graveyard';
 import { useEggStore } from '../../store/eggStore';
 import { Icon } from '../ui/Icon';
 import { AppHeader, HeaderPill } from '../ui/AppHeader';
@@ -19,18 +21,20 @@ import { SaveMarkBadge } from '../ui/SaveMark';
  * so they land as a surprise. Read-only: unlocking happens on tick via
  * `checkAchievements`.
  */
-type Tab = 'trophies' | 'hooks' | 'shell';
+type Tab = 'trophies' | 'hooks' | 'shell' | 'graveyard';
 
 const TAB_LABEL: Record<Tab, string> = {
   trophies: 'TROPHIES',
   hooks: 'DEBUG HOOKS',
   shell: 'SHELL',
+  graveyard: 'GRAVEYARD',
 };
 
 const TAB_TITLE: Record<Tab, string> = {
   trophies: 'Trophy Case',
   hooks: 'Debug Hooks',
   shell: 'Shell Responses',
+  graveyard: 'Graveyard',
 };
 
 export function Achievements() {
@@ -51,9 +55,13 @@ export function Achievements() {
   // system, and half of them are sitting in Tab-completion already.
   const [tab, setTab] = useState<Tab>('trophies');
   const showing: Tab = tab === 'hooks' && !boardInstalled ? 'trophies' : tab;
+  // The graveyard is ungated like SHELL: there is nothing to unlock, and an
+  // empty roster is honest rather than a spoiler. Read once per mount — it only
+  // changes when a run ends, and a run ending unmounts this window anyway.
+  const graveyard = useMemo(() => Persistence.listGraveyard(), []);
   const tabs: Tab[] = boardInstalled
-    ? ['trophies', 'hooks', 'shell']
-    : ['trophies', 'shell'];
+    ? ['trophies', 'hooks', 'shell', 'graveyard']
+    : ['trophies', 'shell', 'graveyard'];
 
   const earnedCount = ACHIEVEMENTS.filter((a) => unlockedSet.has(a.id)).length;
   const nextUpId = ACHIEVEMENTS.find(
@@ -65,7 +73,11 @@ export function Achievements() {
   return (
     <div className="font-mono text-xs h-full flex flex-col">
       <AppHeader title={TAB_TITLE[showing]}>
-        {showing === 'hooks' ? (
+        {showing === 'graveyard' ? (
+          <HeaderPill tone={graveyard.length > 0 ? 'danger' : 'muted'}>
+            {graveyard.length} BURNED
+          </HeaderPill>
+        ) : showing === 'hooks' ? (
           <HeaderPill tone={hooksFound > 0 ? 'primary' : 'muted'}>
             {hooksFound} / {CHEATS.length} FOUND
           </HeaderPill>
@@ -80,14 +92,17 @@ export function Achievements() {
         )}
       </AppHeader>
 
-      <div className="flex gap-0 mb-3 border-b border-border">
+      {/* Four tabs no longer fit a phone's width, and this component is what the
+          Mobile Shell renders for its trophy case — so the strip scrolls in its
+          own container rather than making the window scroll sideways. */}
+      <div className="flex gap-0 mb-3 border-b border-border overflow-x-auto flex-nowrap">
         {tabs.map((t) => (
           <button
             key={t}
             type="button"
             onClick={() => setTab(t)}
             className={[
-              'px-3 py-1.5 type-micro tracking-widest border-b-2 -mb-px transition-colors',
+              'px-3 py-1.5 type-micro tracking-widest border-b-2 -mb-px transition-colors whitespace-nowrap flex-shrink-0',
               showing === t
                 ? 'border-primary text-primary'
                 : 'border-transparent text-muted hover:text-text',
@@ -102,6 +117,10 @@ export function Achievements() {
         <DebugHooks />
       ) : showing === 'shell' ? (
         <ShellEggs />
+      ) : showing === 'graveyard' ? (
+        <div className="flex-1 overflow-y-auto pr-1">
+          <Graveyard entries={graveyard} />
+        </div>
       ) : (
         <>
       {/* Progress rail. The glow stays: this is light from an earned trophy,

@@ -3,6 +3,7 @@ import { Wordmark } from '../ui/Wordmark';
 import { DesktopSubstrate } from './DesktopSubstrate';
 import { useGameStore } from '../../store/gameStore';
 import { useUIStore } from '../../store/uiStore';
+import { Graveyard } from '../ui/Graveyard';
 import { Persistence, type SlotMeta } from '../../engine/Persistence';
 import { SoundEngine } from '../../engine/SoundEngine';
 import { getDefaultSpeed } from '../../store/settings';
@@ -28,6 +29,14 @@ export function StartMenu() {
   // Slot metadata is cheap (manifest read, never a blob parse). Recompute
   // whenever we open the load list so a freshly-created slot appears.
   const [slotsNonce, setSlotsNonce] = useState(0);
+  const [showGraves, setShowGraves] = useState(false);
+  const graveyard = useMemo(
+    () => Persistence.listGraveyard(),
+    // Deliberately re-read when the roster is opened (and alongside the slot
+    // list, since a seizure writes both) — same pattern as `slots` below.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [slotsNonce, showGraves],
+  );
   const slots = useMemo<SlotMeta[]>(
     () => Persistence.listSlots(),
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -117,6 +126,28 @@ export function StartMenu() {
             hint="wipe & re-roll gateway"
             onClick={handleNewIdentity}
           />
+          {/* The dead, beside the living. This is the moment a player is already
+              choosing between lives, so it is where a previous one having meant
+              something belongs. The roster lives outside the save slots, so
+              NEW IDENTITY above cannot take it. */}
+          <MenuButton
+            label="GRAVEYARD"
+            hint={
+              graveyard.length === 0
+                ? 'no identities burned yet'
+                : `${graveyard.length} burned`
+            }
+            active={showGraves}
+            onClick={() => {
+              SoundEngine.uiClick();
+              setShowGraves((v) => !v);
+            }}
+          />
+          {showGraves && (
+            <div className="bg-background border-t border-border max-h-[240px] overflow-y-auto p-2">
+              <Graveyard entries={graveyard} compactEmpty />
+            </div>
+          )}
           <MenuButton
             label="SETTINGS"
             hint="audio · motion · display"
