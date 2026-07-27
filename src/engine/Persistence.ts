@@ -69,6 +69,8 @@ interface SaveBlob {
     leads?: ReturnType<typeof useGameStore.getState>['leads'];
     news: ReturnType<typeof useGameStore.getState>['news'];
     mail: ReturnType<typeof useGameStore.getState>['mail'];
+    /** Remembered per-app window geometry. Absent on pre-prefs saves. */
+    windowPrefs?: ReturnType<typeof useGameStore.getState>['windowPrefs'];
   };
   player: {
     hardware: ReturnType<typeof usePlayerStore.getState>['hardware'];
@@ -228,6 +230,7 @@ function snapshot(): SaveBlob {
       leads: game.leads,
       news: game.news,
       mail: game.mail,
+      windowPrefs: game.windowPrefs,
     },
     player: {
       hardware: player.hardware,
@@ -342,6 +345,9 @@ function restore(blob: AnyBlob): void {
     leads: blob.game.leads ?? [],
     news: blob.game.news,
     mail: blob.game.mail,
+    // Pre-prefs saves load with an empty map — apps open at their defaults
+    // until moved/resized once, exactly as before.
+    windowPrefs: blob.game.windowPrefs ?? {},
     booted: true,
   });
   usePlayerStore.setState({

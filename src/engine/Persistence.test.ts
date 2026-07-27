@@ -146,6 +146,7 @@ describe('save/load round-trip fidelity', () => {
     useGameStore.setState({
       clock: { tick: 777, speed: 2, paused: false },
       credits: 8888,
+      windowPrefs: { terminal: { x: 640, y: 360, width: 900, height: 500 } },
     });
     usePlayerStore.setState({ rating: 42, faction: 'vance', heat: 33, totalHacks: 5 });
     useNetworkStore.setState({ discoveredServerIds: ['gateway', 'bank-x'] });
@@ -153,7 +154,7 @@ describe('save/load round-trip fidelity', () => {
     const id = Persistence.createSlot('Snapshot');
 
     // Mutate live state, then load the slot back.
-    useGameStore.setState({ clock: { tick: 0, speed: 1, paused: true }, credits: 0 });
+    useGameStore.setState({ clock: { tick: 0, speed: 1, paused: true }, credits: 0, windowPrefs: {} });
     usePlayerStore.setState({ rating: 0, faction: 'neutral', heat: 0, totalHacks: 0 });
     useNetworkStore.setState({ discoveredServerIds: [] });
 
@@ -167,6 +168,13 @@ describe('save/load round-trip fidelity', () => {
     expect(usePlayerStore.getState().heat).toBe(33);
     expect(usePlayerStore.getState().totalHacks).toBe(5);
     expect(useNetworkStore.getState().discoveredServerIds).toEqual(['gateway', 'bank-x']);
+    // Remembered window geometry survives the reload (per game).
+    expect(useGameStore.getState().windowPrefs.terminal).toEqual({
+      x: 640,
+      y: 360,
+      width: 900,
+      height: 500,
+    });
     // Session/route always reset on load.
     expect(useNetworkStore.getState().session).toBeNull();
     expect(useNetworkStore.getState().selectedRoute).toEqual([]);
