@@ -12,6 +12,7 @@ import { getServerById } from '../../data/servers';
 import { SECTOR_META } from '../../types/sector';
 import { AppHeader, HeaderPill } from '../ui/AppHeader';
 import { EmptyState } from '../ui/EmptyState';
+import { CardEngine } from '../../engine/CardEngine';
 import type { AssetKind } from '../../types/loot';
 
 const KIND_LABEL: Record<AssetKind, string> = {
@@ -22,6 +23,7 @@ const KIND_LABEL: Record<AssetKind, string> = {
   sabotage: 'SBT',
   trace: 'TRACE',
   cold_dump: 'DUMP',
+  code_card: 'CARD',
 };
 
 /** The three shelves, in the order the Vault stacks them. */
@@ -65,6 +67,7 @@ const KIND_COLOR: Record<AssetKind, string> = {
   sabotage: 'text-danger',
   trace: 'text-muted',
   cold_dump: 'text-primary',
+  code_card: 'text-[#e0a020]',
 };
 
 export function Vault() {
@@ -424,6 +427,15 @@ export function Vault() {
                 ) : selected.sold ? (
                   <span className="px-2 py-0.5 border border-border text-muted text-[10px] tracking-widest">
                     SOLD
+                  </span>
+                ) : selected.kind === 'code_card' ? (
+                  /* A card is not spent and never rotates — there is no action to
+                     take here. It works at a card-auth host while you hold it. */
+                  <span
+                    className="px-2 py-0.5 border border-[#e0a020] text-[#e0a020] text-[10px] tracking-widest"
+                    title="Carried, not spent. A host that authenticates by card will challenge one cell; you answer it from this."
+                  >
+                    CARRIED · {CardEngine.coveragePct(selected.cardCoverage ?? 0)}% LEGIBLE
                   </span>
                 ) : selected.used ? (
                   <span className="px-2 py-0.5 border border-[#00c8ff] text-accent text-[10px] tracking-widest">

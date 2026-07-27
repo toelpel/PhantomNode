@@ -7,7 +7,8 @@ export type AssetKind =
   | 'transfer'
   | 'sabotage'
   | 'trace'
-  | 'cold_dump';
+  | 'cold_dump'
+  | 'code_card';
 
 export interface StolenAsset {
   id: string;
@@ -54,6 +55,15 @@ export interface StolenAsset {
   dumpServerId?: string;
   /** For a `cold_dump` asset: that host's name, for the Vault card. */
   dumpServerName?: string;
+  /**
+   * For a `code_card` asset: whose card it is, and how much of it you got.
+   * Coverage 1 is a clean steal of the whole card; a recovered photo or a damaged
+   * file is partial, and each challenge is then a gamble on whether you cover the
+   * cell it asks for. The card's CONTENTS are never stored — they derive from
+   * (identity, world seed, cell). See `engine/CardEngine`.
+   */
+  cardOwnerName?: string;
+  cardCoverage?: number;
 }
 
 /** What a stolen asset unlocks beyond cash — the "sell vs keep as key" choice. */

@@ -15,6 +15,7 @@ import { TRACKS } from '../data/tracks';
 import { CHEATS } from '../data/cheats';
 import { getUndiscoveredHooks } from './CheatEngine';
 import { getPopulation } from './IdentityEngine';
+import { CardEngine } from './CardEngine';
 
 type Rng = () => number;
 
@@ -560,6 +561,18 @@ function trackFileFor(server: WorldServer, rng: Rng): ServerFile | null {
 // host, found on this one. Rare, and biased toward the hosts that plausibly
 // hold other machines' backups.
 
+/**
+ * Code cards are rarer than dumps and biased toward the places staff credentials
+ * plausibly sit — an office fileshare, not a router.
+ */
+const CARD_DROP_RATE = 0.07;
+const CARD_DROP_BIAS: Partial<Record<ServerType, number>> = {
+  corporate: 1.8,
+  government: 1.6,
+  bank: 1.5,
+  academic: 1.2,
+};
+
 const DUMP_DROP_RATE = 0.1;
 const DUMP_DROP_BIAS: Partial<Record<ServerType, number>> = {
   corporate: 1.6, // DR backups of the fleet
@@ -567,6 +580,53 @@ const DUMP_DROP_BIAS: Partial<Record<ServerType, number>> = {
   government: 1.4,
   darknet: 1.8, // somebody else already breached it and dumped it
 };
+
+/**
+ * A staff member's authentication CODE CARD, if this host has one lying around.
+ *
+ * A key you CARRY rather than a secret you learn: the card belongs to one named
+ * person, and a host that authenticates by card challenges a different cell each
+ * time. Coverage is decided by HOW it turned up — a scan of the physical card is
+ * complete, a photograph or a half-corrupt archive is partial — which is what
+ * makes an incomplete steal playable rather than worthless.
+ *
+ * Deterministic per (server, seed). Carries no `subject`, so like a track and a
+ * dump it can never be a contract's wanted file.
+ */
+function codeCardFileFor(server: WorldServer, rng: Rng): ServerFile | null {
+  const chance = CARD_DROP_RATE * (CARD_DROP_BIAS[server.type] ?? 1);
+  if (rng() >= chance) return null;
+  const pop = getPopulation();
+  if (pop.identities.length === 0) return null;
+  const person = pop.identities[num(rng, 0, pop.identities.length)]!;
+
+  // How it survived decides how much of it you get.
+  const forms = [
+    { name: 'codecard-scan.pdf', coverage: 1, note: 'a clean flatbed scan of the whole card' },
+    { name: 'codecard-photo.jpg', coverage: 0.62, note: 'a phone photo, one corner out of frame' },
+    { name: 'codecard-partial.bak', coverage: 0.4, note: 'a half-corrupt archive; most rows unreadable' },
+  ] as const;
+  const form = forms[num(rng, 0, forms.length)]!;
+
+  return {
+    name: `${person.name.toLowerCase().replace(/[^a-z]+/g, '-')}-${form.name}`,
+    sizeKb: num(rng, 40, 900),
+    kind: 'file',
+    contents: [
+      `# authentication code card — ${person.name}`,
+      `# ${form.note}`,
+      '#',
+      '# The card is a grid. A host that uses card auth asks for one cell at a',
+      '# time, so what matters is not knowing a password — it is holding this.',
+      `[[ ${CardEngine.CARD_ROWS} x ${CardEngine.CARD_COLS} code grid · ${CardEngine.coveragePct(form.coverage)}% legible ]]`,
+    ].join('\n'),
+    saleValue: 0,
+    isCodeCard: true,
+    cardIdentityId: person.id,
+    cardOwnerName: person.name,
+    cardCoverage: form.coverage,
+  };
+}
 
 /**
  * A leaked dump this host carries, if any. It images a *peer* — a host this one
@@ -885,6 +945,12 @@ function buildFiles(server: WorldServer): ServerFile[] {
   // seeded streams the eggs / releases / hint notes depend on.
   const dump = dumpFileFor(server, rng);
   if (dump) files.splice(num(rng, 1, files.length + 1), 0, dump);
+
+  // Rolled after the dump, for the same reason the dump is rolled after
+  // everything else: a new rng consumer inserted mid-stream reshuffles every
+  // downstream deal, and the egg / release / hint-note streams are pinned.
+  const card = codeCardFileFor(server, rng);
+  if (card) files.splice(num(rng, 1, files.length + 1), 0, card);
 
   // A bank also holds the financial records of its own account-holders, on top
   // of its templated loot. Appended last so the seeded streams above (eggs,

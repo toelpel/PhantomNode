@@ -141,6 +141,10 @@ function generateContent(
     // AccessTerminal.grabDump), never forged here — its body is the dump's own.
     case 'cold_dump':
       return `FULL-DISK DUMP\n${'─'.repeat(60)}\n  captured on: ${server.name}`;
+    // A code_card is likewise built from the file it was lifted off (see
+    // AccessTerminal), never forged here — its body is the card's own grid.
+    case 'code_card':
+      return `AUTHENTICATION CODE CARD\n${'─'.repeat(60)}\n  lifted from: ${server.name}`;
   }
 }
 
