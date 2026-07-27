@@ -76,11 +76,11 @@ const GROUPS: LauncherGroup[] = [
     key: 'intel',
     label: 'INTEL',
     tint: 'text-[#6b7f74]',
-    // The four you actually reach for in the loop stay inline (the two with
-    // unread badges among them). The Console, the tracker and the trophy case
-    // — occasional / atmosphere surfaces, never part of the mouse loop — fold
-    // into the `⋯` popover, keeping the cluster to a clean four.
-    primaryCount: 4,
+    // The functional surfaces stay inline — mail + notices (the badge carriers),
+    // intel, irc, and the Console (kept up front on request; it is the gateway
+    // to the whole shell / easter-egg layer). Only the tracker and the trophy
+    // case — pure atmosphere, never part of the loop — fold into the `⋯` popover.
+    primaryCount: 5,
     apps: [
       { app: 'mail', icon: 'mail', label: 'Mail' },
       { app: 'notifications', icon: 'bell', label: 'Notices — re-read every notification' },
