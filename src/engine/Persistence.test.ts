@@ -270,6 +270,17 @@ describe('save/load round-trip fidelity', () => {
     expect(useEggStore.getState().sudoCount).toBe(2);
   });
 
+  it('carries an address egg, which is recorded no differently from a word', () => {
+    // The address channel is a second way to FIND an egg, not a second kind of
+    // egg — one collection, one record, one round-trip.
+    useEggStore.setState({ foundEggIds: ['ping', 'ping-public-dns'], sudoCount: 0 });
+    const id = Persistence.createSlot('Dialer');
+
+    useEggStore.getState().reset();
+    expect(Persistence.load(id)).toBe(true);
+    expect(useEggStore.getState().foundEggIds).toEqual(['ping', 'ping-public-dns']);
+  });
+
   it('loads a pre-egg save with an empty collection rather than throwing', () => {
     useEggStore.getState().reset();
     const id = Persistence.createSlot('Old save');
