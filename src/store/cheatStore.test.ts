@@ -85,8 +85,14 @@ describe('cheatStore — effects', () => {
 
   it('pushes a toast naming the hook', () => {
     useCheatStore.getState().applyCheat(cosmetic);
-    const toast = useUIStore.getState().toasts.at(-1);
-    expect(toast?.title.toLowerCase()).toContain(cosmetic.code.toLowerCase());
+    // A toast NAMING the hook must exist — not necessarily the last one: the
+    // first hook applied in a clean world also delivers the debug-board mail,
+    // whose toast lands afterward. (`some`, not `at(-1)`, so the test doesn't
+    // depend on that ordering — or on the board mail having already fired.)
+    const named = useUIStore
+      .getState()
+      .toasts.some((t) => t.title.toLowerCase().includes(cosmetic.code.toLowerCase()));
+    expect(named).toBe(true);
   });
 
   it('reports the board as not installed until it is', () => {

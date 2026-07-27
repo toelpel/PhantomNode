@@ -9,5 +9,10 @@ export default defineConfig({
     // Store tests share the Zustand store singletons; running test files in
     // parallel workers races their module init. Serial files keep it green.
     fileParallelism: false,
+    // …and serialising alone does not RESET those singletons between tests, so
+    // state leaks across files and makes the suite order-dependent. This setup
+    // file restores every store + engine singleton to its pristine state before
+    // each test — the suite is order-independent (verify with --sequence.shuffle).
+    setupFiles: ['./src/test/setup.ts'],
   },
 });
