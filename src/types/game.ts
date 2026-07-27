@@ -49,6 +49,17 @@ export interface WindowState {
   minimized: boolean;
 }
 
+/**
+ * A remembered window geometry, kept per app so reopening an app restores the
+ * size and position you left it at rather than snapping back to the default.
+ */
+export interface WindowRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
 export type Faction = 'helix' | 'vance' | 'independent' | 'neutral';
 
 export type MissionType =

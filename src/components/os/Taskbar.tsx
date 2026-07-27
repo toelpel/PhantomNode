@@ -19,18 +19,34 @@ function formatClock(tick: number): string {
 const pad = (n: number) => n.toString().padStart(2, '0');
 
 /**
- * The launcher rail, grouped by what the app is FOR. Twelve undifferentiated
- * monochrome glyphs in a row were impossible to scan; three labelled clusters
- * of four turn the rail into a map you learn once and then navigate by
- * position. Group tint is a hue *bias*, not a full recolour — the shell stays
- * green, but OPS reads cooler than ECON at a glance.
+ * The launcher rail, grouped by what the app is FOR. Since Phase 5.22 the rail
+ * is the *single* source of truth for window management — the old parallel
+ * "open-window strip" was pure redundancy (every app is a singleton window, so
+ * the rail already carries open / active / minimized state) and it fought the
+ * launcher for horizontal space, collapsing to a single legible chip. Removing
+ * it lets each cluster breathe and hold to the four-icon shape it was designed
+ * around: the rarely-touched tail of a group folds into a trailing `⋯` popover
+ * so INTEL stops bulging to seven while OPS and ECON sit at four.
+ *
+ * Group tint is a hue *bias*, not a full recolour — the shell stays green, but
+ * OPS reads cooler than ECON at a glance.
  */
+interface AppEntry {
+  app: AppType;
+  icon: IconName;
+  label: string;
+}
 interface LauncherGroup {
   key: string;
   label: string;
   /** Idle tint for this cluster's glyphs. */
   tint: string;
-  apps: Array<{ app: AppType; icon: IconName; label: string }>;
+  apps: AppEntry[];
+  /**
+   * Apps beyond this index collapse into a trailing `⋯` popover. Omit to keep
+   * the whole group inline (OPS / ECON already sit at four).
+   */
+  primaryCount?: number;
 }
 
 const GROUPS: LauncherGroup[] = [
@@ -60,40 +76,22 @@ const GROUPS: LauncherGroup[] = [
     key: 'intel',
     label: 'INTEL',
     tint: 'text-[#6b7f74]',
+    // The functional surfaces stay inline — mail + notices (the badge carriers),
+    // intel, irc, and the Console (kept up front on request; it is the gateway
+    // to the whole shell / easter-egg layer). Only the tracker and the trophy
+    // case — pure atmosphere, never part of the loop — fold into the `⋯` popover.
+    primaryCount: 5,
     apps: [
       { app: 'mail', icon: 'mail', label: 'Mail' },
       { app: 'notifications', icon: 'bell', label: 'Notices — re-read every notification' },
       { app: 'intel', icon: 'connection', label: 'Intel — dossiers of who you have seen' },
       { app: 'irc', icon: 'irc', label: 'IRC Relay' },
+      { app: 'terminal', icon: 'terminal', label: 'Console' },
       { app: 'music', icon: 'music', label: 'Tracker — soundtrack' },
       { app: 'achievements', icon: 'trophy', label: 'Trophies' },
-      { app: 'terminal', icon: 'terminal', label: 'Console' },
     ],
   },
 ];
-
-/**
- * Distinct 3-letter codes for the compact window strip. `app.slice(0,3)` was
- * not injective — `store` and `stocks` both rendered as "STO", so two of the
- * chips in a busy strip were indistinguishable.
- */
-const APP_CODE: Record<AppType, string> = {
-  netmap: 'NET',
-  missions: 'CON',
-  logs: 'LOG',
-  investigation: 'INV',
-  vault: 'VLT',
-  store: 'SHP',
-  hardware: 'GWY',
-  stocks: 'MKT',
-  mail: 'MSG',
-  irc: 'IRC',
-  achievements: 'TRO',
-  terminal: 'TTY',
-  music: 'TRK',
-  intel: 'DOS',
-  notifications: 'NTC',
-};
 
 const SPEEDS = [1, 2, 4] as const;
 
@@ -116,12 +114,20 @@ function useValueFlash(value: number): string {
   return cls;
 }
 
+/** Live window state of an app, distilled to the three things the rail draws. */
+interface AppWindowState {
+  isOpen: boolean;
+  isActive: boolean;
+  isMinimized: boolean;
+}
+
 export function Taskbar() {
   const windows = useGameStore((s) => s.windows);
   const activeApp = useGameStore((s) => s.activeApp);
-  const toggleMinimize = useGameStore((s) => s.toggleMinimize);
   const toggleAppFromLauncher = useGameStore((s) => s.toggleAppFromLauncher);
   const focusWindow = useGameStore((s) => s.focusWindow);
+  const minimizeWindow = useGameStore((s) => s.minimizeWindow);
+  const closeWindow = useGameStore((s) => s.closeWindow);
   const tick = useGameStore((s) => s.clock.tick);
   const speed = useGameStore((s) => s.clock.speed);
   const paused = useGameStore((s) => s.clock.paused);
@@ -144,6 +150,30 @@ export function Taskbar() {
   const creditFlash = useValueFlash(credits);
   const repFlash = useValueFlash(rating);
   const heatFlash = useValueFlash(Math.round(heat));
+
+  // At most one transient popover is open at a time: the INTEL `⋯` overflow
+  // (keyed by group) or a per-icon right-click context menu (keyed by app).
+  const [overflowKey, setOverflowKey] = useState<string | null>(null);
+  const [ctxApp, setCtxApp] = useState<AppType | null>(null);
+
+  // Dismiss either popover on any outside press or Escape. The toggles that
+  // open them stop propagation, so opening never immediately re-closes.
+  useEffect(() => {
+    if (!overflowKey && !ctxApp) return;
+    const dismiss = () => {
+      setOverflowKey(null);
+      setCtxApp(null);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') dismiss();
+    };
+    window.addEventListener('mousedown', dismiss);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('mousedown', dismiss);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [overflowKey, ctxApp]);
 
   // What the previous owner's hooks are currently holding open. Only one chip:
   // the status cluster is already three readouts wide, and a live trace freeze
@@ -175,7 +205,16 @@ export function Taskbar() {
     });
   };
 
-  // Scroll-wheel cycling over the window strip. Down = next, up = previous.
+  const stateOf = (app: AppType): AppWindowState => {
+    const win = windows.find((w) => w.app === app);
+    return {
+      isOpen: !!win && !win.minimized,
+      isActive: !!win && !win.minimized && activeApp === win.id,
+      isMinimized: !!win && win.minimized,
+    };
+  };
+
+  // Scroll-wheel cycling over the rail / centre. Down = next, up = previous.
   const cycleWindows = (forward: boolean) => {
     const visible = windows.filter((w) => !w.minimized);
     if (visible.length < 2) return;
@@ -189,15 +228,105 @@ export function Taskbar() {
       focusWindow(next.id);
     }
   };
+  const onWheelCycle = (e: React.WheelEvent) => {
+    if (e.deltaY === 0) return;
+    cycleWindows(e.deltaY > 0);
+  };
 
-  // Past five open windows, titles truncate to unreadable stubs
-  // ("> darkm…", "> gat…"). Beyond that threshold the strip switches to
-  // compact chips carrying just the app tag, with the full title in the
-  // tooltip — legible at any count.
-  const compactStrip = windows.length > 5;
+  const activeTitle = windows.find(
+    (w) => w.id === activeApp && !w.minimized,
+  )?.title;
 
   const badgeFor = (app: AppType): number =>
     app === 'mail' ? unreadMail : app === 'notifications' ? unreadNotices : 0;
+
+  const launch = (app: AppType) => {
+    SoundEngine.uiClick();
+    toggleAppFromLauncher(app);
+  };
+
+  const openContext = (app: AppType, e: React.MouseEvent) => {
+    // Right-click only makes sense for a window that exists — otherwise the
+    // menu would offer nothing to focus, minimize or close.
+    if (!windows.some((w) => w.app === app)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    setOverflowKey(null);
+    setCtxApp((cur) => (cur === app ? null : app));
+  };
+
+  const runOn =
+    (app: AppType, fn: (id: string) => void) => () => {
+      const win = windows.find((w) => w.app === app);
+      if (win) {
+        SoundEngine.uiClick();
+        fn(win.id);
+      }
+      setCtxApp(null);
+    };
+
+  // ── One launcher tile. A *called* render function, NOT a nested component:
+  // Taskbar re-renders every clock tick, and a component defined in-render gets
+  // a fresh identity each time, so React would unmount/remount every tile a few
+  // times a second — which flickered the hover, killed the native tooltip
+  // (it never reached its show delay) and dropped clicks that landed mid-remount.
+  // Inlining the JSX keeps the DOM stable across ticks.
+  const renderTile = (entry: AppEntry, tint: string) => {
+    const { isOpen, isActive, isMinimized } = stateOf(entry.app);
+    const badge = badgeFor(entry.app);
+    return (
+      <div key={entry.app} className="relative">
+        <button
+          type="button"
+          title={entry.label}
+          aria-label={entry.label}
+          aria-pressed={isOpen}
+          onClick={(e) => {
+            e.stopPropagation();
+            launch(entry.app);
+          }}
+          onContextMenu={(e) => openContext(entry.app, e)}
+          className={[
+            'relative w-[26px] h-[24px] flex items-center justify-center border transition-colors',
+            // The focused app is a SOLID block — the one state you must be
+            // able to read from the corner of your eye.
+            isActive
+              ? 'border-primary bg-primary text-background'
+              : isOpen
+                ? 'border-primary text-primary bg-primary-ghost/25'
+                : isMinimized
+                  ? `border-primary/45 ${tint} hover:text-primary hover:border-primary`
+                  : `border-border ${tint} hover:text-primary hover:border-primary hover:bg-surface`,
+          ].join(' ')}
+        >
+          <Icon name={entry.icon} size={17} />
+          {badge > 0 && (
+            <span
+              className="absolute -top-[3px] -right-[3px] min-w-[11px] h-[11px] px-[2px] flex items-center justify-center text-[8px] font-bold leading-none bg-accent text-background tabular-nums"
+              title={`${badge} unread`}
+            >
+              {badge > 9 ? '9+' : badge}
+            </span>
+          )}
+          {/* Open-window tick under the tile — survives the active fill. */}
+          {isOpen && !isActive && (
+            <span
+              aria-hidden
+              className="absolute bottom-[-1px] left-1/2 -translate-x-1/2 w-2 h-[2px] bg-primary"
+            />
+          )}
+        </button>
+        {ctxApp === entry.app && (
+          <WindowContextMenu
+            state={stateOf(entry.app)}
+            onFocus={runOn(entry.app, focusWindow)}
+            onMinimize={runOn(entry.app, minimizeWindow)}
+            onClose={runOn(entry.app, closeWindow)}
+          />
+        )}
+      </div>
+    );
+  };
 
   return (
     <div
@@ -214,117 +343,70 @@ export function Taskbar() {
         PHANTOM<span className="text-primary-ghost">//</span>NODE
       </div>
 
-      {/* ── Launcher rail, grouped ─────────────────────────────────────── */}
-      <div className="flex items-stretch">
-        {GROUPS.map((group) => (
-          <div
-            key={group.key}
-            className="flex items-center gap-[3px] px-2.5 border-l border-border first:border-l-0"
-            style={{ borderLeftStyle: 'solid' }}
-          >
-            <span
-              className="type-micro text-muted tracking-[0.2em] pr-1 select-none hidden xl:inline"
-              aria-hidden
-            >
-              {group.label}
-            </span>
-            {group.apps.map(({ app, icon, label }) => {
-              const win = windows.find((w) => w.app === app);
-              const isActive = !!win && !win.minimized && activeApp === win.id;
-              const isOpen = !!win && !win.minimized;
-              const isMinimized = !!win && win.minimized;
-              const badge = badgeFor(app);
-              return (
-                <button
-                  key={app}
-                  type="button"
-                  title={label}
-                  aria-label={label}
-                  aria-pressed={isOpen}
-                  onClick={() => {
-                    SoundEngine.uiClick();
-                    toggleAppFromLauncher(app);
-                  }}
-                  className={[
-                    'relative w-[26px] h-[24px] flex items-center justify-center border transition-colors',
-                    // The focused app is a SOLID block — the one state you must
-                    // be able to read from the corner of your eye.
-                    isActive
-                      ? 'border-primary bg-primary text-background'
-                      : isOpen
-                        ? 'border-primary text-primary bg-primary-ghost/25'
-                        : isMinimized
-                          ? `border-primary/45 ${group.tint} hover:text-primary hover:border-primary`
-                          : `border-border ${group.tint} hover:text-primary hover:border-primary hover:bg-surface`,
-                  ].join(' ')}
-                >
-                  <Icon name={icon} size={17} />
-                  {badge > 0 && (
-                    <span
-                      className="absolute -top-[3px] -right-[3px] min-w-[11px] h-[11px] px-[2px] flex items-center justify-center text-[8px] font-bold leading-none bg-accent text-background tabular-nums"
-                      title={`${badge} unread`}
-                    >
-                      {badge > 9 ? '9+' : badge}
-                    </span>
-                  )}
-                  {/* Open-window tick under the tile — survives the active fill. */}
-                  {isOpen && !isActive && (
-                    <span
-                      aria-hidden
-                      className="absolute bottom-[-1px] left-1/2 -translate-x-1/2 w-2 h-[2px] bg-primary"
-                    />
-                  )}
-                </button>
-              );
-            })}
-          </div>
-        ))}
-      </div>
-
-      {/* ── Open-window strip ──────────────────────────────────────────── */}
-      <div
-        className="flex-1 flex items-center gap-1 overflow-hidden px-2 min-w-0 border-l border-border"
-        title="Scroll to cycle windows"
-        onWheel={(e) => {
-          if (e.deltaY === 0) return;
-          e.preventDefault();
-          cycleWindows(e.deltaY > 0);
-        }}
-      >
-        {windows.map((w) => {
-          const isActive = activeApp === w.id && !w.minimized;
+      {/* ── Launcher rail, grouped — the single source of truth for windows ── */}
+      <div className="flex items-stretch" onWheel={onWheelCycle}>
+        {GROUPS.map((group) => {
+          const cut = group.primaryCount ?? group.apps.length;
+          const primary = group.apps.slice(0, cut);
+          const overflow = group.apps.slice(cut);
           return (
-            <button
-              key={w.id}
-              type="button"
-              onClick={() => toggleMinimize(w.id)}
-              className={[
-                'h-[22px] border text-[10px] tracking-wider flex items-center gap-1 flex-shrink-0 transition-colors',
-                compactStrip ? 'px-1.5' : 'px-2 max-w-[170px]',
-                isActive
-                  ? 'border-primary text-primary bg-primary-ghost/30'
-                  : w.minimized
-                    ? 'border-border text-muted hover:text-primary hover:border-primary'
-                    : 'border-border text-text hover:text-primary hover:border-primary',
-              ].join(' ')}
-              title={w.minimized ? `${w.title} (minimized)` : w.title}
+            <div
+              key={group.key}
+              className="flex items-center gap-[3px] px-2.5 border-l border-border first:border-l-0"
+              style={{ borderLeftStyle: 'solid' }}
             >
               <span
-                className={
-                  w.minimized ? 'text-muted' : isActive ? 'text-primary' : 'text-primary-dim'
-                }
+                className="type-micro text-muted tracking-[0.2em] pr-1 select-none hidden xl:inline"
                 aria-hidden
               >
-                {w.minimized ? '·' : '▸'}
+                {group.label}
               </span>
-              {compactStrip ? (
-                <span className="tracking-[0.1em]">{APP_CODE[w.app]}</span>
-              ) : (
-                <span className="truncate">{w.title}</span>
+              {primary.map((entry) => renderTile(entry, group.tint))}
+              {overflow.length > 0 && (
+                <OverflowButton
+                  open={overflowKey === group.key}
+                  tint={group.tint}
+                  entries={overflow}
+                  stateOf={stateOf}
+                  badgeFor={badgeFor}
+                  onToggle={(e) => {
+                    e.stopPropagation();
+                    SoundEngine.uiClick();
+                    setCtxApp(null);
+                    setOverflowKey((k) => (k === group.key ? null : group.key));
+                  }}
+                  onPick={(app) => {
+                    launch(app);
+                    setOverflowKey(null);
+                  }}
+                />
               )}
-            </button>
+            </div>
           );
         })}
+      </div>
+
+      {/* ── Centre: what has focus, plus the scroll-to-cycle target ─────────
+          The old strip listed every open window (which the rail already shows);
+          this keeps only its one non-redundant signal — the focused window's
+          human-readable title — and fills the gap with purpose. */}
+      <div
+        className="flex-1 flex items-center justify-center min-w-0 px-3 h-full select-none"
+        onWheel={onWheelCycle}
+        title={
+          windows.filter((w) => !w.minimized).length > 1
+            ? 'Scroll to cycle windows'
+            : undefined
+        }
+      >
+        {activeTitle && (
+          <span className="flex items-center gap-1.5 min-w-0 text-[10px] tracking-[0.14em] text-muted">
+            <span className="text-primary-dim" aria-hidden>
+              ▸
+            </span>
+            <span className="truncate uppercase">{activeTitle}</span>
+          </span>
+        )}
       </div>
 
       {/* ── Transport + system toggles ─────────────────────────────────── */}
@@ -461,6 +543,183 @@ export function Taskbar() {
         </span>
       </div>
     </div>
+  );
+}
+
+/**
+ * The trailing `⋯` tile that folds a group's overflow apps into an upward
+ * popover. Carries the same open / active tell as a real tile — a tick when
+ * something inside is open, a solid fill when the focused window lives in here
+ * — so folding an app away never hides that it is running.
+ */
+function OverflowButton({
+  open,
+  tint,
+  entries,
+  stateOf,
+  badgeFor,
+  onToggle,
+  onPick,
+}: {
+  open: boolean;
+  tint: string;
+  entries: AppEntry[];
+  stateOf: (app: AppType) => AppWindowState;
+  badgeFor: (app: AppType) => number;
+  onToggle: (e: React.MouseEvent) => void;
+  onPick: (app: AppType) => void;
+}) {
+  const states = entries.map((e) => stateOf(e.app));
+  const anyActive = states.some((s) => s.isActive);
+  const anyOpen = states.some((s) => s.isOpen || s.isMinimized);
+  const badgeTotal = entries.reduce((n, e) => n + badgeFor(e.app), 0);
+  return (
+    <div className="relative">
+      <button
+        type="button"
+        title="More"
+        aria-label="More apps"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onClick={onToggle}
+        onMouseDown={(e) => e.stopPropagation()}
+        onContextMenu={(e) => e.preventDefault()}
+        className={[
+          'relative w-[26px] h-[24px] flex items-center justify-center border text-[15px] leading-none transition-colors',
+          open || anyActive
+            ? 'border-primary bg-primary text-background'
+            : anyOpen
+              ? 'border-primary text-primary bg-primary-ghost/25'
+              : `border-border ${tint} hover:text-primary hover:border-primary hover:bg-surface`,
+        ].join(' ')}
+      >
+        <span className="-mt-[6px] tracking-[0.05em]">⋯</span>
+        {badgeTotal > 0 && (
+          <span
+            className="absolute -top-[3px] -right-[3px] min-w-[11px] h-[11px] px-[2px] flex items-center justify-center text-[8px] font-bold leading-none bg-accent text-background tabular-nums"
+            title={`${badgeTotal} unread`}
+          >
+            {badgeTotal > 9 ? '9+' : badgeTotal}
+          </span>
+        )}
+        {!open && anyOpen && !anyActive && (
+          <span
+            aria-hidden
+            className="absolute bottom-[-1px] left-1/2 -translate-x-1/2 w-2 h-[2px] bg-primary"
+          />
+        )}
+      </button>
+      {open && (
+        <div
+          role="menu"
+          className="elev-pop absolute bottom-[calc(100%+7px)] left-1/2 -translate-x-1/2 z-[10001] min-w-[196px] bg-surface-raised border border-border-hot py-1"
+          onMouseDown={(e) => e.stopPropagation()}
+        >
+          {entries.map((entry) => {
+            const { isOpen, isActive, isMinimized } = stateOf(entry.app);
+            const badge = badgeFor(entry.app);
+            return (
+              <button
+                key={entry.app}
+                type="button"
+                role="menuitem"
+                onClick={() => onPick(entry.app)}
+                className={[
+                  'w-full flex items-center gap-2.5 px-3 h-8 text-left transition-colors',
+                  isActive
+                    ? 'text-primary bg-primary-ghost/30'
+                    : isOpen
+                      ? 'text-primary hover:bg-surface'
+                      : isMinimized
+                        ? 'text-text hover:bg-surface hover:text-primary'
+                        : 'text-muted hover:bg-surface hover:text-primary',
+                ].join(' ')}
+              >
+                <Icon name={entry.icon} size={16} />
+                <span className="flex-1 text-[11px] tracking-wide truncate">
+                  {entry.label}
+                </span>
+                {badge > 0 && (
+                  <span className="min-w-[14px] h-[14px] px-1 flex items-center justify-center text-[8px] font-bold leading-none bg-accent text-background tabular-nums">
+                    {badge > 9 ? '9+' : badge}
+                  </span>
+                )}
+                {isOpen && !isActive && (
+                  <span aria-hidden className="w-1.5 h-1.5 bg-primary" />
+                )}
+                {isMinimized && (
+                  <span aria-hidden className="text-muted text-[9px]">
+                    ▽
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Right-click menu for a launcher tile whose app has a window. Gives the rail
+ * the one verb it otherwise can't reach — Close — plus explicit Focus /
+ * Minimize, and closes a *minimized* window without first restoring it (which
+ * was impossible before: the only close affordance was the window's own ×).
+ */
+function WindowContextMenu({
+  state,
+  onFocus,
+  onMinimize,
+  onClose,
+}: {
+  state: AppWindowState;
+  onFocus: () => void;
+  onMinimize: () => void;
+  onClose: () => void;
+}) {
+  return (
+    <div
+      role="menu"
+      className="elev-pop absolute bottom-[calc(100%+7px)] left-0 z-[10001] min-w-[150px] bg-surface-raised border border-border-hot py-1"
+      onMouseDown={(e) => e.stopPropagation()}
+    >
+      {!state.isActive && (
+        <MenuRow
+          label={state.isMinimized ? 'Restore' : 'Focus'}
+          onClick={onFocus}
+        />
+      )}
+      {!state.isMinimized && <MenuRow label="Minimize" onClick={onMinimize} />}
+      <div className="my-1 border-t border-border" />
+      <MenuRow label="Close" tone="danger" onClick={onClose} />
+    </div>
+  );
+}
+
+function MenuRow({
+  label,
+  onClick,
+  tone = 'idle',
+}: {
+  label: string;
+  onClick: () => void;
+  tone?: 'idle' | 'danger';
+}) {
+  return (
+    <button
+      type="button"
+      role="menuitem"
+      onClick={onClick}
+      className={[
+        'w-full text-left px-3 h-7 flex items-center text-[11px] tracking-wide transition-colors',
+        tone === 'danger'
+          ? 'text-muted hover:bg-danger/15 hover:text-danger'
+          : 'text-text hover:bg-surface hover:text-primary',
+      ].join(' ')}
+    >
+      {label}
+    </button>
   );
 }
 

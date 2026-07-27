@@ -7,6 +7,7 @@ import type {
   MissionType,
   NewsItem,
   PlayerIdentity,
+  WindowRect,
   WindowState,
 } from '../types/game';
 import type { Lead } from '../types/lead';
@@ -56,6 +57,13 @@ interface GameState {
   credits: number;
   identity: PlayerIdentity;
   windows: WindowState[];
+  /**
+   * Last-used geometry per app. Written whenever a window is moved or resized,
+   * and read by `openWindow` when a launcher-opened app has no explicit
+   * geometry — so closing and reopening an app keeps the size/position you
+   * left it at. Persisted with the save, so it survives a reload (per game).
+   */
+  windowPrefs: Partial<Record<AppType, WindowRect>>;
   activeApp: string | null;
   missions: Mission[];
   activeMission: Mission | null;
@@ -280,30 +288,53 @@ const CHROME_BOTTOM = 44;
  * cascade centres itself on any resolution rather than anchoring to a hardcoded
  * 120/80 that only made sense at the 1600×900 design reference.
  */
+/** Zoom-corrected viewport in layout px, or null when there is no DOM (SSR/tests). */
+function viewport(): { vw: number; vh: number } | null {
+  if (typeof window === 'undefined') return null;
+  const zoomRaw = parseFloat(
+    getComputedStyle(document.documentElement).zoom || '1',
+  );
+  const zoom = Number.isFinite(zoomRaw) && zoomRaw > 0 ? zoomRaw : 1;
+  return { vw: window.innerWidth / zoom, vh: window.innerHeight / zoom };
+}
+
+/**
+ * Clamp a desired top-left so the window lands on screen and its title bar
+ * stays draggable — used both by the cascade and by remembered `windowPrefs`
+ * coordinates, which may have been saved at a larger viewport than the current.
+ */
+function clampOrigin(
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+): { x: number; y: number } {
+  const vp = viewport();
+  if (!vp) return { x, y };
+  const { vw, vh } = vp;
+  return {
+    x: Math.max(8, Math.min(vw - width - 8, x)),
+    y: Math.max(
+      CHROME_TOP,
+      Math.min(vh - CHROME_BOTTOM - Math.min(height, 120), y),
+    ),
+  };
+}
+
 function cascadeOrigin(
   width: number,
   height: number,
   step: number,
 ): { x: number; y: number } {
-  if (typeof window === 'undefined') return { x: 120 + step, y: 80 + step };
-  const zoomRaw = parseFloat(
-    getComputedStyle(document.documentElement).zoom || '1',
-  );
-  const zoom = Number.isFinite(zoomRaw) && zoomRaw > 0 ? zoomRaw : 1;
-  const vw = window.innerWidth / zoom;
-  const vh = window.innerHeight / zoom;
+  const vp = viewport();
+  if (!vp) return { x: 120 + step, y: 80 + step };
+  const { vw, vh } = vp;
   // Start from a point that leaves room for the whole cascade run, then clamp
   // so an oversized window still lands fully on screen.
   const spread = CASCADE_STEP * CASCADE_WRAP;
   const baseX = Math.max(16, (vw - width - spread) / 2);
   const baseY = Math.max(CHROME_TOP, (vh - height - spread) / 2);
-  return {
-    x: Math.max(8, Math.min(vw - width - 8, baseX + step)),
-    y: Math.max(
-      CHROME_TOP,
-      Math.min(vh - CHROME_BOTTOM - Math.min(height, 120), baseY + step),
-    ),
-  };
+  return clampOrigin(baseX + step, baseY + step, width, height);
 }
 
 export const useGameStore = create<GameState>((set, get) => ({
@@ -311,6 +342,7 @@ export const useGameStore = create<GameState>((set, get) => ({
   credits: 5000,
   identity: DEFAULT_IDENTITY,
   windows: [],
+  windowPrefs: {},
   activeApp: null,
   missions: MISSIONS.map((m) => ({ ...m })),
   activeMission: null,
@@ -612,8 +644,12 @@ export const useGameStore = create<GameState>((set, get) => ({
       return id;
     }
     const defaults = APP_DEFAULT_SIZE[app];
-    const width = opts?.width ?? defaults.width;
-    const height = opts?.height ?? defaults.height;
+    // Remembered geometry (from the last time this app was moved/resized) wins
+    // over the default, but an explicit caller (e.g. the boot cockpit) still
+    // wins over the remembered one.
+    const pref = get().windowPrefs[app];
+    const width = opts?.width ?? pref?.width ?? defaults.width;
+    const height = opts?.height ?? pref?.height ?? defaults.height;
     // Cascade: without an offset every launcher-opened app lands on the exact
     // same coordinates, so opening a fourth app looks like nothing happened —
     // it is buried under the third. Step down-right per open window, wrapping
@@ -621,12 +657,17 @@ export const useGameStore = create<GameState>((set, get) => ({
     const openCount = get().windows.filter((w) => !w.minimized).length;
     const step = CASCADE_STEP * (openCount % CASCADE_WRAP);
     const cascade = cascadeOrigin(width, height, step);
+    // A remembered position is clamped to the current viewport in case it was
+    // saved on a bigger screen; falls back to the cascade when there is none.
+    const prefOrigin = pref
+      ? clampOrigin(pref.x, pref.y, width, height)
+      : undefined;
     const newWin: WindowState = {
       id,
       title,
       app,
-      x: opts?.x ?? cascade.x,
-      y: opts?.y ?? cascade.y,
+      x: opts?.x ?? prefOrigin?.x ?? cascade.x,
+      y: opts?.y ?? prefOrigin?.y ?? cascade.y,
       width,
       height,
       zIndex: ++Z_SEQ,
@@ -671,22 +712,35 @@ export const useGameStore = create<GameState>((set, get) => ({
   },
 
   moveWindow: (id, x, y) =>
-    set((s) => ({
-      windows: s.windows.map((w) => (w.id === id ? { ...w, x, y } : w)),
-    })),
+    set((s) => {
+      const win = s.windows.find((w) => w.id === id);
+      if (!win) return s;
+      return {
+        windows: s.windows.map((w) => (w.id === id ? { ...w, x, y } : w)),
+        // Remember this app's geometry so a later reopen restores it.
+        windowPrefs: {
+          ...s.windowPrefs,
+          [win.app]: { x, y, width: win.width, height: win.height },
+        },
+      };
+    }),
 
   resizeWindow: (id, width, height) =>
-    set((s) => ({
-      windows: s.windows.map((w) =>
-        w.id === id
-          ? {
-              ...w,
-              width: Math.max(280, width),
-              height: Math.max(160, height),
-            }
-          : w,
-      ),
-    })),
+    set((s) => {
+      const win = s.windows.find((w) => w.id === id);
+      if (!win) return s;
+      const w2 = Math.max(280, width);
+      const h2 = Math.max(160, height);
+      return {
+        windows: s.windows.map((w) =>
+          w.id === id ? { ...w, width: w2, height: h2 } : w,
+        ),
+        windowPrefs: {
+          ...s.windowPrefs,
+          [win.app]: { x: win.x, y: win.y, width: w2, height: h2 },
+        },
+      };
+    }),
 
   isAppOpen: (app) =>
     get().windows.some((w) => w.app === app && !w.minimized),
@@ -1387,6 +1441,9 @@ export const useGameStore = create<GameState>((set, get) => ({
       credits: 5000,
       identity: { ...DEFAULT_IDENTITY },
       windows: [],
+      // A fresh identity starts with the stock layout — window prefs are the
+      // outgoing run's habits, not this one's.
+      windowPrefs: {},
       activeApp: null,
       missions: MISSIONS.map((m) => ({ ...m })),
       activeMission: null,
