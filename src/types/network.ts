@@ -45,7 +45,28 @@ export interface LogEntry {
    * recovers the true origin. See LogEngine.traceLog.
    */
   overwritten?: boolean;
+  /**
+   * WHAT KIND of hole the scrub left, when this footprint has been scrubbed.
+   *
+   * Uplink's LogDeleter ladder changed the evidence rather than the clock: v1
+   * emptied the log and left the row, v2 left "a distinctive blank space", v3
+   * wrote somebody else's legitimate log over yours, v4 closed the gap
+   * ("impossible to detect"). Ours differed only in speed. Set at scrub time
+   * from the scrubber's version — see `LogEngine.evidenceFor`.
+   *
+   * Absent on a footprint that has never been scrubbed, and on pre-ladder saves
+   * (which read as the kind whose recovery threshold is the historical one, so
+   * an existing save behaves exactly as it did).
+   */
+  evidence?: EvidenceKind;
 }
+
+/**
+ * The four grades of scrubbed footprint, weakest first. Two things follow from
+ * the kind: which pursuer rank can recover the trail out of it, and whether a
+ * host can still notice that something was tampered with.
+ */
+export type EvidenceKind = 'emptied' | 'blanked' | 'closed' | 'sealed';
 
 import type { Sector } from './sector';
 import type { SentinelState } from '../engine/SentinelEngine';

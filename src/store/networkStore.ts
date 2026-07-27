@@ -15,6 +15,7 @@ import {
 } from '../data/servers';
 import { NPC_COLORS, NPC_HANDLES } from '../data/npc';
 import { TraceEngine } from '../engine/TraceEngine';
+import { RequirementsEngine } from '../engine/RequirementsEngine';
 import {
   SentinelEngine,
   SURGE_MULT,
@@ -1747,9 +1748,7 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
     const due = servers.some((s) =>
       s.logs.some(
         (l) =>
-          l.player &&
-          !l.deleted &&
-          !l.noticed &&
+          LogEngine.stillNoticeable(l) &&
           l.noticeAtTick !== undefined &&
           currentTick >= l.noticeAtTick,
       ),
@@ -1765,13 +1764,17 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
       let hostNoticed = false;
       const logs = s.logs.map((l) => {
         if (
-          l.player &&
-          !l.deleted &&
-          !l.noticed &&
+          LogEngine.stillNoticeable(l) &&
           l.noticeAtTick !== undefined &&
           currentTick >= l.noticeAtTick
         ) {
-          heatGained += LogEngine.heatFor(l.severity ?? 0);
+          // A cheap scrub left a gap rather than nothing: the host still spots
+          // that its records were touched, at a fraction of the cost of an
+          // untouched print. The top two rungs never reach here at all.
+          const anomaly = !!l.deleted;
+          const weight =
+            (l.severity ?? 0) * (anomaly ? LogEngine.ANOMALY_SEVERITY_MULT : 1);
+          heatGained += LogEngine.heatFor(weight);
           hostNoticed = true;
           freshlyNoticed.push({ server: s, log: l });
           return { ...l, noticed: true };
@@ -1907,14 +1910,31 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
   },
 
   scrubServerLogs: (serverId) => {
+    // WHAT KIND of hole you leave is decided by the scrubber you own — Uplink's
+    // ladder changed the evidence, not the clock. Read from owned+runnable
+    // rather than the session loadout: the LogViewer reconnect happens outside a
+    // hack, where there is no loadout to consult.
+    const hw = usePlayerStore.getState().hardware;
+    const best = [...usePlayerStore.getState().software]
+      .filter((t) => t.category === 'log_deleter' && RequirementsEngine.canRun(t, hw))
+      .sort((a, b) => b.version - a.version)[0];
+    const kind = LogEngine.evidenceFor(best?.version);
     set((s) => ({
       servers: s.servers.map((srv) =>
         srv.id === serverId
           ? {
               ...srv,
-              logs: srv.logs.map((l) =>
-                l.player && !l.deleted ? { ...l, deleted: true } : l,
-              ),
+              logs: srv.logs.map((l) => {
+                if (!l.player) return l;
+                // A fresh print gets scrubbed; an already-scrubbed one is
+                // UPGRADED if the current tool is better, so buying v4 is a
+                // reason to go back and tidy up early, sloppy work.
+                if (!l.deleted) {
+                  return { ...l, deleted: true, evidence: kind };
+                }
+                const better = LogEngine.bestEvidence(l.evidence, kind);
+                return better === l.evidence ? l : { ...l, evidence: better };
+              }),
             }
           : srv,
       ),

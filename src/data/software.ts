@@ -108,7 +108,8 @@ export const SOFTWARE_CATALOG: Software[] = [
     category: 'log_deleter',
     cpuCost: 1,
     price: 500,
-    description: 'Manual log entry removal.',
+    description:
+      'Wipes the contents of a log entry and leaves the row behind. Any pursuer worth the name reads what is missing — the cheapest cleanup there is, and it barely counts as one.',
   },
   {
     id: 'log-2',
@@ -117,7 +118,8 @@ export const SOFTWARE_CATALOG: Software[] = [
     category: 'log_deleter',
     cpuCost: 1,
     price: 1500,
-    description: 'Cleans logs 2x faster.',
+    description:
+      'Removes the entry and leaves a blank space where it was. Obviously deliberate, and a good pursuer recovers what stood there. Twice the scrub speed.',
   },
   {
     id: 'log-3',
@@ -126,7 +128,8 @@ export const SOFTWARE_CATALOG: Software[] = [
     category: 'log_deleter',
     cpuCost: 2,
     price: 3000,
-    description: 'Cleans logs 3x faster with rollback.',
+    description:
+      'Closes the gap and renumbers the records around it. Nothing looks out of place, and only an elite pursuer finds the seam. Three times the scrub speed.',
   },
   {
     id: 'log-4',
@@ -136,7 +139,8 @@ export const SOFTWARE_CATALOG: Software[] = [
     cpuCost: 2,
     ramCost: 8,
     price: 5600,
-    description: 'Cleans logs 4x faster, hides metadata.',
+    description:
+      'Closes the gap and re-times the surrounding entries to match. There is nothing left to find, by anyone. Four times the scrub speed.',
   },
   // Log Forge — premium: overwrite a footprint's source instead of deleting it.
   // A plain delete is undeleted by an elite (high-heat) pursuer; an overwritten
