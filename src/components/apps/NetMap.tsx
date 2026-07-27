@@ -367,13 +367,22 @@ export function NetMap() {
   // ring by accumulating only *active* (unpaused) time — the effect is torn
   // down whenever the game is paused, so the probe freezes with the clock and
   // resumes without swallowing the paused interval.
+  //
+  // The delta is scaled by the live game speed on each tick. `advanceProbe`
+  // measures against `durationTicks * 500`, which is the wall-clock budget at
+  // 1× — at 2× / 4× the tick-based completer (`tickProbe`) yanks the probe off
+  // in half / a quarter of that time, so without the multiplier the visual
+  // ring never got past 50% / 25% of its arc. Reading speed via getState()
+  // inside the interval is intentional: an in-flight speed change picks up on
+  // the next 120ms beat rather than tearing the effect down and restarting it.
   const advanceProbe = useNetworkStore((s) => s.advanceProbe);
   useEffect(() => {
     if (!probe || isPaused) return;
     let last = Date.now();
     const id = window.setInterval(() => {
       const now = Date.now();
-      advanceProbe(now - last);
+      const speed = useGameStore.getState().clock.speed;
+      advanceProbe((now - last) * speed);
       last = now;
     }, 120);
     return () => window.clearInterval(id);
