@@ -7,6 +7,8 @@ import type { SystemImage } from '../types/cold';
 import type { AppType } from '../types/game';
 import { ColdEngine, COLD_JOB_CAP } from './ColdEngine';
 import { FileSystemEngine } from './FileSystemEngine';
+import { PingEngine } from './PingEngine';
+import type { PingLine } from './PingEngine';
 import { RequirementsEngine } from './RequirementsEngine';
 import { IntelEngine } from './IntelEngine';
 import { SentinelEngine } from './SentinelEngine';
@@ -86,6 +88,15 @@ export interface ShellResult {
    * so this module still writes to nothing but its own return value.
    */
   fx?: FxCueId;
+  /**
+   * Milliseconds to wait before each line appears, for a cue that reveals a
+   * transcript one line at a time (`ping_stream`). Aligned with `lines`.
+   *
+   * The engine owns this rather than the terminal because the pacing has to
+   * agree with the numbers inside the text — a ping whose gaps are a fixed
+   * script is quoting one latency and performing another.
+   */
+  streamGaps?: number[];
   /**
    * Cold-approach side effects. The shell stays pure — it reports what the
    * command *was* and what it exposed, and the caller charges the noise, banks
@@ -460,6 +471,104 @@ function resolveHost(
   );
 }
 
+/**
+ * `ping` — a real diagnostic, and exactly one address where it is not.
+ *
+ * For most of this project's life the reverse was true: `ping` was an easter
+ * egg wearing a command, and it fired on every argument, so asking an ordinary
+ * question got you a punchline you could not tell apart from the tool. The
+ * measurement lives in `PingEngine` (pure); this adapter reads the world,
+ * chooses the tone, and owns the one branch that is a joke.
+ *
+ * Nothing here charges trace, heat or a footprint, and nothing here discovers
+ * anything. Those are absences by design, not oversights — see PingEngine.
+ */
+function runPing(
+  args: string[],
+  net: ReturnType<typeof useNetworkStore.getState>,
+): ShellResult {
+  const verdict = PingEngine.classify(args, {
+    servers: net.servers,
+    discoveredIds: net.discoveredServerIds,
+    worldSeed: net.worldSeed,
+  });
+  const head = PingEngine.transcript(verdict);
+
+  // A usage or lookup failure is one line and has nothing to pace.
+  if (verdict.kind === 'usage' || verdict.kind === 'unknown') {
+    return { lines: head.map((l) => line(l.text, 'danger')) };
+  }
+
+  if (verdict.kind !== 'special') {
+    return {
+      // Terminal-scoped: replies arrive one at a time, because that is what a
+      // ping IS. The gaps come from the measurement, so the pacing and the
+      // numbers in the text are the same statement.
+      fx: 'ping_stream',
+      streamGaps: PingEngine.streamGaps(head),
+      lines: head.map((l) => line(l.text, l.ms !== undefined ? 'default' : 'muted')),
+    };
+  }
+
+  return ghostReply(verdict.address, verdict.eggId, head);
+}
+
+/**
+ * The loopback answer.
+ *
+ * Loopback is the address that means *this machine*: by definition nothing
+ * else can reach it, which is why it is the right and only home for a reply
+ * that never travelled. The joke used to fire on every ping and therefore was
+ * not a discovery at all.
+ */
+function ghostReply(address: string, eggId: string, head: PingLine[]): ShellResult {
+  const { note } = land(eggId);
+  // Read fresh: `net` was captured before `land` set the mark, and zustand
+  // hands `set` a new state object, so an outer snapshot is the stale previous
+  // value (usually null). The ttl=0 line quotes this IP.
+  const echo = useNetworkStore.getState().mapMark;
+
+  const paced: PingLine[] = [
+    ...head,
+    { text: `64 bytes from ${address}: icmp_seq=1 ttl=64  time=0.0 ms`, ms: 20 },
+    { text: `64 bytes from ${address}: icmp_seq=2 ttl=64  time=0.0 ms`, ms: 20 },
+    { text: `64 bytes from ${address}: icmp_seq=3 ttl=64  time=0.0 ms`, ms: 20 },
+    // The one that pops: same transcript, different `from`, and a hop count
+    // that says it crossed nothing to get here.
+    { text: `64 bytes from ${echo?.ip ?? address}: icmp_seq=4 ttl=0   time=0.0 ms`, ms: 300 },
+    { text: '' },
+    { text: `--- ${address} ping statistics ---` },
+    // Four out, five back. The count is the tell, stated in the one place a
+    // player checks without being told to.
+    { text: '4 packets transmitted, 5 received' },
+    { text: '' },
+    { text: 'loopback is the address that means this machine.' },
+    { text: 'nothing else can reach it. something did.' },
+    { text: 'a hop count of zero means it never travelled.' },
+    { text: 'it was already here.' },
+  ];
+
+  const tone = (t: string): ShellTone => {
+    if (t.startsWith('PING') || t.startsWith('---') || t.includes('packets transmitted')) {
+      return 'muted';
+    }
+    return t.includes('ttl=0 ') || !t.startsWith('64 bytes') ? 'egg' : 'muted';
+  };
+
+  // The landed note rides along as paced lines rather than being appended
+  // afterwards, so `streamGaps` stays aligned with `lines` one-to-one.
+  const lines: ShellLine[] = [
+    ...paced.map((l) => line(l.text, tone(l.text))),
+    ...noteLines(note),
+  ];
+  const gaps = PingEngine.streamGaps([
+    ...paced,
+    ...noteLines(note).map((l): PingLine => ({ text: l.text })),
+  ]);
+
+  return { fx: 'ping_stream', streamGaps: gaps, lines };
+}
+
 function runGateway(cmd: string, args: string[]): ShellResult {
   const g = useGameStore.getState();
   const p = usePlayerStore.getState();
@@ -483,6 +592,7 @@ function runGateway(cmd: string, args: string[]): ShellResult {
           line('  upgrade <axis>    cpu · ram · modem · gpu · scanner · sensor · encryption'),
           line('route & recon', 'accent'),
           line('  scan              known servers on the map'),
+          line('  ping <host|ip>    is it up, how far, how slow'),
           line('  mission list|accept <id>|drop <id>'),
           line('  bounce add|drop <host> · show · clear'),
           line('  connect [mission] start the hack on your route'),
@@ -1214,39 +1324,8 @@ function runGateway(cmd: string, args: string[]): ShellResult {
         fx,
       };
     }
-    case 'ping': {
-      const host = arg ?? 'localhost';
-      const { note } = land('ping');
-      // Read fresh: `net` was captured before `land` set the mark, and zustand
-      // hands `set` a new state object, so the outer `net.mapMark` is the stale
-      // previous value (usually null). The ttl=0 line quotes this IP.
-      const echo = useNetworkStore.getState().mapMark;
-      // Real ping reports the replying host's address in every line. The whole
-      // point of the ttl=0 line is that its `from` IP is *different* from the
-      // ones above it — pinning the four honest replies to `host` is what lets
-      // the ghost line pop.
-      return {
-        // Terminal-scoped: the lines arrive one at a time, which is the whole
-        // point of a ping. The rising latency is a build-up, and a build-up
-        // that arrives all at once is just a paragraph.
-        fx: 'ping_stream',
-        lines: [
-          line(`PING ${host} — 56 bytes`, 'muted'),
-          line(`64 bytes from ${host}: icmp_seq=1 ttl=64  time=0.4ms`, 'muted'),
-          line(`64 bytes from ${host}: icmp_seq=2 ttl=64  time=1.9ms`, 'muted'),
-          line(`64 bytes from ${host}: icmp_seq=3 ttl=64  time=17.2ms`, 'muted'),
-          line(`64 bytes from ${host}: icmp_seq=4 ttl=64  time=308.6ms`, 'muted'),
-          line(
-            `64 bytes from ${echo?.ip ?? '???.???.???.???'}: icmp_seq=5 ttl=0   time=0.0ms`,
-            'egg',
-          ),
-          line('', 'muted'),
-          line('a hop count of zero means it never travelled.', 'egg'),
-          line('it was already here.', 'egg'),
-          ...noteLines(note),
-        ],
-      };
-    }
+    case 'ping':
+      return runPing(args, net);
     case 'konami': {
       const { fx } = land('konami-word');
       return {

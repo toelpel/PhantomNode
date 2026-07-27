@@ -90,17 +90,21 @@ export const SHELL_EGGS: readonly ShellEggDef[] = [
     },
   },
   {
+    // The id is deliberately unchanged from when this fired on every `ping`:
+    // the collection records ids, so relocating the trigger must not take the
+    // find off the shelf of anybody who already had it.
     id: 'ping',
-    trigger: 'ping',
+    trigger: 'ping 127.0.0.1',
+    aliases: ['ping localhost', 'ping ::1'],
     title: 'the reply from nowhere',
-    summary: 'Latency climbs line by line, and then something answers that should not be able to.',
+    summary: 'Four echo requests to the one address nothing else can reach. Five replies come back.',
     cue: 'ping_stream',
-    discoverable: true,
+    discoverable: false,
     origin: {
       game: 'ping',
       year: 1983,
       studio: 'Mike Muuss',
-      note: 'Written in a single evening to debug a misbehaving network, and named for sonar — the author described it as measuring the time for an echo to come back off something you cannot see. He died in 2000. The program is still on every machine on earth, still doing exactly the one thing.',
+      note: 'Written in a single evening to debug a misbehaving network, and named for sonar — the author described it as measuring the time for an echo to come back off something you cannot see. He died in 2000. The program is still on every machine on earth, still doing exactly the one thing. Pointing it at 127.0.0.1 is the oldest ritual in networking: the address means *this machine*, so a reply proves only that you are alive and asking.',
     },
   },
   {

@@ -93,6 +93,8 @@ interface Entry {
   typing?: boolean;
   /** Reveal one line at a time — the `ping_stream` cue. */
   streaming?: boolean;
+  /** Per-line wait, supplied by the engine that built the transcript. */
+  gaps?: number[];
 }
 
 const BANNER: Entry = {
@@ -212,6 +214,7 @@ export function Terminal() {
         lines: res.lines,
         typing: played && res.fx === 'whois_takeover',
         streaming: played && res.fx === 'ping_stream',
+        gaps: res.streamGaps,
       },
     ]);
   };
@@ -278,7 +281,7 @@ export function Terminal() {
             {entry.typing && typing ? (
               <Typewriter lines={entry.lines} nonce={cueNonce} scrollRef={scrollRef} />
             ) : entry.streaming && streaming ? (
-              <LineFeed lines={entry.lines} nonce={cueNonce} />
+              <LineFeed lines={entry.lines} gaps={entry.gaps} nonce={cueNonce} />
             ) : (
               entry.lines.map((l, j) => (
                 <div key={j} className={TONE_CLASS[l.tone ?? 'default']}>
@@ -396,20 +399,29 @@ function Typewriter({
  * One line at a time, the way a ping actually reports.
  *
  * Not a typewriter: a ping does not type, it *replies*, and each reply lands
- * whole after a wait. The gaps are what carry the rising latency — the numbers
- * in the text say `0.4ms … 308ms`, and the pacing has to agree with them or the
- * build-up to the `ttl=0` line is a claim rather than an experience.
+ * whole after a wait. The gaps are what carry the latency — the numbers in the
+ * text quote a round trip, and the pacing has to agree with them or the reveal
+ * is a separate fiction sitting on top of the reading.
+ *
+ * Which is why the waits come from the ENGINE that built the transcript rather
+ * than from a script here: it measured them. The fallback below only covers a
+ * caller that supplies none.
  */
-function LineFeed({ lines, nonce }: { lines: ShellLine[]; nonce: number }) {
+function LineFeed({
+  lines,
+  gaps: supplied,
+  nonce,
+}: {
+  lines: ShellLine[];
+  gaps?: number[];
+  nonce: number;
+}) {
   const [shown, setShown] = useState(0);
 
   useEffect(() => {
     setShown(0);
     const timers: number[] = [];
-    // Widening gaps, matching the latencies the lines themselves quote. The
-    // last reply — the one that never travelled — lands after the longest wait
-    // of all, and then answers instantly.
-    const gaps = [120, 420, 700, 980, 1300, 340, 180, 420, 380];
+    const gaps = supplied?.length ? supplied : [120, 420, 700, 980, 1300, 340, 180, 420, 380];
     let at = 0;
     lines.forEach((_, i) => {
       at += gaps[Math.min(i, gaps.length - 1)]!;
@@ -421,7 +433,7 @@ function LineFeed({ lines, nonce }: { lines: ShellLine[]; nonce: number }) {
       );
     });
     return () => timers.forEach(clearTimeout);
-  }, [lines, nonce]);
+  }, [lines, supplied, nonce]);
 
   return (
     <>
