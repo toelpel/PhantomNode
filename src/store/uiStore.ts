@@ -1,6 +1,10 @@
 import { create } from 'zustand';
 import { SoundEngine } from '../engine/SoundEngine';
 import { Haptics } from '../engine/Haptics';
+// gameStore imports this store too — the cycle is safe because both sides only
+// reach across inside action bodies (never at module load), so the live binding
+// is resolved by call time. We read only the in-game clock, to stamp notices.
+import { useGameStore } from './gameStore';
 import {
   type GameSpeed,
   type Settings,
@@ -22,8 +26,32 @@ export interface Toast {
   ttl: number; // ms remaining
 }
 
+/**
+ * A toast, kept after it has faded. Toasts are the *transient* surface — short
+ * on purpose, so a live hack is never buried under a stack of them — but that
+ * made them unreadable if you looked away for a second. Every toast is mirrored
+ * into this session log so the Notifications app (`notifications.exe`) can hold
+ * the full history: read it once in the corner of your eye, re-read it later at
+ * your own pace. Ephemeral like the IRC relay — not written to a save slot.
+ */
+export interface NotificationEntry {
+  id: string;
+  kind: ToastKind;
+  title: string;
+  body?: string;
+  /** In-game tick the notice fired on — the game's native clock. */
+  tick: number;
+  /** Cleared to true the moment the Notifications app is on screen. */
+  seen: boolean;
+}
+
+/** How many notices the log holds before the oldest fall off. */
+const NOTE_CAP = 80;
+
 interface UIState {
   toasts: Toast[];
+  /** Durable session history of every toast — see NotificationEntry. */
+  notifications: NotificationEntry[];
   achievements: string[];
   showHotkeys: boolean;
 
@@ -55,6 +83,12 @@ interface UIState {
   pushToast: (t: Omit<Toast, 'id' | 'ttl'> & { ttl?: number }) => void;
   removeToast: (id: string) => void;
   tickToasts: (deltaMs: number) => void;
+  /** Mark the whole notification log read — called while the app is on screen. */
+  markNotificationsSeen: () => void;
+  /** Drop a single notice from the log. */
+  dismissNotification: (id: string) => void;
+  /** Empty the notification log. */
+  clearNotifications: () => void;
   unlockAchievement: (id: string, title: string, body?: string) => boolean;
   toggleHotkeys: () => void;
 
@@ -115,6 +149,7 @@ export const useUIStore = create<UIState>((set, get) => {
 
   return {
     toasts: [],
+    notifications: [],
     achievements: [],
     showHotkeys: false,
 
@@ -133,12 +168,28 @@ export const useUIStore = create<UIState>((set, get) => {
     coldTargetId: null,
 
     pushToast: (t) => {
-      const id = `toast-${++SEQ}`;
+      const seq = ++SEQ;
+      const id = `toast-${seq}`;
+      // Stamp with the in-game clock so the log reads in the game's own time.
+      const tick = useGameStore.getState().clock.tick;
       set((s) => ({
         toasts: [
           ...s.toasts.slice(-4),
           { id, kind: t.kind, title: t.title, body: t.body, ttl: t.ttl ?? 5000 },
         ],
+        // Mirror into the durable log. The toast fades on its ttl; this entry
+        // stays until the ring fills or the player clears it.
+        notifications: [
+          ...s.notifications,
+          {
+            id: `note-${seq}`,
+            kind: t.kind,
+            title: t.title,
+            body: t.body,
+            tick,
+            seen: false,
+          },
+        ].slice(-NOTE_CAP),
       }));
     },
 
@@ -151,6 +202,20 @@ export const useUIStore = create<UIState>((set, get) => {
           .map((t) => ({ ...t, ttl: t.ttl - deltaMs }))
           .filter((t) => t.ttl > 0),
       })),
+
+    markNotificationsSeen: () =>
+      set((s) =>
+        s.notifications.some((n) => !n.seen)
+          ? { notifications: s.notifications.map((n) => ({ ...n, seen: true })) }
+          : s,
+      ),
+
+    dismissNotification: (id) =>
+      set((s) => ({
+        notifications: s.notifications.filter((n) => n.id !== id),
+      })),
+
+    clearNotifications: () => set({ notifications: [] }),
 
     unlockAchievement: (id, title, body) => {
       if (get().achievements.includes(id)) return false;
@@ -264,6 +329,7 @@ export const useUIStore = create<UIState>((set, get) => {
     resetUI: () =>
       set((s) => ({
         toasts: [],
+        notifications: [],
         achievements: [],
         showHotkeys: false,
         settingsOpen: false,

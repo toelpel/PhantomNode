@@ -34,6 +34,7 @@ export type AppType =
   | 'achievements'
   | 'investigation'
   | 'intel'
+  | 'notifications'
   | 'music';
 
 export interface WindowState {

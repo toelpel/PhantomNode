@@ -28,6 +28,7 @@ export type IconName =
   | 'crack'
   | 'disconnect'
   | 'trophy'
+  | 'bell'
   | 'music';
 
 interface IconProps {
@@ -198,6 +199,14 @@ const PATHS: Record<IconName, ReactElement> = {
       <line x1="12" y1="12" x2="12" y2="16" />
       <path d="M9 16 H15 V19 H9 Z" />
       <line x1="7" y1="20" x2="17" y2="20" />
+    </>
+  ),
+  // Bell — an angular alert bell with a clapper. The notice log lives here.
+  bell: (
+    <>
+      <path d="M6 17 V11 L12 5 L18 11 V17 Z" />
+      <line x1="4" y1="20" x2="20" y2="20" />
+      <line x1="10" y1="20" x2="14" y2="20" strokeWidth={3} />
     </>
   ),
   // Tracker — a waveform in a slot, not a music note. This is a demoscene

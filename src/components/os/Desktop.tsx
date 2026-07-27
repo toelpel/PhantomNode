@@ -31,6 +31,7 @@ import { IRC } from '../apps/IRC';
 import { Achievements } from '../apps/Achievements';
 import { Investigation } from '../apps/Investigation';
 import { Intel } from '../apps/Intel';
+import { NotificationLog } from '../apps/NotificationLog';
 import { MusicPlayer } from '../apps/MusicPlayer';
 import { MusicController } from './MusicController';
 import { HackSession } from '../hacking/HackSession';
@@ -52,6 +53,7 @@ const APP_REGISTRY: Record<AppType, () => ReactElement> = {
   achievements: () => <Achievements />,
   investigation: () => <Investigation />,
   intel: () => <Intel />,
+  notifications: () => <NotificationLog />,
   music: () => <MusicPlayer />,
 };
 
