@@ -153,15 +153,20 @@ export const SOFTWARE_CATALOG: Software[] = [
     description:
       'Overwrite an access log\'s source instead of deleting it — survives undelete and pins the blame elsewhere.',
   },
-  // Trace Tracker
+  // Trace Tracker — an INSTRUMENT, not a payload: it never occupies a loadout
+  // slot (see LoadoutEngine.INSTRUMENT_CATEGORIES) and works from the moment
+  // it's owned. What it buys is how much of the trace you can read; v1 is
+  // priced as an early necessity because flying blind stops being interesting
+  // fast. See `engine/TraceReadout`.
   {
     id: 'trace-1',
     name: 'Trace-Tracker v1',
     version: 1,
     category: 'trace_tracker',
     cpuCost: 1,
-    price: 1900,
-    description: 'Shows trace ETA on HUD.',
+    price: 700,
+    description:
+      'Resolves the trace from a coarse band into the exact figure — live percentage, per-tick climb rate and ETA to landfall.',
   },
   {
     id: 'trace-2',
@@ -170,7 +175,8 @@ export const SOFTWARE_CATALOG: Software[] = [
     category: 'trace_tracker',
     cpuCost: 1,
     price: 3800,
-    description: 'Shows which bounce hop is being traced.',
+    description:
+      'Everything v1 reads, plus which of your own bounce hops the investigators have worked back to — and how many dirty hops still stand between them and your gateway.',
   },
   // IP Spoofer
   {

@@ -179,3 +179,43 @@ describe('LoadoutEngine.normalize', () => {
     ]);
   });
 });
+
+describe('LoadoutEngine instrument categories', () => {
+  const owned = [
+    sw('proxy1', 'proxy_bypass', 1),
+    sw('pw1', 'password_cracker', 1),
+    sw('copy1', 'file_copier', 1),
+    sw('log1', 'log_deleter', 1),
+  ];
+  const tracker = sw('trace2', 'trace_tracker', 2);
+  const kit = [...owned, tracker];
+
+  it('never offers an instrument a loadout slot', () => {
+    // The Trace-Tracker works from the moment it's owned (playerStore
+    // .traceFidelity reads it directly), so letting it into the picker would
+    // create a trap: a slot spent for nothing. Guarded here because re-adding
+    // the category to DEFAULT_PRIORITY is exactly the edit that would do it.
+    const best = LoadoutEngine.bestRunnable(kit, hw({ cpuSlots: 4 }));
+    expect(best.map((s) => s.category)).not.toContain('trace_tracker');
+  });
+
+  it('leaves an instrument out of the auto-filled default kit', () => {
+    const def = LoadoutEngine.defaultLoadout(kit, hw({ cpuSlots: 4 }));
+    expect(def.map((l) => l.category)).not.toContain('trace_tracker');
+  });
+
+  it('drops an instrument out of a kit saved before the rule existed', () => {
+    const legacy = [
+      { category: 'trace_tracker' as SoftwareCategory, toolId: 'trace2' },
+      { category: 'proxy_bypass' as SoftwareCategory, toolId: 'proxy1' },
+    ];
+    const out = LoadoutEngine.normalize(legacy, kit, hw());
+    expect(out.map((l) => l.category)).toEqual(['proxy_bypass']);
+  });
+
+  it('does not starve the real tools — the freed slot goes to a payload', () => {
+    const withTracker = LoadoutEngine.defaultLoadout(kit, hw({ cpuSlots: 4 }));
+    const withoutTracker = LoadoutEngine.defaultLoadout(owned, hw({ cpuSlots: 4 }));
+    expect(withTracker).toEqual(withoutTracker);
+  });
+});

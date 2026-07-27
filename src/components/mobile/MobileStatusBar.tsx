@@ -4,6 +4,7 @@ import { usePlayerStore } from '../../store/playerStore';
 import { useMobileStore } from '../../store/mobileStore';
 import { getServerById } from '../../data/servers';
 import { SoundEngine } from '../../engine/SoundEngine';
+import { TraceReadout } from '../../engine/TraceReadout';
 
 function formatClock(tick: number): string {
   const totalSeconds = tick * 60;
@@ -37,7 +38,13 @@ export function MobileStatusBar() {
   const active = connected ? session!.traceProgress : 0;
   const passive = trace.active ? trace.progress : 0;
   const displayTrace = connected ? active : passive;
-  const danger = active >= 70 || passive >= 40;
+  // Same instrument gate as the desktop HUD, through the same engine — the two
+  // surfaces must not be able to quote different readings (Phase 5.20).
+  const fidelity = usePlayerStore((s) => s.traceFidelity());
+  const readable = TraceReadout.showsPercent(fidelity);
+  const danger = readable
+    ? active >= 70 || passive >= 40
+    : TraceReadout.band(active).danger || TraceReadout.band(passive).index >= 1;
   const target = session ? getServerById(session.targetServerId) : null;
 
   return (
@@ -75,13 +82,19 @@ export function MobileStatusBar() {
             TRACE
           </span>
           <span
-            className={
-              danger
-                ? 'font-display text-[17px] font-semibold text-danger glow-text-red tabular-nums'
-                : 'font-display text-[17px] font-semibold text-accent tabular-nums'
+            className={[
+              'font-display font-semibold',
+              // A band word needs a smaller size than two digits to fit the rail.
+              readable ? 'text-[17px] tabular-nums' : 'text-[12px] tracking-[0.12em]',
+              danger ? 'text-danger glow-text-red' : 'text-accent',
+            ].join(' ')}
+            title={
+              readable ? undefined : 'No Trace-Tracker installed — coarse reading only'
             }
           >
-            {Math.round(displayTrace).toString().padStart(2, '0')}%
+            {readable
+              ? `${Math.round(displayTrace).toString().padStart(2, '0')}%`
+              : TraceReadout.band(displayTrace).label}
           </span>
         </div>
       </div>
