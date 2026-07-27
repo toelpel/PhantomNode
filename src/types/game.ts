@@ -124,6 +124,31 @@ export interface Mission {
   upfrontPaid?: number;
   negotiated?: boolean;
   /**
+   * Present iff this listing is a **bounty on the player** — posted by a host
+   * that noticed their footprints (Uplink's `ComputerHacked` → trace-hacker
+   * contract). Carried on `Mission` rather than in a parallel structure so the
+   * board, its filters and its persistence all keep working and the "not yours"
+   * treatment is one branch. Such a contract can never be accepted.
+   * See `engine/BountyEngine`.
+   */
+  bounty?: {
+    /** The host that reported you. Scrubbing/falsifying its logs is counterplay. */
+    reportedById: string;
+    /** The footprint this rests on — the evidence, and the dedupe key. */
+    evidenceLogId: string;
+    /** Tick an operator accepts it. Before then the player can still act cheaply. */
+    pickupAtTick: number;
+    postedAtTick: number;
+    /** Intrusion severity 0..1 this was priced from. */
+    severity: number;
+    /** Credits to take it off the board (reward × markup). */
+    buyoutCost: number;
+    /** Handle of the operator who took it, once taken. */
+    takenBy?: string;
+    /** Set when the evidence was falsified — it resolves against a decoy. */
+    divertedTo?: string;
+  };
+  /**
    * trace_transfer: follow a named payer's back-dated transfer to whoever
    * received it. Completion delivers a record belonging to `receiverId` (the
    * identity graph's transaction history makes it a real, walkable trail). Set

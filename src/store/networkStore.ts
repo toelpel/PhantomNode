@@ -1699,6 +1699,9 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
 
     let heatGained = 0;
     const noticedHosts: string[] = [];
+    // Footprints noticed on this pass, with the host that caught them — the
+    // employer side of a bounty (Uplink's ConsequenceGenerator::ComputerHacked).
+    const freshlyNoticed: Array<{ server: WorldServer; log: LogEntry }> = [];
     const nextServers = servers.map((s) => {
       let hostNoticed = false;
       const logs = s.logs.map((l) => {
@@ -1711,6 +1714,7 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
         ) {
           heatGained += LogEngine.heatFor(l.severity ?? 0);
           hostNoticed = true;
+          freshlyNoticed.push({ server: s, log: l });
           return { ...l, noticed: true };
         }
         return l;
@@ -1757,6 +1761,21 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
       tracers: newTracers.length ? [...get().tracers, ...newTracers] : get().tracers,
     });
     if (heatGained > 0) usePlayerStore.getState().addHeat(heatGained);
+
+    // The host doesn't just harden — it posts a contract. Deliberately at the
+    // ordinary notice threshold, not the elite tracer's heat gate: this is the
+    // visible, actionable layer in front of that one, and its whole value is
+    // that the player can see it coming and do something about it.
+    for (const { server, log } of freshlyNoticed) {
+      useGameStore.getState().postBounty({
+        logId: log.id,
+        reportedById: server.id,
+        reportedByName: server.name,
+        employer: server.owner,
+        severity: log.severity ?? 0,
+        securityLevel: server.securityLevel,
+      });
+    }
     if (noticedHosts.length > 0) {
       SoundEngine.traceWarning();
       useUIStore.getState().pushToast({

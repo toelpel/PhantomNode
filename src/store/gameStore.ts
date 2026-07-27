@@ -20,6 +20,7 @@ import { SEED_MAIL } from '../data/mail';
 import { useNetworkStore } from './networkStore';
 import { usePlayerStore } from './playerStore';
 import { useUIStore } from './uiStore';
+import { BountyEngine } from '../engine/BountyEngine';
 import { MissionEngine } from '../engine/MissionEngine';
 import { EthicsEngine } from '../engine/EthicsEngine';
 import { NetworkEngine } from '../engine/NetworkEngine';
@@ -104,6 +105,20 @@ interface GameState {
   addCredits: (n: number) => void;
   deductCredits: (n: number) => boolean;
 
+  /**
+   * A host that noticed your prints posts a contract to have you identified.
+   * Idempotent per footprint — Uplink explicitly refused to re-post while a
+   * machine was already under investigation, and without that a noisy night
+   * spawns a dogpile. See `engine/BountyEngine`.
+   */
+  postBounty: (opts: {
+    logId: string;
+    reportedById: string;
+    reportedByName: string;
+    employer: string;
+    severity: number;
+    securityLevel: number;
+  }) => boolean;
   acceptMission: (id: string) => void;
   /** Un-commit the active contract (back to open), if `id` is the active one. */
   dropActiveMission: (id: string) => void;
@@ -775,9 +790,31 @@ export const useGameStore = create<GameState>((set, get) => ({
     return true;
   },
 
+  postBounty: (opts) => {
+    const id = BountyEngine.idFor(opts.logId);
+    // One live bounty per footprint, ever — the id IS the dedupe key, so a
+    // re-notice or a repeated tick can't stack them.
+    if (get().missions.some((m) => m.id === id)) return false;
+    const mission = BountyEngine.build({
+      ...opts,
+      currentTick: get().clock.tick,
+    });
+    set((s) => ({ missions: [...s.missions, mission] }));
+    useUIStore.getState().pushToast({
+      kind: 'warning',
+      title: 'CONTRACT POSTED — ON YOU',
+      body: `${opts.reportedByName} is paying ¢${mission.reward.toLocaleString()} to have you identified. It is on the board. Scrub their logs before somebody takes it.`,
+      ttl: 8000,
+    });
+    return true;
+  },
+
   acceptMission: (id) => {
     const mission = get().missions.find((m) => m.id === id);
     if (!mission || mission.accepted || mission.completed) return;
+    // A contract about you is not work. Guarded here rather than only in the UI
+    // so no path — board, hotkey, terminal, a future auto-accept — can take it.
+    if (BountyEngine.isAboutPlayer(mission)) return;
     set((s) => ({
       missions: s.missions.map((m) =>
         m.id === id ? { ...m, accepted: true } : m,

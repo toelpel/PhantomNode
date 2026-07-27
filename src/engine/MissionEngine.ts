@@ -30,6 +30,11 @@ export class MissionEngine {
     const tier = MissionEngine.tierForRating(rating);
     return allMissions.filter((m) => {
       if (m.completed || m.failed) return false;
+      // A bounty on the player ignores the tier gate entirely. It is not work
+      // being offered to them — it is a consequence being announced — and
+      // hiding it because a sec-5 bank posted it would suppress the warning
+      // exactly when it matters most.
+      if (m.bounty) return true;
       // The S1 finale gates behind both rating ≥ 50 and any faction choice.
       if (m.id === 'm-S1-finale') {
         return rating >= 50 && factionSet;
