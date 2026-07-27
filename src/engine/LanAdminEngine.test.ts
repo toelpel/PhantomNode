@@ -401,3 +401,156 @@ describe('LanAdminEngine — full action loop', () => {
     expect(dist()).toBeLessThanOrEqual(before);
   });
 });
+
+describe('LanAdminEngine.catches / resolveCatch', () => {
+  const hunting = (nodeId: string, bearing: string): LanAdmin => ({
+    state: 'searching',
+    nodeId,
+    bearingNodeId: bearing,
+    suspicion: SEARCHING_AT,
+    lastCatchAction: -1,
+    actions: 4,
+  });
+
+  it('catches only when he is standing on the player and hunting', () => {
+    expect(LanAdminEngine.catches(hunting('a', 'a'), 'a')).toBe(true);
+    expect(LanAdminEngine.catches(hunting('b', 'a'), 'a')).toBe(false);
+    const curious: LanAdmin = { ...hunting('a', 'a'), state: 'curious', suspicion: CURIOUS_AT };
+    expect(LanAdminEngine.catches(curious, 'a')).toBe(false);
+    const asleep: LanAdmin = { ...hunting('a', 'a'), state: 'asleep', suspicion: 0 };
+    expect(LanAdminEngine.catches(asleep, 'a')).toBe(false);
+  });
+
+  it('fires once per arrival — re-rendering the view cannot double-charge it', () => {
+    const a = hunting('a', 'a');
+    expect(LanAdminEngine.catches(a, 'a')).toBe(true);
+    const after = LanAdminEngine.resolveCatch(a, 'a');
+    expect(LanAdminEngine.catches(after, 'a')).toBe(false);
+    expect(LanAdminEngine.catches(after, 'a')).toBe(false);
+  });
+
+  it('a catch cools him down instead of grinding you — he loses the thread', () => {
+    // Leaving him SEARCHING on your node would re-catch on every subsequent
+    // action: an unescapable grinder rather than a chase.
+    const after = LanAdminEngine.resolveCatch(hunting('a', 'a'), 'a');
+    expect(after.state).toBe('found_you');
+    expect(after.bearingNodeId).toBeNull();
+    expect(after.suspicion).toBe(0);
+    // …and the next action drops him out of the found_you beat.
+    const next = LanAdminEngine.hear(after, 'scan', true, 'entry');
+    expect(next.state).toBe('asleep');
+    expect(LanAdminEngine.isHunting(next.state)).toBe(false);
+  });
+
+  it('a catch is never a fail state — he is still just an admin afterwards', () => {
+    const after = LanAdminEngine.resolveCatch(hunting('a', 'a'), 'a');
+    expect(LanAdminEngine.stateFor(after.suspicion)).toBe('asleep');
+    // He can be provoked again, so the chase can restart.
+    const provoked = LanAdminEngine.hear(after, 'force', false, 'b');
+    expect(LanAdminEngine.isVisible(provoked.state)).toBe(true);
+  });
+});
+
+describe('LanAdminEngine — escapability invariant', () => {
+  /**
+   * The load-bearing guarantee: a patient player can ALWAYS reach the objective
+   * without being caught. This is the counterpart to LanEngine's guaranteed
+   * entry→objective spine, and it has to be proven rather than assumed.
+   *
+   * The strategy under test is the one available to any player at any time:
+   * SCAN is free, so before every loud action bleed the suspicion back to zero.
+   * A single loud act can then never carry him to `searching`, so he never hunts
+   * and never catches. If that ever stops holding, the numbers have drifted into
+   * an unwinnable configuration.
+   */
+  const walkPatiently = (server: (typeof WORLD_SERVERS)[number], seed: string) => {
+    const g = LanEngine.graphFor(server, seed);
+    let state = LanEngine.initialState(g);
+    let admin = LanAdminEngine.initial(g, seed);
+    let caught = 0;
+    let sawSearching = 0;
+
+    const feed = (verb: LanVerb, ok: boolean, at: string) => {
+      admin = LanAdminEngine.hear(admin, verb, ok, at);
+      admin = LanAdminEngine.step(admin, g);
+      if (LanAdminEngine.isHunting(admin.state)) sawSearching += 1;
+      const pos = state.breached[state.breached.length - 1] ?? g.entryId;
+      if (LanAdminEngine.catches(admin, pos)) {
+        caught += 1;
+        admin = LanAdminEngine.resolveCatch(admin, pos);
+      }
+    };
+
+    // The spine is entry → g1 … gN → core and carries no honeypots.
+    const spine = [
+      ...g.nodes.filter((n) => n.kind === 'gate').map((n) => n.id),
+      g.objectiveId,
+    ];
+
+    for (const id of spine) {
+      // Bleed him fully cold first — free, and always available.
+      while (admin.suspicion > 0) {
+        const pos = state.breached[state.breached.length - 1] ?? g.entryId;
+        feed('scan', true, pos);
+      }
+      // Reveal + identify, then use the verb the lock actually wants.
+      const from = state.breached[state.breached.length - 1] ?? g.entryId;
+      let r = LanEngine.applyAction(state, { verb: 'scan', nodeId: from });
+      if (r.ok) state = r.state;
+      feed('scan', true, from);
+
+      r = LanEngine.applyAction(state, { verb: 'probe', nodeId: id });
+      if (r.ok) state = r.state;
+      feed('probe', true, id);
+
+      const node = g.nodes.find((n) => n.id === id)!;
+      const verb: LanVerb = node.lock === 'force' ? 'force' : 'spoof';
+      while (admin.suspicion > 0) feed('scan', true, from);
+      r = LanEngine.applyAction(state, { verb, nodeId: id });
+      if (r.ok) state = r.state;
+      feed(verb, !r.spiked, id);
+    }
+
+    return { reached: state.objectiveReached, caught, sawSearching };
+  };
+
+  const lanServers = WORLD_SERVERS.filter((s) => LanEngine.hasLan(s));
+
+  it('a patient player reaches the objective uncaught on every LAN, over 40 seeds', () => {
+    let runs = 0;
+    for (const server of lanServers) {
+      for (let i = 0; i < 40; i += 1) {
+        const out = walkPatiently(server, `esc-${i}`);
+        expect(out.reached).toBe(true);
+        expect(out.caught).toBe(0);
+        expect(out.sawSearching).toBe(0);
+        runs += 1;
+      }
+    }
+    expect(runs).toBeGreaterThanOrEqual(40);
+  });
+
+  it('holds across every security level, not just the ones the world happens to have', () => {
+    const base = lanServers[0]!;
+    for (const securityLevel of [1, 2, 3, 4, 5] as const) {
+      const out = walkPatiently({ ...base, securityLevel }, 'sec');
+      expect(out.reached).toBe(true);
+      expect(out.caught).toBe(0);
+    }
+  });
+
+  it('but an impatient player DOES get caught — the mechanic has teeth', () => {
+    const g = LanEngine.graphFor(lanServers[0]!, 'greedy');
+    let admin = LanAdminEngine.initial(g, 'greedy');
+    let caught = 0;
+    for (let i = 0; i < 40; i += 1) {
+      admin = LanAdminEngine.hear(admin, 'force', false, g.entryId);
+      admin = LanAdminEngine.step(admin, g);
+      if (LanAdminEngine.catches(admin, g.entryId)) {
+        caught += 1;
+        admin = LanAdminEngine.resolveCatch(admin, g.entryId);
+      }
+    }
+    expect(caught).toBeGreaterThan(0);
+  });
+});

@@ -74,8 +74,9 @@ export function LanView() {
   useEffect(() => {
     if (lockHardenNonce > hardenAppliedRef.current && graph && lan) {
       hardenAppliedRef.current = lockHardenNonce;
-      setGraph((g) => (g ? LanEngine.hardenOne(g, lan) : g));
+      hardenGraph(lan);
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lockHardenNonce, graph, lan]);
 
   // Objective reached → drop an implant beat, then hand off to log-scrub, which
@@ -99,6 +100,25 @@ export function LanView() {
       return () => clearTimeout(t);
     }
   }, [lan?.objectiveReached, setPhase, target]);
+
+  /**
+   * Harden one lock, in BOTH places that hold the graph.
+   *
+   * `graph` drives the render; `lan.graph` is what `LanEngine.applyAction` reads
+   * when it decides whether your verb was right. A previous version only called
+   * `setGraph`, so a hardened lock was *drawn* but never *enforced* — the
+   * sentinel's LOCK HARDEN countermeasure changed a label and nothing else.
+   * Found while wiring the sysadmin's catch, which uses the same call and would
+   * have delivered the same non-consequence.
+   */
+  const hardenGraph = (state: LanState) => {
+    setGraph((g) => {
+      if (!g) return g;
+      const hardened = LanEngine.hardenOne(g, state);
+      setLan((l) => (l ? { ...l, graph: hardened } : l));
+      return hardened;
+    });
+  };
 
   // BFS order from entry so the map reads left→right along the path.
   const ordered = useMemo(() => {
@@ -157,14 +177,41 @@ export function LanView() {
     // Feed the sysadmin. `ok` here is "the action did what it was for" — a
     // rejected gate is a failed credential in somebody's log, which is exactly
     // the loud case. He hears the OUTCOME, not the verb.
-    setAdmin((a) =>
-      a
-        ? LanAdminEngine.hear(a, verb, !r.spiked, nodeId, {
-            toolVersion,
-            mastery: lanMastery,
-          })
-        : a,
-    );
+    //
+    // He then takes ONE step. On player actions, not on ticks: every move of his
+    // is an answer to a move of yours (so the chase is readable), he can't run
+    // away from a player who steps away from the keyboard, and it makes "one more
+    // Probe versus one more step of his" the actual decision.
+    setAdmin((a) => {
+      if (!a) return a;
+      const heard = LanAdminEngine.hear(a, verb, !r.spiked, nodeId, {
+        toolVersion,
+        mastery: lanMastery,
+      });
+      const moved = LanAdminEngine.step(heard, r.state.graph);
+      // Your position is your frontier — the last node you took. That is the
+      // honest analogue of Uplink's `sysAdminCurrentSystem` in a model where you
+      // own a growing SET of nodes rather than standing on one.
+      const pos = r.state.breached[r.state.breached.length - 1] ?? r.state.graph.entryId;
+      if (!LanAdminEngine.catches(moved, pos)) return moved;
+
+      // He has you. A trace spike and a door shut in front of you — then he
+      // loses the thread (resolveCatch), so this is a chase and not a grinder.
+      // Deliberately NOT fed to the sentinel: a trace spike plus a hardened lock
+      // is already the consequence, and stacking a countermeasure on top would
+      // punish one mistake three times.
+      cleanRef.current = false;
+      bumpTrace(LanAdminEngine.CAUGHT_TRACE_COST);
+      hardenGraph(r.state);
+      SoundEngine.traceWarning();
+      useUIStore.getState().pushToast({
+        kind: 'warning',
+        title: 'SYSADMIN FOUND YOU',
+        body: `He walked onto your position — trace +${LanAdminEngine.CAUGHT_TRACE_COST}% and he has locked a gate ahead of you. He has lost you again; go quiet before he picks the trail back up.`,
+        ttl: 6000,
+      });
+      return LanAdminEngine.resolveCatch(moved, pos);
+    });
   };
 
   const nodeById = (id: string) => graph.nodes.find((n) => n.id === id)!;
