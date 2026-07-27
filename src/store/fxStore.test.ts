@@ -63,16 +63,16 @@ describe('fxStore interrupts', () => {
   });
 
   it('refuses a player interrupt on the one cue that holds the keyboard', () => {
-    fx().fire('typewriter');
+    fx().fire('whois_takeover');
     fx().interrupt();
-    expect(fx().cue?.id).toBe('typewriter');
+    expect(fx().cue?.id).toBe('whois_takeover');
     expect(fx().keyboardHeld()).toBe(true);
   });
 
   it('cancels the keyboard-holding cue for a system event regardless', () => {
     // The exception protects a joke, never the run. A breach starting, a trace
     // warning or an intrusion must always get the keyboard back.
-    fx().fire('typewriter');
+    fx().fire('whois_takeover');
     fx().cancel();
     expect(fx().cue).toBeNull();
     expect(fx().keyboardHeld()).toBe(false);

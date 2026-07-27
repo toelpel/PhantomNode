@@ -18,6 +18,7 @@ const APP_ICON: Record<AppType, string> = {
   achievements: '♛',
   music: '♫',
   intel: '⛃',
+  notifications: '◔',
 };
 
 /**

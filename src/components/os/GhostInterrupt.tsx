@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNemesisStore } from '../../store/nemesisStore';
 import { useGameStore } from '../../store/gameStore';
 import { useUIStore } from '../../store/uiStore';
+import { useFxStore } from '../../store/fxStore';
 import { SoundEngine } from '../../engine/SoundEngine';
 import { reducedMotion } from '../../store/settings';
 import {
@@ -148,6 +149,11 @@ export function GhostInterrupt() {
       return;
     }
 
+    // An intrusion is a system event: it cancels any running shell cue and
+    // takes the keyboard back — including the `whois_takeover` takeover, whose
+    // player-interrupt exception never covers a threat to the run. cancel()
+    // ignores every cue flag by design.
+    useFxStore.getState().cancel();
     setActive({ variant: pickVariant(), spawnedAt: tick });
     setLastFiredTick(tick);
     SoundEngine.traceWarning();

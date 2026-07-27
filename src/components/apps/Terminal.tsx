@@ -89,7 +89,7 @@ const TONE_CLASS: Record<string, string> = {
 interface Entry {
   prompt?: string;
   lines: ShellLine[];
-  /** Render one character at a time — the `typewriter` cue. */
+  /** Render one character at a time — the `whois_takeover` cue. */
   typing?: boolean;
   /** Reveal one line at a time — the `ping_stream` cue. */
   streaming?: boolean;
@@ -127,13 +127,35 @@ export function Terminal() {
   // outside: masked input and a self-typing record are properties of this
   // component's own render.
   const masked = cue?.id === 'asterisks';
-  const typing = cue?.id === 'typewriter';
+  const typing = cue?.id === 'whois_takeover';
   const streaming = cue?.id === 'ping_stream';
   const keyboardHeld = !!cue?.holdsKeyboard;
 
   useEffect(() => {
     scrollRef.current?.scrollTo(0, scrollRef.current.scrollHeight);
   }, [entries]);
+
+  // The takeover's parting shot. When `whois_takeover` releases the keyboard,
+  // the cursor ends somewhere the player did not put it: his question is already
+  // sitting in the prompt, unsent, in the previous owner's hand. Only when the
+  // input is empty (never clobber what the player was mid-typing), and only when
+  // the cue actually played — under reduced motion it printed at once and never
+  // locked, so there is nothing to hand back. Focus is kept, not stolen.
+  const prevCueId = useRef<string | null>(null);
+  useEffect(() => {
+    const wasTakeover = prevCueId.current === 'whois_takeover';
+    prevCueId.current = cue?.id ?? null;
+    if (wasTakeover && cue?.id !== 'whois_takeover') {
+      setInput((cur) => (cur === '' ? 'whoami' : cur));
+      requestAnimationFrame(() => {
+        inputRef.current?.focus();
+        // The static full render replaces the typewriter without touching
+        // `entries`, so scroll the climax + the pre-filled prompt into view.
+        const el = scrollRef.current;
+        if (el) el.scrollTop = el.scrollHeight;
+      });
+    }
+  }, [cue]);
 
   const { cycle, reset: resetCompletion } = useShellCompletion(
     input,
@@ -188,7 +210,7 @@ export function Terminal() {
       {
         prompt,
         lines: res.lines,
-        typing: played && res.fx === 'typewriter',
+        typing: played && res.fx === 'whois_takeover',
         streaming: played && res.fx === 'ping_stream',
       },
     ]);
@@ -254,7 +276,7 @@ export function Terminal() {
               </div>
             )}
             {entry.typing && typing ? (
-              <Typewriter lines={entry.lines} nonce={cueNonce} />
+              <Typewriter lines={entry.lines} nonce={cueNonce} scrollRef={scrollRef} />
             ) : entry.streaming && streaming ? (
               <LineFeed lines={entry.lines} nonce={cueNonce} />
             ) : (
@@ -323,7 +345,15 @@ export function Terminal() {
  * three ways: this component's own schedule, the cue's duration, and the FX
  * layer's independent keyboard-hold cap.
  */
-function Typewriter({ lines, nonce }: { lines: ShellLine[]; nonce: number }) {
+function Typewriter({
+  lines,
+  nonce,
+  scrollRef,
+}: {
+  lines: ShellLine[];
+  nonce: number;
+  scrollRef: React.RefObject<HTMLDivElement | null>;
+}) {
   const [shown, setShown] = useState(0);
   const total = lines.reduce((n, l) => n + l.text.length + 1, 0);
 
@@ -335,10 +365,15 @@ function Typewriter({ lines, nonce }: { lines: ShellLine[]; nonce: number }) {
       n += 1;
       setShown(n);
       if (n % 4 === 0) SoundEngine.keystroke();
+      // Follow the typing: the scrollback does not change `entries` as the
+      // record types, so nothing else scrolls it — and a monologue longer than
+      // the window would type its last line (the payoff) below the fold, unseen.
+      const el = scrollRef.current;
+      if (el) el.scrollTop = el.scrollHeight;
       if (n >= total) clearInterval(id);
     }, perChar);
     return () => clearInterval(id);
-  }, [total, nonce]);
+  }, [total, nonce, scrollRef]);
 
   let budget = shown;
   return (

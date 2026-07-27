@@ -141,7 +141,7 @@ describe('FxEngine.preempt', () => {
     const uninterruptible = FxEngine.cueIds().filter(
       (id) => FxEngine.resolve(id)!.uninterruptible,
     );
-    expect(uninterruptible.sort()).toEqual(['typewriter', 'wipe']);
+    expect(uninterruptible.sort()).toEqual(['whois_takeover', 'wipe']);
   });
 });
 
@@ -157,7 +157,7 @@ describe('FxEngine duration + interrupt policy', () => {
   });
 
   it('caps the keyboard-holding cue independently of its own animation', () => {
-    const typewriter = FxEngine.resolve('typewriter')!;
+    const typewriter = FxEngine.resolve('whois_takeover')!;
     expect(FxEngine.effectiveDurationMs(typewriter)).toBeLessThanOrEqual(
       KEYBOARD_HOLD_CAP_MS,
     );
@@ -167,7 +167,7 @@ describe('FxEngine duration + interrupt policy', () => {
     const holding = FxEngine.cueIds().filter(
       (id) => !FxEngine.playerCanInterrupt(FxEngine.resolve(id)!),
     );
-    expect(holding).toEqual(['typewriter']);
+    expect(holding).toEqual(['whois_takeover']);
   });
 
   it('gives every terminal cue a terminal scope and every screen cue a screen scope', () => {
@@ -175,7 +175,7 @@ describe('FxEngine duration + interrupt policy', () => {
     // in the wrong bucket renders nowhere and fails silently.
     expect(FxEngine.resolve('asterisks')!.scope).toBe('terminal');
     expect(FxEngine.resolve('procmon')!.scope).toBe('terminal');
-    expect(FxEngine.resolve('typewriter')!.scope).toBe('terminal');
+    expect(FxEngine.resolve('whois_takeover')!.scope).toBe('terminal');
     expect(FxEngine.resolve('digital_rain')!.scope).toBe('screen');
   });
 });

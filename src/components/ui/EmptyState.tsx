@@ -22,6 +22,7 @@ export type EmptyGlyph =
   | 'logs'
   | 'leads'
   | 'inbox'
+  | 'notices'
   | 'terminal';
 
 /**
@@ -72,6 +73,15 @@ const GLYPHS: Record<EmptyGlyph, ReactNode> = {
       <path d="M8 16 H56 V50 H8 Z" />
       <path d="M8 16 L32 36 L56 16" strokeOpacity="0.45" />
       <path d="M8 50 L26 32 M56 50 L38 32" strokeOpacity="0.25" />
+    </>
+  ),
+  // A quiet bell — nothing ringing.
+  notices: (
+    <>
+      <path d="M18 42 V26 L32 12 L46 26 V42 Z" />
+      <path d="M10 50 H54" />
+      <path d="M26 50 H38" strokeOpacity="0.6" />
+      <path d="M14 14 L50 50" strokeOpacity="0.2" strokeDasharray="2 4" />
     </>
   ),
   // A prompt with a cursor and nothing typed after it.

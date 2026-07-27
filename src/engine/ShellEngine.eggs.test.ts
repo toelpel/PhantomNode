@@ -77,8 +77,10 @@ describe('catalog-answered eggs', () => {
     expect(gateway('top').fx).toBe('procmon');
     expect(text('cowsay moo moo')).toContain('moo moo');
     expect(text('fortune').length).toBeGreaterThan(20);
-    expect(text('whois phantom')).toMatch(/never closed his session/);
-    expect(gateway('whois phantom').fx).toBe('typewriter');
+    // The takeover speaks in the first person, from a session he never closed.
+    expect(text('whois phantom')).toMatch(/i did not close the session/);
+    expect(text('whois phantom')).toMatch(/welcome back/);
+    expect(gateway('whois phantom').fx).toBe('whois_takeover');
   });
 
   it('answers a near-miss with command not found, indistinguishable from nonsense', () => {

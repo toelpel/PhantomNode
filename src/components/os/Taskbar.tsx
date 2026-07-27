@@ -62,6 +62,7 @@ const GROUPS: LauncherGroup[] = [
     tint: 'text-[#6b7f74]',
     apps: [
       { app: 'mail', icon: 'mail', label: 'Mail' },
+      { app: 'notifications', icon: 'bell', label: 'Notices — re-read every notification' },
       { app: 'intel', icon: 'connection', label: 'Intel — dossiers of who you have seen' },
       { app: 'irc', icon: 'irc', label: 'IRC Relay' },
       { app: 'music', icon: 'music', label: 'Tracker — soundtrack' },
@@ -91,6 +92,7 @@ const APP_CODE: Record<AppType, string> = {
   terminal: 'TTY',
   music: 'TRK',
   intel: 'DOS',
+  notifications: 'NTC',
 };
 
 const SPEEDS = [1, 2, 4] as const;
@@ -133,6 +135,9 @@ export function Taskbar() {
   const heat = usePlayerStore((s) => s.heat);
   const toggleHotkeys = useUIStore((s) => s.toggleHotkeys);
   const pushToast = useUIStore((s) => s.pushToast);
+  const unreadNotices = useUIStore(
+    (s) => s.notifications.filter((n) => !n.seen).length,
+  );
   const crtEnabled = useUIStore((s) => s.crtEnabled);
   const toggleCrt = useUIStore((s) => s.toggleCrt);
 
@@ -192,7 +197,7 @@ export function Taskbar() {
   const compactStrip = windows.length > 5;
 
   const badgeFor = (app: AppType): number =>
-    app === 'mail' ? unreadMail : 0;
+    app === 'mail' ? unreadMail : app === 'notifications' ? unreadNotices : 0;
 
   return (
     <div

@@ -219,6 +219,7 @@ const APP_TITLE: Record<AppType, string> = {
   achievements: 'trophies.exe',
   investigation: 'investigate.exe',
   intel: 'intel.exe',
+  notifications: 'notices.exe',
   music: 'tracker.exe',
 };
 
@@ -236,6 +237,7 @@ const APP_DEFAULT_SIZE: Record<AppType, { width: number; height: number }> = {
   achievements: { width: 560, height: 460 },
   investigation: { width: 640, height: 480 },
   intel: { width: 680, height: 480 },
+  notifications: { width: 460, height: 440 },
   music: { width: 640, height: 420 },
 };
 

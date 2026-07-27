@@ -40,7 +40,7 @@ export type FxCueId =
   | 'asterisks'
   | 'ping_stream'
   | 'procmon'
-  | 'typewriter'
+  | 'whois_takeover'
   // ── the previous owner's hooks, retrofitted ──
   | 'one_pixel'
   | 'wopr'

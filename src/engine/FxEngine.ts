@@ -64,9 +64,13 @@ const CUES: Record<FxCueId, Omit<FxCue, 'id'>> = {
   // ttl=0 reply — something you read rather than something you watched.
   ping_stream: { scope: 'terminal', durationMs: 5200 },
   procmon: { scope: 'terminal', durationMs: 9000 },
-  // The one cue that takes the keyboard. Capped independently of its own
-  // animation, so a stall in the typewriter can never become a lockout.
-  typewriter: {
+  // `whois phantom` — the takeover. The one cue that takes the keyboard, named
+  // for the single egg it serves so the exception is scoped to it and nothing
+  // else can reach for it. The machine answers this record itself, slowly, and
+  // will not be hurried; a player keypress is refused (holdsKeyboard), and only
+  // a system event (a hack starting, an intrusion) cancels it. Capped
+  // independently of its own animation, so a stall can never become a lockout.
+  whois_takeover: {
     scope: 'terminal',
     durationMs: 11000,
     uninterruptible: true,
@@ -85,9 +89,9 @@ const CUES: Record<FxCueId, Omit<FxCue, 'id'>> = {
 
 /**
  * Hard ceiling on how long any cue may hold the keyboard, enforced by the
- * layer independently of the cue's own animation. `typewriter` is the only cue
- * this can bite, and it exists so a stalled animation degrades to "that was a
- * bit long" instead of "I cannot type any more".
+ * layer independently of the cue's own animation. `whois_takeover` is the only
+ * cue this can bite, and it exists so a stalled animation degrades to "that was
+ * a bit long" instead of "I cannot type any more".
  */
 export const KEYBOARD_HOLD_CAP_MS = 12000;
 
