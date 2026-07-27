@@ -132,6 +132,14 @@ export interface Mission {
    */
   asked?: string[];
   /**
+   * Uplink's `Mission::npcpriority` — a contract other operators grab first. Set
+   * by the generator on the jobs that are worth racing for. It **biases** rival
+   * assignment rather than guaranteeing it, and changes nothing about payout,
+   * reputation or availability: it is information about the market, so a player
+   * can decide whether to race BEFORE entering the race.
+   */
+  contested?: boolean;
+  /**
    * Present iff this listing is a **bounty on the player** — posted by a host
    * that noticed their footprints (Uplink's `ComputerHacked` → trace-hacker
    * contract). Carried on `Mission` rather than in a parallel structure so the

@@ -6,6 +6,7 @@ import { weightFor } from '../data/missionCurriculum';
 import { getPopulation } from './IdentityEngine';
 import type { Population } from '../types/identity';
 import { hashString } from './rng';
+import { RIVAL_MIN_SECURITY } from './RivalEngine';
 
 const FRAME_CHARGES = [
   'High-tech fraud',
@@ -486,6 +487,12 @@ export class MissionEngine {
       faction,
       // Negotiation ceiling — a "more money" ask can lift the reward to here.
       maxpayment: Math.round(reward * 1.15),
+      // Uplink's npcpriority: the jobs other operators go for first are the ones
+      // that pay well for the risk. Deterministic per (target, tick) so the board
+      // does not re-shuffle its markings under the player.
+      contested:
+        target.securityLevel >= RIVAL_MIN_SECURITY &&
+        hashString(`${target.id}:${opts.tick}:contested`) % 100 < 35,
     };
   }
 }

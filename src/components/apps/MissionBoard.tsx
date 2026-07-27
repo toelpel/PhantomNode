@@ -230,6 +230,14 @@ export function MissionBoard() {
                         height={7}
                         title={`Security level ${m.securityLevel} of 5`}
                       />
+                      {m.contested && !m.accepted && (
+                        <span
+                          className="text-[9px] tracking-[0.2em] text-trace-warm"
+                          title="Other operators go for this kind of job first. Likely — not certainly — contested."
+                        >
+                          ◈ CONTESTED
+                        </span>
+                      )}
                       {m.awaitingDelivery && (
                         <span className="text-[9px] tracking-[0.2em] text-[#e0a020]">
                           AWAITING DELIVERY

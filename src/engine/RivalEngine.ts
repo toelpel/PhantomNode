@@ -19,6 +19,13 @@ export const RIVAL_MIN_SECURITY = 2;
 /** Chance (%) an eligible contract draws a rival. Deterministic per mission. */
 export const RIVAL_CHANCE = 55;
 
+/**
+ * Chance for a contract the generator marked `contested`. Deliberately short of
+ * 100: a marked job is *likely* raced, never certainly, so the marking stays a
+ * warning rather than a script.
+ */
+export const CONTESTED_CHANCE = 85;
+
 type GraphNode = Pick<WorldServer, 'id' | 'connections'>;
 
 function adjacency(servers: GraphNode[]): Map<string, string[]> {
@@ -47,13 +54,21 @@ function bfsParents(
 }
 
 export const RivalEngine = {
-  /** Does this contract draw a rival? Deterministic per (mission, seed). */
+  /**
+   * Does this contract draw a rival? Deterministic per (mission, seed).
+   *
+   * A contract flagged `contested` (Uplink's `npcpriority`) is the kind other
+   * operators grab first, so it draws one more often — a BIAS, not a guarantee.
+   * Both outcomes stay reachable for both kinds of contract, which is what keeps
+   * the board's marking informative rather than a promise.
+   */
   shouldAssignRival(
-    mission: { id: string; securityLevel: number },
+    mission: { id: string; securityLevel: number; contested?: boolean },
     seed: string,
   ): boolean {
     if (mission.securityLevel < RIVAL_MIN_SECURITY) return false;
-    return hashString(`${mission.id}:${seed}:rival`) % 100 < RIVAL_CHANCE;
+    const chance = mission.contested ? CONTESTED_CHANCE : RIVAL_CHANCE;
+    return hashString(`${mission.id}:${seed}:rival`) % 100 < chance;
   },
 
   /** The neighbour of `fromId` on a shortest path to `targetId`, or null if unreachable. */
