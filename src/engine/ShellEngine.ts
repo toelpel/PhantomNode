@@ -510,7 +510,43 @@ function runPing(
     };
   }
 
-  return ghostReply(verdict.address, verdict.eggId, head);
+  // One address in the catalog answers from live state and is built below.
+  // Every other one is prose the catalog already holds.
+  if (!verdict.def.reply) return ghostReply(verdict.address, verdict.def.eggId, head);
+
+  const { note } = land(verdict.def.eggId);
+  const paced: PingLine[] = [
+    ...head,
+    ...noteLines(note).map((l): PingLine => ({ text: l.text })),
+  ];
+  return {
+    fx: 'ping_stream',
+    streamGaps: PingEngine.streamGaps(paced),
+    lines: [
+      ...head.map((l) => line(l.text, specialTone(l.text))),
+      ...noteLines(note),
+    ],
+  };
+}
+
+/**
+ * Tone for a special address's transcript.
+ *
+ * The machine-shaped lines stay muted so they read as output; the commentary
+ * underneath is the egg talking, and takes the egg colour every other one in
+ * the catalog uses.
+ */
+function specialTone(text: string): ShellTone {
+  if (
+    text.startsWith('PING') ||
+    text.startsWith('---') ||
+    text.startsWith('64 bytes') ||
+    text.startsWith('ping:') ||
+    /packets? transmitted/.test(text)
+  ) {
+    return 'muted';
+  }
+  return text.trim() ? 'egg' : 'muted';
 }
 
 /**

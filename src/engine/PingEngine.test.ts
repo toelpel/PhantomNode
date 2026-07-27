@@ -159,7 +159,7 @@ describe('classification', () => {
       const v = PingEngine.classify([spelling], world());
       expect(v.kind, spelling).toBe('special');
       if (v.kind !== 'special') continue;
-      expect(v.eggId).toBe('ping');
+      expect(v.def.eggId).toBe('ping');
       expect(v.address).toBe('127.0.0.1');
     }
   });

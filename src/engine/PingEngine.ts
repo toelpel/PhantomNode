@@ -1,4 +1,6 @@
 import type { WorldServer } from '../types/network';
+import type { PingAddressDef } from '../types/pingAddress';
+import { PING_ADDRESSES } from '../data/pingAddresses';
 import { hopDistances } from './SensorEngine';
 import { mulberry32, hashString } from './rng';
 
@@ -68,31 +70,23 @@ const FIRST_PROBE_FACTOR = 1.8;
 
 // ── addresses ───────────────────────────────────────────────────────────────
 
-/**
- * Spellings that mean the same address.
- *
- * Normalised BEFORE anything else looks at the token, which is what makes
- * `ping localhost` and `ping 127.0.0.1` the same event rather than two.
- */
-const ALIASES: Record<string, string> = {
-  localhost: '127.0.0.1',
-  '::1': '127.0.0.1',
-};
-
 export const LOOPBACK = '127.0.0.1';
 
 /**
- * Addresses that answer with something other than the truth.
+ * Spellings that mean the same address, derived from the catalog.
  *
- * One entry today: the loopback address carries the `ttl=0` reply that used to
- * fire on every ping. It is the right home for it — "it was already here" is
- * literally what loopback means, so the fiction and the address say the same
- * thing — and it stays findable by anyone who knows what they are typing,
- * which is why it needs no hint.
+ * Applied BEFORE anything else looks at the token, which is what makes
+ * `ping localhost` and `ping 127.0.0.1` the same event rather than two.
  */
-const SPECIAL: Record<string, string> = {
-  [LOOPBACK]: 'ping',
-};
+const ALIASES: Record<string, string> = Object.fromEntries(
+  PING_ADDRESSES.flatMap((def) =>
+    (def.aliases ?? []).map((a) => [a.toLowerCase(), def.address] as const),
+  ),
+);
+
+const BY_ADDRESS: Record<string, PingAddressDef> = Object.fromEntries(
+  PING_ADDRESSES.map((def) => [def.address, def] as const),
+);
 
 /**
  * A dotted quad, or null.
@@ -123,14 +117,25 @@ export function canonicalise(token: string): string | null {
   return parseIpv4(t);
 }
 
-/** The egg a special address lands, or null for an ordinary one. */
-export function specialFor(address: string): string | null {
-  return SPECIAL[address] ?? null;
+/** The catalog entry for an address, or null for an ordinary one. */
+export function specialFor(address: string): PingAddressDef | null {
+  return BY_ADDRESS[address] ?? null;
 }
 
-/** Every canonical address the catalog claims — reserved from the world. */
-export function reservedAddresses(): string[] {
-  return Object.keys(SPECIAL);
+/**
+ * Every canonical address the catalog claims.
+ *
+ * Read by the procgen IP generator, which will not deal one. That is the
+ * mechanism — a generated host holding a catalog address would silently eat
+ * the egg, and detecting the clash afterwards is strictly worse than never
+ * creating it.
+ */
+export const RESERVED_ADDRESSES: readonly string[] = PING_ADDRESSES.map((d) => d.address);
+
+/** True for an address the world is not allowed to hand out. */
+export function isReserved(ip: string): boolean {
+  const canonical = parseIpv4(ip);
+  return canonical !== null && RESERVED_ADDRESSES.includes(canonical);
 }
 
 // ── measurement ─────────────────────────────────────────────────────────────
@@ -173,7 +178,7 @@ export type PingVerdict =
   /** No argument. */
   | { kind: 'usage' }
   /** A special address: the shell answers, not the wire. */
-  | { kind: 'special'; address: string; eggId: string }
+  | { kind: 'special'; address: string; def: PingAddressDef }
   /** A host on the wire. `named` is false for one the player has not found. */
   | {
       kind: 'host';
@@ -214,8 +219,8 @@ export function classify(tokens: string[], world: PingWorld): PingVerdict {
   const address = canonicalise(tokens[0] ?? '');
 
   if (address) {
-    const eggId = specialFor(address);
-    if (eggId) return { kind: 'special', address, eggId };
+    const def = specialFor(address);
+    if (def) return { kind: 'special', address, def };
     const server = world.servers.find((s) => parseIpv4(s.ip) === address);
     if (!server) return { kind: 'silent', address };
     return measure(server, world, gatewayId, world.discoveredIds.includes(server.id));
@@ -263,11 +268,12 @@ export interface PingLine {
 const fmt = (ms: number) => ms.toFixed(1);
 
 /**
- * The transcript, minus any easter egg.
+ * The transcript.
  *
- * A `special` verdict returns only its header here — its punchline belongs to
- * the catalog entry that owns it, and building it in this module would put a
- * joke inside the thing whose whole job is to be honest.
+ * A `special` verdict prints the same `PING …` header as anything else and
+ * then whatever its catalog entry says — with one exception, the entry that
+ * carries no `reply` because its answer depends on live state. That one is the
+ * shell's to build, and this module says so by handing back only the header.
  */
 export function transcript(verdict: PingVerdict): PingLine[] {
   switch (verdict.kind) {
@@ -297,8 +303,19 @@ export function transcript(verdict: PingVerdict): PingLine[] {
       return out;
     }
 
-    case 'special':
-      return [{ text: `PING ${verdict.address} — 56 bytes` }];
+    case 'special': {
+      const head: PingLine[] = [{ text: `PING ${verdict.address} — 56 bytes` }];
+      if (!verdict.def.reply) return head;
+      // A reply line carries a round trip so the reveal is paced by it; the
+      // prose underneath is prose, and gets prose pacing.
+      return [
+        ...head,
+        ...verdict.def.reply.map((text) => ({
+          text,
+          ...(text.startsWith('64 bytes') ? { ms: 40 } : {}),
+        })),
+      ];
+    }
 
     case 'host': {
       // The name goes on the header only, and only when the player has already
@@ -376,7 +393,8 @@ export const PingEngine = {
   parseIpv4,
   canonicalise,
   specialFor,
-  reservedAddresses,
+  isReserved,
+  RESERVED_ADDRESSES,
   baseLatencyMs,
   ttlFor,
   latencyMs,

@@ -1,5 +1,6 @@
 import type { SecurityLevel, ServerType, WorldServer } from '../types/network';
 import type { Sector } from '../types/sector';
+import { PingEngine } from './PingEngine';
 
 /**
  * Procgen world expansion. As the player's reputation climbs new "outer
@@ -249,8 +250,25 @@ function seedFromString(s: string): number {
   return h >>> 0;
 }
 
+/**
+ * A generated host's address — never one the ping catalog has claimed.
+ *
+ * The first octet's 10..249 range overlaps several of those addresses
+ * (`192.168.1.1`, `224.0.0.1`, `169.254.0.1` are all reachable here), and a
+ * generated host holding one would silently eat that easter egg: the address
+ * would resolve to a real box and the special reply would never fire again for
+ * that save. Rerolling is the mechanism; the invariant test over seeds is the
+ * guard. The loop is bounded and, in practice, never runs twice.
+ */
 function randIp(rng: () => number): string {
-  return `${10 + Math.floor(rng() * 240)}.${Math.floor(rng() * 256)}.${Math.floor(rng() * 256)}.${1 + Math.floor(rng() * 254)}`;
+  for (let attempt = 0; attempt < 8; attempt++) {
+    const ip = `${10 + Math.floor(rng() * 240)}.${Math.floor(rng() * 256)}.${Math.floor(rng() * 256)}.${1 + Math.floor(rng() * 254)}`;
+    if (!PingEngine.isReserved(ip)) return ip;
+  }
+  // Unreachable in practice: the reserved set is a handful of addresses out of
+  // ~4 billion. Falling back inside 100.64/10 (carrier-grade NAT, reserved for
+  // exactly this kind of "must not collide" use) keeps it well clear.
+  return `100.${64 + Math.floor(rng() * 63)}.${Math.floor(rng() * 256)}.${1 + Math.floor(rng() * 254)}`;
 }
 
 export class NetworkEngine {

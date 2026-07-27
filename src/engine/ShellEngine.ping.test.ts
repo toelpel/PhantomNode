@@ -1,7 +1,10 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { ShellEngine } from './ShellEngine';
+import { PING_ADDRESSES } from '../data/pingAddresses';
+import { useCheatStore } from '../store/cheatStore';
 import { useEggStore } from '../store/eggStore';
 import { useGameStore } from '../store/gameStore';
+import { useNemesisStore } from '../store/nemesisStore';
 import { useNetworkStore } from '../store/networkStore';
 import { usePlayerStore } from '../store/playerStore';
 
@@ -158,6 +161,75 @@ describe('the one address where it lies', () => {
     expect(useNetworkStore.getState().mapMark).toBeNull();
     gateway('ping 127.0.0.1');
     expect(useNetworkStore.getState().mapMark?.kind).toBe('echo');
+  });
+});
+
+describe('the address channel', () => {
+  it('answers every catalog address and records the find', () => {
+    for (const def of PING_ADDRESSES) {
+      useEggStore.getState().reset();
+      const out = text(`ping ${def.address}`);
+      expect(out, def.address).toContain(def.address);
+      expect(out.length, def.address).toBeGreaterThan(80);
+      expect(useEggStore.getState().hasFound(def.eggId), def.address).toBe(true);
+    }
+  });
+
+  it('gives each address an answer of its own', () => {
+    // The whole value of the channel is that a player who knows what an
+    // address means can predict roughly what will happen. Two addresses with
+    // the same reply are one egg with two names.
+    const bodies = PING_ADDRESSES.map((def) =>
+      text(`ping ${def.address}`).replace(def.address, ''),
+    );
+    expect(new Set(bodies).size).toBe(bodies.length);
+  });
+
+  it('is idempotent in the record and replays the answer', () => {
+    const def = PING_ADDRESSES[1]!;
+    const first = text(`ping ${def.address}`);
+    const second = text(`ping ${def.address}`);
+    expect(second).toBe(first);
+    expect(useEggStore.getState().foundEggIds.filter((id) => id === def.eggId)).toHaveLength(1);
+  });
+
+  it('reaches the real host at an address the world claimed first', () => {
+    // `darknet-void` holds 0.0.0.0 and is discovered from boot. The catalog
+    // stands down for it, so this address measures a host like any other.
+    const void_ = useNetworkStore.getState().servers.find((s) => s.ip === '0.0.0.0')!;
+    const out = text('ping 0.0.0.0');
+    expect(out).toContain(void_.name);
+    expect(out).toMatch(/time=[\d.]+ ms/);
+    expect(useEggStore.getState().foundEggIds).toEqual([]);
+  });
+
+  it('costs nothing and touches no other system', () => {
+    // A shell joke is free, and specifically may not reach the honesty mark,
+    // the nemesis, or the board mail — the three things `cheatStore` does on
+    // every call, which is why the collection lives in its own store.
+    const before = {
+      credits: useGameStore.getState().credits,
+      heat: usePlayerStore.getState().heat,
+      honesty: useCheatStore.getState().mark,
+      hostility: useNemesisStore.getState().hostility,
+      mail: useGameStore.getState().mail.length,
+    };
+    for (const def of PING_ADDRESSES) gateway(`ping ${def.address}`);
+    expect(useGameStore.getState().credits).toBe(before.credits);
+    expect(usePlayerStore.getState().heat).toBe(before.heat);
+    expect(useCheatStore.getState().mark).toBe(before.honesty);
+    expect(useNemesisStore.getState().hostility).toBe(before.hostility);
+    expect(useGameStore.getState().mail.length).toBe(before.mail);
+  });
+
+  it('leaves the map alone for every address but loopback', () => {
+    for (const def of PING_ADDRESSES) {
+      useNetworkStore.setState({ mapMark: null });
+      gateway(`ping ${def.address}`);
+      const mark = useNetworkStore.getState().mapMark;
+      if (def.address === '127.0.0.1') expect(mark?.kind).toBe('echo');
+      else expect(mark, def.address).toBeNull();
+    }
   });
 });
 
