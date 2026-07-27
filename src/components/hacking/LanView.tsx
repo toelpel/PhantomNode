@@ -5,6 +5,11 @@ import { usePlayerStore } from '../../store/playerStore';
 import { getServerById } from '../../data/servers';
 import { SoundEngine } from '../../engine/SoundEngine';
 import { LanEngine } from '../../engine/LanEngine';
+import {
+  ADMIN_LABEL,
+  LanAdminEngine,
+  type LanAdmin,
+} from '../../engine/LanAdminEngine';
 import { disabledToolId } from '../../engine/Nemesis';
 import type { LanGraph, LanNode, LanState, LanVerb } from '../../types/lan';
 import { HackOverlay } from './HackOverlay';
@@ -55,6 +60,12 @@ export function LanView() {
   );
   const [lan, setLan] = useState<LanState | null>(
     graph ? LanEngine.initialState(graph) : null,
+  );
+
+  // The sysadmin on the network with you. Lives beside the traversal state —
+  // ephemeral and per-session, which is correct: sessions never restore.
+  const [admin, setAdmin] = useState<LanAdmin | null>(
+    graph ? LanAdminEngine.initial(graph, LAN_SEED) : null,
   );
 
   // Apply each fired sentinel LOCK HARDEN exactly once (guarded by a nonce).
@@ -142,6 +153,18 @@ export function LanView() {
     else SoundEngine.proxyCrunch();
     bumpTrace(r.traceCost);
     setLan(r.state);
+
+    // Feed the sysadmin. `ok` here is "the action did what it was for" — a
+    // rejected gate is a failed credential in somebody's log, which is exactly
+    // the loud case. He hears the OUTCOME, not the verb.
+    setAdmin((a) =>
+      a
+        ? LanAdminEngine.hear(a, verb, !r.spiked, nodeId, {
+            toolVersion,
+            mastery: lanMastery,
+          })
+        : a,
+    );
   };
 
   const nodeById = (id: string) => graph.nodes.find((n) => n.id === id)!;
@@ -190,6 +213,49 @@ export function LanView() {
         </div>
       }
     >
+      {/* The other person on this network. Hidden while he's asleep — the first
+          loud action is the reveal, which is what makes Force a decision rather
+          than a cost. Named in words, never colour alone. */}
+      {admin && LanAdminEngine.isVisible(admin.state) && (
+        <div
+          className={[
+            'flex items-center gap-2 flex-wrap border px-2 py-1 text-[10px] tracking-widest mt-2',
+            admin.state === 'found_you'
+              ? 'border-danger text-danger'
+              : LanAdminEngine.isHunting(admin.state)
+                ? 'border-danger/70 text-danger'
+                : 'border-trace-warm/70 text-trace-warm',
+          ].join(' ')}
+        >
+          <span className={admin.state === 'found_you' ? 'glitch' : undefined}>
+            ◉ SYSADMIN {ADMIN_LABEL[admin.state]}
+          </span>
+          <span className="text-muted">
+            at{' '}
+            {lan.discovered.includes(admin.nodeId)
+              ? (nodeById(admin.nodeId).kind === 'objective'
+                  ? 'the mainframe'
+                  : KIND_LABEL[nodeById(admin.nodeId).kind])
+              : 'an unmapped node — scan to find him'}
+          </span>
+          {LanAdminEngine.isHunting(admin.state) && admin.bearingNodeId && (
+            <span className="text-trace-warm">
+              ◂ working toward{' '}
+              {lan.discovered.includes(admin.bearingNodeId)
+                ? KIND_LABEL[nodeById(admin.bearingNodeId).kind]
+                : 'where he heard you'}
+            </span>
+          )}
+          <span className="text-muted">
+            {admin.state === 'curious'
+              ? '· he heard something — go quiet and he loses interest'
+              : LanAdminEngine.isHunting(admin.state)
+                ? '· he is looking for you'
+                : ''}
+          </span>
+        </div>
+      )}
+
       <div className="flex items-center justify-center gap-2 my-6 flex-wrap">
         {discoveredNodes.map((id) => {
           const node = nodeById(id);
@@ -199,6 +265,10 @@ export function LanView() {
           const probeable = LanEngine.canProbe(lan, id);
           const attemptable = LanEngine.canAttempt(lan, id);
           const isObjective = id === graph.objectiveId;
+          // He is only drawn on a node you've actually mapped — fog-of-war holds,
+          // which gives SCAN a second job: find out where he is.
+          const adminHere =
+            !!admin && LanAdminEngine.isVisible(admin.state) && admin.nodeId === id;
           const lockLine = !probed
             ? '??? probe to identify'
             : node.honeypot
@@ -212,16 +282,23 @@ export function LanView() {
             <div
               key={id}
               className={[
-                'w-32 border p-2 text-center',
-                breached
-                  ? 'border-primary bg-[#0a1a0f]'
-                  : probed && node.honeypot
-                    ? 'border-danger'
-                    : isObjective && probed
+                'w-32 border p-2 text-center relative',
+                adminHere
+                  ? 'border-danger'
+                  : breached
+                    ? 'border-primary bg-[#0a1a0f]'
+                    : probed && node.honeypot
                       ? 'border-danger'
-                      : 'border-border',
+                      : isObjective && probed
+                        ? 'border-danger'
+                        : 'border-border',
               ].join(' ')}
             >
+              {adminHere && (
+                <div className="absolute -top-2 left-1/2 -translate-x-1/2 px-1 bg-surface border border-danger text-danger text-[8px] tracking-[0.2em] whitespace-nowrap">
+                  ◉ SYSADMIN
+                </div>
+              )}
               <div
                 className={[
                   'text-[10px] tracking-[0.3em]',
