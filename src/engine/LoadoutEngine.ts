@@ -42,9 +42,20 @@ const DEFAULT_PRIORITY: SoftwareCategory[] = [
   'lan',
   'bank_tool',
   'ai_disrupter',
-  'trace_tracker',
   'ip_spoofer',
 ];
+
+/**
+ * Categories that are INSTRUMENTS, not payloads: they read the situation rather
+ * than act on it, they work from the moment they're owned, and they never claim
+ * a slot. Spending one of four combat slots on "being able to read the trace
+ * dial" is a trap dressed as a decision — so the picker doesn't offer it and
+ * `normalize` drops it out of any kit saved before this rule existed.
+ * See `engine/TraceReadout` for what the Trace-Tracker actually gates.
+ */
+export const INSTRUMENT_CATEGORIES: ReadonlySet<SoftwareCategory> = new Set([
+  'trace_tracker',
+]);
 
 export const LoadoutEngine = {
   /** Slots a single tool claims. Flat 1 → the cap is a tool count. */
@@ -84,6 +95,7 @@ export const LoadoutEngine = {
   bestRunnable(software: Software[], hw: PlayerHardware): Software[] {
     const bestByCat = new Map<SoftwareCategory, Software>();
     for (const s of software) {
+      if (INSTRUMENT_CATEGORIES.has(s.category)) continue;
       if (!RequirementsEngine.canRun(s, hw)) continue;
       const cur = bestByCat.get(s.category);
       if (!cur || s.version > cur.version) bestByCat.set(s.category, s);

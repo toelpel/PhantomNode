@@ -5,6 +5,7 @@ import { useGameStore } from '../../store/gameStore';
 import { usePlayerStore } from '../../store/playerStore';
 import { SoundEngine } from '../../engine/SoundEngine';
 import { TraceEngine } from '../../engine/TraceEngine';
+import { TraceReadout } from '../../engine/TraceReadout';
 import { DiscoveryEngine } from '../../engine/DiscoveryEngine';
 import { BackdoorEngine } from '../../engine/BackdoorEngine';
 import * as AgentEngine from '../../engine/AgentEngine';
@@ -2369,6 +2370,12 @@ function RouteSummary({
 
 function SessionStatus() {
   const session = useNetworkStore((s) => s.session)!;
+  // The FOURTH surface that reads the trace, and the one that would have
+  // defeated the whole instrument gate: this panel sits in a window behind the
+  // hack overlay and stays readable after a bail. Found by driving the real app,
+  // not by any unit test — so it goes through the same engine as the other three.
+  const fidelity = usePlayerStore((s) => s.traceFidelity());
+  const pct = session.traceProgress;
   return (
     <div className="text-[11px]">
       <div className="flex items-center justify-between">
@@ -2376,14 +2383,14 @@ function SessionStatus() {
           ⟁ ACTIVE CONNECTION · PHASE: {session.phase.toUpperCase()}
         </span>
         <span className="text-muted">
-          TRACE {Math.round(session.traceProgress)}%
+          TRACE {TraceReadout.label(pct, fidelity)}
         </span>
       </div>
       <div className="h-1 mt-1 bg-background border border-border overflow-hidden">
         <div
           className="h-full bg-danger"
           style={{
-            width: `${Math.round(session.traceProgress)}%`,
+            width: `${Math.round(TraceReadout.displayFraction(pct, fidelity) * 100)}%`,
             transition: 'width 0.4s linear',
           }}
         />

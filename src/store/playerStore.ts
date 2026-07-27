@@ -24,6 +24,7 @@ import {
 } from '../data/stocks';
 import { MasteryEngine } from '../engine/MasteryEngine';
 import { RequirementsEngine } from '../engine/RequirementsEngine';
+import { TraceReadout, type TraceFidelity } from '../engine/TraceReadout';
 import { PhishingEngine, CREDENTIAL_ROTATE_TICKS } from '../engine/PhishingEngine';
 
 /**
@@ -118,6 +119,14 @@ interface PlayerState {
    * installed-but-unrunnable and is excluded here, so a hack never picks it.
    */
   usableSoftware: (category: Software['category']) => Software[];
+  /**
+   * How much of the trace this gateway can READ, 0..2 — derived from the best
+   * runnable Trace-Tracker owned. Deliberately NOT loadout-gated: an instrument
+   * bolted to the HUD shouldn't compete with a cracker for a combat slot. The
+   * single source for the desktop HUD, the hack overlay and the mobile status
+   * bar, so the three can't drift apart. See `engine/TraceReadout`.
+   */
+  traceFidelity: () => TraceFidelity;
   gainMastery: (
     category: MasteryCategory,
     targetSecurity: number,
@@ -480,6 +489,16 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
       loadout.filter((l) => l.category === category).map((l) => l.toolId),
     );
     return runnable.filter((s) => allowed.has(s.id));
+  },
+
+  traceFidelity: () => {
+    const hw = get().hardware;
+    const best = [...get().software]
+      .filter(
+        (s) => s.category === 'trace_tracker' && RequirementsEngine.canRun(s, hw),
+      )
+      .sort((a, b) => b.version - a.version)[0];
+    return TraceReadout.fidelityFor(best);
   },
 
   hardwareUpgradeCost: (slot) => {

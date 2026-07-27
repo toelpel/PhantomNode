@@ -4,6 +4,7 @@ import { useNetworkStore } from '../../store/networkStore';
 import { usePlayerStore } from '../../store/playerStore';
 import { SoundEngine } from '../../engine/SoundEngine';
 import { TraceEngine } from '../../engine/TraceEngine';
+import { TraceReadout } from '../../engine/TraceReadout';
 import {
   ARM_THRESHOLD,
   SentinelEngine,
@@ -170,8 +171,6 @@ export function HackOverlay({
 
   const trace = session?.traceProgress ?? 0;
   const fraction = trace / 100;
-  const danger = trace >= 75;
-  const color = traceColor(fraction);
   // Live rate the player is currently paying — climbs with dwell + phase heat.
   const elapsed = session ? currentTick - session.startedAtTick : 0;
   const rate =
@@ -179,6 +178,34 @@ export function HackOverlay({
       ? TraceEngine.effectiveSpeed(session.traceSpeed, elapsed, session.phase)
       : 0;
   const escalating = TraceEngine.dwellMultiplier(elapsed) > 1.05;
+
+  // What the Trace-Tracker in the gateway lets you actually read. Without one
+  // you get a coarse band and the burning frame — enough to bail on, never
+  // enough to cut it fine. The 75% bail warning still fires either way, so an
+  // unaided agent is warned even though they can't see the tripwire.
+  const fidelity = usePlayerStore((s) => s.traceFidelity());
+  const band = TraceReadout.band(trace);
+  const readable = TraceReadout.showsPercent(fidelity);
+  const danger = readable ? trace >= 75 : band.danger;
+  // Colour follows the READING, not the truth — at fidelity 0 an exact ramp
+  // would hand back the precision the digits are withholding.
+  const shownFraction = TraceReadout.displayFraction(trace, fidelity);
+  const color = traceColor(readable ? fraction : shownFraction);
+  const eta = TraceReadout.showsEta(fidelity)
+    ? TraceReadout.eta(trace, rate)
+    : null;
+  // Fidelity 2 — which bounce node the investigators have worked back to.
+  const tracedNode =
+    TraceReadout.showsHop(fidelity) && session && session.bounceRoute.length > 1
+      ? TraceEngine.getCurrentTraceNode(
+          session.bounceRoute,
+          session.logsCleaned,
+          trace,
+        )
+      : null;
+  const tracedName = tracedNode
+    ? (getServerById(tracedNode)?.name ?? tracedNode)
+    : null;
 
   return (
     <div className="fixed inset-0 z-[14000] font-mono">
@@ -198,11 +225,15 @@ export function HackOverlay({
       <div className="absolute top-8 left-1/2 -translate-x-1/2 z-20 flex flex-col items-center pointer-events-none">
         <div className="type-micro tracking-[0.4em] text-muted mb-1">TRACE</div>
         <div
-          className={
-            danger
-              ? 'type-display-xl glitch tabular-nums'
-              : 'type-display-xl tabular-nums'
-          }
+          className={[
+            // A band WORD can't wear the numeral's size without wrapping, so
+            // the unaided reading gets its own scale. Same slot, same colour
+            // ramp, visibly a cruder instrument.
+            readable ? 'type-display-xl tabular-nums' : 'type-display-l',
+            danger ? 'glitch' : '',
+          ]
+            .filter(Boolean)
+            .join(' ')}
           style={{
             color,
             textShadow: danger
@@ -210,15 +241,21 @@ export function HackOverlay({
               : `0 0 10px ${color}`,
             transition: 'color 0.4s linear',
           }}
+          title={
+            readable
+              ? undefined
+              : 'No Trace-Tracker installed — coarse reading only. Buy one in the Darknet Market.'
+          }
         >
-          {Math.round(trace)}%
+          {TraceReadout.label(trace, fidelity)}
         </div>
-        {/* 4px backup linear bar beneath the numeral. */}
+        {/* 4px backup linear bar beneath the numeral. Quantised to the band
+            without an instrument — a coarse dial gets a coarse needle. */}
         <div className="mt-2 h-1 w-40 bg-background border border-border overflow-hidden">
           <div
             className="h-full"
             style={{
-              width: `${Math.round(trace)}%`,
+              width: `${Math.round(shownFraction * 100)}%`,
               background: color,
               transition: 'width 0.4s linear, background-color 0.4s linear',
             }}
@@ -263,17 +300,53 @@ export function HackOverlay({
         <div className="border-t border-border/80 pt-3 mt-4">
           <div className="flex items-center justify-between text-[10px] tracking-widest mb-1">
             <span className={danger ? 'text-danger' : 'text-muted'}>
-              TRACE {Math.round(trace)}%
-              {rate > 0 && (
+              TRACE {TraceReadout.label(trace, fidelity)}
+              {/* The per-tick climb rate and the ETA are instrument readings,
+                  not atmosphere — both are what the tracker is sold for. */}
+              {rate > 0 && TraceReadout.showsRate(fidelity) && (
                 <span className={escalating ? 'text-danger ml-2' : 'text-muted ml-2'}>
                   ↑{rate.toFixed(1)}/t{escalating ? ' ⚠ ESCALATING' : ''}
                 </span>
+              )}
+              {eta !== null && (
+                <span className={eta <= 20 ? 'text-danger ml-2' : 'text-trace-warm ml-2'}>
+                  ETA {eta}t
+                </span>
+              )}
+              {!readable && (
+                <span className="text-border-hot ml-2">· no tracker</span>
               )}
             </span>
             <span className="text-muted">
               SESSION {session?.id.slice(-6).toUpperCase()}
             </span>
           </div>
+          {/* Trace-Tracker v2 — how far back along your own route they've got.
+              The NetMap already draws this investigator during the post-bail
+              escalation and stays free there on purpose: it's the target of the
+              back-hack console (Phase 5.10), and gating a counterplay behind a
+              purchase would break it. What v2 buys is seeing it DURING the
+              breach, while you still have a choice about how long to stay. */}
+          {tracedName && (
+            <div className="flex items-center gap-2 text-[10px] tracking-widest mb-1">
+              <span className="text-trace-warm">◂ TRACED TO</span>
+              <span className="text-text">{tracedName}</span>
+              <span className="text-muted">
+                {TraceEngine.uncleanedHops(
+                  session!.bounceRoute,
+                  session!.logsCleaned,
+                ).length}{' '}
+                dirty hop
+                {TraceEngine.uncleanedHops(
+                  session!.bounceRoute,
+                  session!.logsCleaned,
+                ).length === 1
+                  ? ''
+                  : 's'}{' '}
+                between them and you
+              </span>
+            </div>
+          )}
           <ConnectionAnalyser />
           {session?.sentinel && <SentinelReadout sentinel={session.sentinel} />}
           {footer}

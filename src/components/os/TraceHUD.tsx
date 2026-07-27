@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNetworkStore } from '../../store/networkStore';
 import { usePlayerStore } from '../../store/playerStore';
 import { getServerById } from '../../data/servers';
+import { TraceReadout, type TraceFidelity } from '../../engine/TraceReadout';
 import {
   HUD_COLLAPSED_HEIGHT,
   HUD_HEIGHT,
@@ -145,7 +146,15 @@ export function TraceHUD() {
 
   const active = session?.connected ? session.traceProgress : 0;
   const passive = trace.active ? trace.progress : 0;
-  const danger = active >= 70 || passive >= 40;
+  // Instrument fidelity — without a Trace-Tracker the meters read in coarse
+  // bands rather than digits. The two Trace-Tracker SKUs used to be a dead
+  // purchase: the shop sold "trace ETA" and nothing in the app read the
+  // category. See `engine/TraceReadout`.
+  const fidelity = usePlayerStore((s) => s.traceFidelity());
+  const readable = TraceReadout.showsPercent(fidelity);
+  const danger = readable
+    ? active >= 70 || passive >= 40
+    : TraceReadout.band(active).danger || TraceReadout.band(passive).index >= 1;
 
   // Idle = nothing to report. The instrument used to occupy its full 94px with
   // five zeroes (`--.--.--.--`, `00%`, `00%`, `0/8`, `00`) at the most valuable
@@ -235,8 +244,24 @@ export function TraceHUD() {
         {expanded && (
           <>
             <div className="px-2 pt-1.5 pb-1 flex flex-col gap-1">
-              <Meter label="ACTV" value={active} danger={active >= 70} />
-              <Meter label="PASV" value={passive} danger={passive >= 40} />
+              <Meter
+                label="ACTV"
+                value={active}
+                fidelity={fidelity}
+                danger={
+                  readable ? active >= 70 : TraceReadout.band(active).danger
+                }
+              />
+              <Meter
+                label="PASV"
+                value={passive}
+                fidelity={fidelity}
+                danger={
+                  readable
+                    ? passive >= 40
+                    : TraceReadout.band(passive).index >= 1
+                }
+              />
             </div>
 
             <div className="mt-auto flex items-center justify-between px-2 pb-1.5 type-micro tracking-wider tabular-nums">
@@ -270,30 +295,43 @@ export function TraceHUD() {
 function Meter({
   label,
   value,
+  fidelity,
   danger = false,
 }: {
   label: string;
   value: number;
+  fidelity: TraceFidelity;
   danger?: boolean;
 }) {
   const pct = Math.max(0, Math.min(100, value));
   const tint = danger ? '#ff2d55' : pct >= 40 ? '#ffb020' : '#00c8ff';
+  // The needle is quantised to the band without an instrument, so it can't hand
+  // back the precision the digits are withholding.
+  const shown = TraceReadout.displayFraction(pct, fidelity) * 100;
+  const readable = TraceReadout.showsPercent(fidelity);
   return (
     <div>
       <div className="flex items-baseline justify-between">
         <span className="type-micro text-muted tracking-[0.18em]">{label}</span>
         <span
-          className="type-data tabular-nums"
+          className={readable ? 'type-data tabular-nums' : 'type-micro tracking-[0.14em]'}
           style={{ color: pct === 0 ? '#4a5568' : tint }}
+          title={
+            readable
+              ? undefined
+              : 'No Trace-Tracker installed — coarse reading only'
+          }
         >
-          {Math.round(pct).toString().padStart(2, '0')}%
+          {readable
+            ? `${Math.round(pct).toString().padStart(2, '0')}%`
+            : TraceReadout.band(pct).label}
         </span>
       </div>
       <div className="h-[2px] mt-[2px] bg-border/70">
         <div
           className="h-full"
           style={{
-            width: `${pct}%`,
+            width: `${shown}%`,
             background: tint,
             boxShadow: pct > 0 ? `0 0 5px ${tint}` : undefined,
             transition: 'width 300ms linear',
