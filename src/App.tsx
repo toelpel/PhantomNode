@@ -5,6 +5,7 @@ import { BootSequence } from './components/os/BootSequence';
 import { StartMenu } from './components/os/StartMenu';
 import { cockpitLayout } from './components/os/layout';
 import { SettingsPanel } from './components/os/SettingsPanel';
+import { ManualOverlay } from './components/os/ManualOverlay';
 import { useGameStore } from './store/gameStore';
 import { useUIStore } from './store/uiStore';
 import { SoundEngine } from './engine/SoundEngine';
@@ -116,6 +117,9 @@ function App() {
       {appScreen === 'playing' && (isMobile ? <MobileShell /> : <Desktop />)}
       {/* Global settings overlay — sits above the StartMenu and the Desktop. */}
       <SettingsPanel />
+      {/* Field manual — sits above every screen (menu/boot/playing) so the same
+          entry works before, during and after a run. */}
+      <ManualOverlay />
     </div>
   );
 }

@@ -23,6 +23,7 @@ export function StartMenu() {
   const setAppScreen = useGameStore((s) => s.setAppScreen);
   const hardReset = useGameStore((s) => s.hardReset);
   const openSettings = useUIStore((s) => s.openSettings);
+  const openManual = useUIStore((s) => s.openManual);
   const crtEnabled = useUIStore((s) => s.crtEnabled);
   const [showLoad, setShowLoad] = useState(false);
 
@@ -148,6 +149,14 @@ export function StartMenu() {
               <Graveyard entries={graveyard} compactEmpty />
             </div>
           )}
+          <MenuButton
+            label="MANUAL"
+            hint="how the gateway works"
+            onClick={() => {
+              SoundEngine.uiClick();
+              openManual('intro');
+            }}
+          />
           <MenuButton
             label="SETTINGS"
             hint="audio · motion · display"

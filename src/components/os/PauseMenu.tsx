@@ -28,6 +28,7 @@ export function PauseMenu({
   onQuit: () => void;
 }) {
   const openSettings = useUIStore((s) => s.openSettings);
+  const openManual = useUIStore((s) => s.openManual);
   const pushToast = useUIStore((s) => s.pushToast);
   const [showLoad, setShowLoad] = useState(false);
 
@@ -113,6 +114,14 @@ export function PauseMenu({
               )}
             </div>
           )}
+          <MenuButton
+            label="MANUAL"
+            hint="how the gateway works"
+            onClick={() => {
+              SoundEngine.uiClick();
+              openManual();
+            }}
+          />
           <MenuButton
             label="SETTINGS"
             hint="audio · motion · display"

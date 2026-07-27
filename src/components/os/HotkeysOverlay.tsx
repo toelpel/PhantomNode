@@ -53,6 +53,7 @@ const TIPS = [
 export function HotkeysOverlay() {
   const show = useUIStore((s) => s.showHotkeys);
   const toggle = useUIStore((s) => s.toggleHotkeys);
+  const openManual = useUIStore((s) => s.openManual);
   if (!show) return null;
 
   return (
@@ -144,8 +145,19 @@ export function HotkeysOverlay() {
           </div>
         </div>
 
-        <div className="text-center type-micro text-border-hot py-2 border-t border-border">
-          click anywhere or press ? to close
+        <div className="flex items-center justify-between px-5 type-micro text-border-hot py-2 border-t border-border">
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              toggle();
+              openManual('intro');
+            }}
+            className="type-micro tracking-widest text-primary-dim hover:text-primary transition-colors"
+          >
+            → OPEN THE FIELD MANUAL
+          </button>
+          <span>click anywhere or press ? to close</span>
         </div>
       </div>
     </div>

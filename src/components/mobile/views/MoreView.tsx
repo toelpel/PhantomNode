@@ -31,6 +31,7 @@ const SUB_TITLE: Record<Sub, string> = {
 export function MoreView() {
   const [sub, setSub] = useState<Sub | null>(null);
   const openSettings = useUIStore((s) => s.openSettings);
+  const openManual = useUIStore((s) => s.openManual);
   const openSystemMenu = useMobileStore((s) => s.openSystemMenu);
   const canInstall = usePwaStore((s) => !!s.deferredPrompt && !s.installed);
   const promptInstall = usePwaStore((s) => s.promptInstall);
@@ -92,6 +93,15 @@ export function MoreView() {
         <Row icon="music" label="TRACKER" hint="soundtrack + collection" onClick={() => open(setSub, 'music')} />
         <Row icon="trophy" label="TROPHY CASE" hint="achievements earned" onClick={() => open(setSub, 'achievements')} />
         <div className="h-px bg-border my-1" />
+        <Row
+          icon="mission"
+          label="MANUAL"
+          hint="how the gateway works"
+          onClick={() => {
+            SoundEngine.uiClick();
+            openManual('intro');
+          }}
+        />
         <Row
           icon="hardware"
           label="SETTINGS"

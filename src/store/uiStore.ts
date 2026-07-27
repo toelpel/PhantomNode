@@ -54,6 +54,15 @@ interface UIState {
   notifications: NotificationEntry[];
   achievements: string[];
   showHotkeys: boolean;
+  /**
+   * The Field Manual overlay. A full-screen documentation surface reachable
+   * from the Start Menu, the Pause Menu, the Hotkeys overlay and the mobile
+   * More view. Not a windowed app — it sits above every screen (menu/boot/
+   * playing) so the same URL works before, during and after a run.
+   */
+  manualOpen: boolean;
+  /** Section slug the manual last landed on — persisted only in-memory. */
+  manualSection: string;
 
   // ── Settings (persisted under phantomnode_settings_v1, not save slots) ──────
   crtEnabled: boolean;
@@ -91,6 +100,10 @@ interface UIState {
   clearNotifications: () => void;
   unlockAchievement: (id: string, title: string, body?: string) => boolean;
   toggleHotkeys: () => void;
+
+  openManual: (section?: string) => void;
+  closeManual: () => void;
+  setManualSection: (section: string) => void;
 
   toggleCrt: () => void;
   setReducedMotion: (v: boolean) => void;
@@ -152,6 +165,8 @@ export const useUIStore = create<UIState>((set, get) => {
     notifications: [],
     achievements: [],
     showHotkeys: false,
+    manualOpen: false,
+    manualSection: 'intro',
 
     crtEnabled: INITIAL.crtEnabled,
     reducedMotion: INITIAL.reducedMotion,
@@ -230,6 +245,14 @@ export const useUIStore = create<UIState>((set, get) => {
     },
 
     toggleHotkeys: () => set((s) => ({ showHotkeys: !s.showHotkeys })),
+
+    openManual: (section) =>
+      set((s) => ({
+        manualOpen: true,
+        manualSection: section ?? s.manualSection,
+      })),
+    closeManual: () => set({ manualOpen: false }),
+    setManualSection: (section) => set({ manualSection: section }),
 
     toggleCrt: () => {
       set((s) => ({ crtEnabled: !s.crtEnabled }));
@@ -332,6 +355,8 @@ export const useUIStore = create<UIState>((set, get) => {
         notifications: [],
         achievements: [],
         showHotkeys: false,
+        manualOpen: false,
+        manualSection: 'intro',
         settingsOpen: false,
         phishingTargetId: null,
         coldTargetId: null,
