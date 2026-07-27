@@ -45,7 +45,7 @@ import {
  * Three ids are deliberately absent: `degauss`, `one_pixel` and `planet` are
  * whole-shell distortions expressed entirely through the root `data-fx`
  * attribute and the stylesheet, so there is nothing for a component to render.
- * `asterisks`, `procmon` and `typewriter` are terminal-scoped and belong to the
+ * `asterisks`, `procmon` and `whois_takeover` are terminal-scoped and belong to the
  * Terminal, which reads the same store.
  */
 const SCREEN_CUES: Partial<Record<FxCueId, (p: { durationMs: number }) => ReactElement>> = {

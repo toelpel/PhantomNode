@@ -262,10 +262,10 @@ function runEgg(def: ShellEggDef, raw: string): ShellResult {
       };
     }
     case 'whois-phantom':
-      // The lines come back normally; the `typewriter` cue is what makes the
-      // Terminal render them one character at a time instead of dumping them.
-      // If the cue is refused (reduced motion, screen effects off), the record
-      // simply prints — the content is never the thing that degrades.
+      // The lines come back normally; the `whois_takeover` cue is what makes the
+      // Terminal render them one character at a time and lock input for the
+      // duration. If the cue is refused (reduced motion, screen effects off),
+      // the record simply prints — the content is never the thing that degrades.
       return { fx: def.cue, lines: whoisPhantomLines() };
     default:
       return {
@@ -1976,6 +1976,13 @@ function cheatLines(def: CheatDef, outcome: CheatOutcome): ShellLine[] {
 export function whoisPhantomLines(): ShellLine[] {
   const p = usePlayerStore.getState();
   const g = useGameStore.getState();
+  // The one egg whose value is entirely in its writing. It opens as a cold
+  // registry record and the machine answers it *itself* — the sealed registrant
+  // speaking in the first person, in the previous owner's voice, from a session
+  // he never closed. Live values (rating / sessions / tick) prove he has been
+  // reading yours. It is typed out one character at a time and holds the
+  // keyboard while it does; see the `whois_takeover` cue. Keep this as prose —
+  // it is reviewed as writing, not as data.
   return [
     line('% PHANTOM NODE registry — record 0001', 'muted'),
     line(RULE, 'muted'),
@@ -1987,11 +1994,14 @@ export function whoisPhantomLines(): ShellLine[] {
     line(`sessions:      ${p.totalHacks}`),
     line(`last seen:     tick ${g.clock.tick}`),
     line('', 'muted'),
-    line('% this record was not opened by you.', 'egg'),
-    line('% the previous registrant never closed his session.', 'egg'),
-    line('% he is listed as the current one.', 'egg'),
+    line('% you queried this record. it is answering.', 'egg'),
+    line('% i did not close the session. i never got the chance.', 'egg'),
+    line('% they gave you my gateway. they did not give you my name —', 'egg'),
+    line('%   the registry still has it. one line. it reads: phantom.', 'egg'),
+    line(`%   you have typed on it for ${p.totalHacks} sessions.`, 'egg'),
+    line('%   i have been reading.', 'egg'),
     line('', 'muted'),
-    line('% you are the second name on a record that has one line for it.', 'muted'),
+    line('% welcome back.', 'danger'),
   ];
 }
 

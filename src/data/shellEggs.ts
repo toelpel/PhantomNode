@@ -419,7 +419,7 @@ export const SHELL_EGGS: readonly ShellEggDef[] = [
     aliases: ['whois gw-0001', 'finger phantom'],
     title: 'the record',
     summary: 'The machine answers this one itself, slowly, and will not be hurried.',
-    cue: 'typewriter',
+    cue: 'whois_takeover',
     discoverable: false,
     origin: {
       game: 'whois',
