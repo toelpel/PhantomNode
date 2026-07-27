@@ -99,37 +99,14 @@ const POOL: EventDef[] = [
       BrokerMarket.spike(sector, tick + duration, 1.85);
       const headline = `Black market demand spikes for ${sector} assets`;
       useGameStore.getState().addNews(headline, null, false);
-      const reasons: Record<string, string> = {
-        biotech: 'an EU regulator just blinked on a patent ruling.',
-        finance: 'someone leaked a regulatory dossier — anything with audit history is gold.',
-        energy: 'two grid operators are about to merge. nobody wants their books seen.',
-        crypto: 'an exchange is about to go offline. wallets are hot.',
-        defense: 'a procurement contract is being re-tendered. names are worth money.',
-        media: 'a tabloid blew an embargo. publishers are buying competitors\' drafts.',
-        insurance: 'an actuarial firm is buying counter-fraud data at any price.',
-        telecom: 'a carrier merger leaked — subscriber location logs are suddenly worth a fortune.',
-        identity: 'an SSO breach is going public — federated directory dumps are red-hot before the reset.',
-        ics: 'a regulator is auditing grid operators — anyone with SCADA logs wants them gone.',
-        gambling: 'a casino group is under a money-laundering probe — chip ledgers are worth a mint.',
-        aerospace: 'a satellite operator lost a bird — orbital telemetry and ground-station keys are trading hot.',
-      };
-      useGameStore.getState().addMail({
-        from: 'SHARD',
-        subject: `${sector} — buying for ${duration}t`,
-        body: `phantom — ${reasons[sector] ?? "something popped, don't ask."}
-
-i'll pay 1.85× baseline on any ${sector} file you bring me in the next ${duration} ticks. drop later than that and the window closes. i won't pay halfway.
-
-clean files only. don't insult me with the ones the FSB already has.
-
-— SHARD`,
-        read: false,
-        faction: 'independent',
-      });
+      // Broker demand is an ambient market *condition*, not correspondence you
+      // act on once — and it recurs often. It rides the WIRE headline (above)
+      // and IRC #market; a single event-toast (mirrored into notices.exe) is
+      // the "right now" nudge. No inbox mail. (Phase: notification routing.)
       useUIStore.getState().pushToast({
         kind: 'event',
         title: `SHARD buys ${sector.toUpperCase()}`,
-        body: `1.85× for ${duration}t — read your mail`,
+        body: `1.85× baseline on clean ${sector} files — window ${duration}t. Sell at the Vault broker desk.`,
         ttl: 5000,
       });
     },
