@@ -966,9 +966,60 @@ const GATEWAY_FILES: ServerFile[] = [
       '\n [x] steal a gateway\n [ ] pay off the broker\n [ ] find out who GHOST_7 is\n [ ] stop reusing the same bounce route (they can SEE it)\n [ ] delete this file',
   },
   {
-    name: '.bash_history', sizeKb: 1, kind: 'file', saleValue: 0,
-    contents:
-      'ssh root@gov-fsb\nrm -rf --no-preserve-root /   # (aborted)\nwallet balance\nbounce add darknet-void\nclear\nwho is ghost_7\nexit',
+    // The previous owner's last session, oldest line first — a night's work
+    // read back in order: check the box, kit up, build a route, do the job,
+    // scrub behind him, then go looking for her and stop being careful.
+    //
+    // Every line is a form THIS shell actually accepts (`help` is the list),
+    // so the file doubles as the console's tutorial without being one — a
+    // player who types any of it gets a real answer rather than a punchline.
+    // Deliberately NOT in here: any egg trigger the shell keeps off Tab
+    // completion, and any of his debug hook codes. Those are guessed, and a
+    // file on the desk handing them over would end the guessing (§5.15/§5.16;
+    // asserted in FileSystemEngine.test.ts). `rm -rf --no-preserve-root /` is
+    // the near-miss, not the code: this shell refuses that spelling.
+    name: '.bash_history', sizeKb: 2, kind: 'file', saleValue: 0,
+    contents: [
+      'ls -a',
+      'cat readme.txt',
+      'status',
+      'wallet',
+      'tools',
+      'buy log-3',
+      'upgrade encryption',
+      'upgrade sensor',
+      'ifconfig',
+      'scan',
+      'mission list',
+      'mission accept m-4417',
+      'bounce clear',
+      'bounce add isp-alpha',
+      'bounce add acad-poly',
+      'bounce add darknet-shade',
+      'bounce show',
+      'connect',
+      'run disrupt',
+      'scrub darknet-shade',
+      'scrub acad-poly',
+      'scrub isp-alpha',
+      'vault',
+      'alias burn = "scrub darknet-shade; scrub acad-poly; scrub isp-alpha"',
+      'intel',
+      'whois ghost_7',
+      'enum gov-fsb',
+      'bounce clear',
+      'bounce add darknet-void',
+      'bounce add gov-fsb',
+      'connect',
+      'ps',
+      'sudo',
+      'rm -rf --no-preserve-root /',
+      'echo three routes and she was already sitting on the second one',
+      'echo never run the same hops twice. she counts them.',
+      'echo if you are reading this the box is yours now. sorry about the debts.',
+      'clear',
+      'exit',
+    ].join('\n'),
   },
   {
     name: 'wallet.dat', sizeKb: 1, kind: 'file', saleValue: 0,

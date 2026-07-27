@@ -3,6 +3,9 @@ import { FileSystemEngine, substitutePlaceholders } from './FileSystemEngine';
 import { mulberry32 } from './rng';
 import type { WorldServer } from '../types/network';
 import { TRACKS } from '../data/tracks';
+import { CHEATS } from '../data/cheats';
+import { SHELL_EGGS } from '../data/shellEggs';
+import { GATEWAY_COMMANDS } from './ShellEngine';
 
 const TRACK_IDS = new Set(TRACKS.map((t) => t.id));
 
@@ -70,6 +73,45 @@ describe('FileSystemEngine', () => {
     const files = FileSystemEngine.gatewayFiles();
     expect(files.length).toBeGreaterThan(0);
     expect(files.some((f) => f.name.startsWith('.'))).toBe(true);
+  });
+
+  // The gateway shelf is the one file table every player reads, on the first
+  // boot, for free. So it is also the easiest place to accidentally hand over
+  // the two catalogs the game keeps behind guessing: the previous owner's
+  // debug hooks (§5.15) and the half of the shell eggs deliberately kept off
+  // Tab completion (§5.16). `.bash_history` is the live risk — it is a list of
+  // commands by nature, and the temptation is always to make one of them the
+  // interesting one. Discoverable eggs are fine: Tab already offers those.
+  it('never leaks a hook code or a non-discoverable egg trigger from a gateway file', () => {
+    const secrets = [
+      ...CHEATS.map((c) => c.code),
+      ...SHELL_EGGS.filter((e) => !e.discoverable).flatMap((e) => [
+        e.trigger,
+        ...(e.aliases ?? []),
+      ]),
+    ].map((s) => s.toLowerCase());
+
+    for (const f of FileSystemEngine.gatewayFiles()) {
+      // Line-wise and exact: a body may *mention* `rm` or `whois`, and
+      // `.bash_history` deliberately carries the near-miss spelling of one
+      // trigger. What it may never carry is a line that IS a code.
+      const lines = f.contents.split('\n').map((l) => l.trim().toLowerCase().replace(/\s+/g, ' '));
+      for (const secret of secrets) {
+        expect(lines, `${f.name} hands over '${secret}'`).not.toContain(secret);
+      }
+    }
+  });
+
+  it('gives the gateway history only command forms this shell answers', () => {
+    const history = FileSystemEngine.gatewayFiles().find((f) => f.name === '.bash_history')!;
+    const verbs = history.contents
+      .split('\n')
+      .map((l) => l.trim().split(/\s+/)[0]!.toLowerCase())
+      .filter(Boolean);
+    expect(verbs.length).toBeGreaterThan(20);
+    for (const verb of verbs) {
+      expect(GATEWAY_COMMANDS, `history uses '${verb}'`).toContain(verb);
+    }
   });
 
   it('gives every ordinary file a subject embedded only in the contents', () => {
