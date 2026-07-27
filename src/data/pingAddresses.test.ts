@@ -27,6 +27,29 @@ describe('the address catalog', () => {
     }
   });
 
+  it('is a collection rather than a proof of concept', () => {
+    expect(PING_ADDRESSES.length).toBeGreaterThanOrEqual(10);
+  });
+
+  it('gives every entry but the loopback its own prose', () => {
+    // An absent reply is a statement that the command owns that one, because
+    // its answer depends on live state. Exactly one entry may say so.
+    const dynamic = PING_ADDRESSES.filter((d) => !d.reply);
+    expect(dynamic.map((d) => d.address)).toEqual(['127.0.0.1']);
+    for (const def of PING_ADDRESSES) {
+      if (!def.reply) continue;
+      expect(def.reply.length, def.address).toBeGreaterThan(3);
+    }
+  });
+
+  it('writes a different answer for every address', () => {
+    // The value of the channel is that a player who knows what an address
+    // means can predict roughly what will happen. Two addresses sharing a
+    // reply are one egg with two names.
+    const bodies = PING_ADDRESSES.filter((d) => d.reply).map((d) => d.reply!.join('\n'));
+    expect(new Set(bodies).size).toBe(bodies.length);
+  });
+
   it('holds only canonical dotted quads as addresses', () => {
     // A non-canonical form would never be matched: the token is normalised
     // before lookup, so `08.08.08.08` in the table is an entry that can never
