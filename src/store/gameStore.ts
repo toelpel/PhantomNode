@@ -840,12 +840,14 @@ export const useGameStore = create<GameState>((set, get) => ({
     const targetLine = targetForMail
       ? `${targetForMail.name} (${targetForMail.ip})`
       : mission.targetServerId;
-    get().addMail({
-      from: mission.employer,
-      subject: `[CONTRACT ACCEPTED] ${mission.title}`,
-      body: `Your acceptance is logged. Deliverable: ${mission.title}.\n\nTarget: ${targetLine}\nReward: ¢${mission.reward.toLocaleString()}\nReputation: +${mission.reputationGain}\n\nDo not get caught.`,
-      read: false,
-      faction: mission.faction,
+    // Accepting is your own action, not correspondence — the full briefing
+    // lives on the contract card. A toast (logged to notices.exe) acknowledges
+    // it; the inbox stays for messages people write TO you.
+    useUIStore.getState().pushToast({
+      kind: 'success',
+      title: 'CONTRACT ACCEPTED',
+      body: `${mission.title} · ${targetLine} · ¢${mission.reward.toLocaleString()} · +${mission.reputationGain} rep`,
+      ttl: 5000,
     });
     // Trainer onboarding — first contract accepted teaches bounce routes.
     trainerOnAccept(get().clock.tick);
@@ -910,12 +912,13 @@ export const useGameStore = create<GameState>((set, get) => ({
         get().clock.tick,
       );
       get().deliverMusicMail();
-      get().addMail({
-        from: m.employer,
-        subject: `[PAYMENT] ${m.title}`,
-        body: `Clean social job — credentials in hand, no packets on the wire. ¢${reward.toLocaleString()} delivered. Reputation +${m.reputationGain}.`,
-        read: false,
-        faction: m.faction,
+      // Payment is a receipt for money already in the wallet — a toast, not a
+      // letter. notices.exe becomes the payment ledger.
+      useUIStore.getState().pushToast({
+        kind: 'success',
+        title: `PAID ¢${reward.toLocaleString()}`,
+        body: `${m.title} · clean social job · +${m.reputationGain} rep`,
+        ttl: 5000,
       });
     }
   },
@@ -1090,12 +1093,12 @@ export const useGameStore = create<GameState>((set, get) => ({
     }
     const headline = MissionEngine.generateNewsHeadline(mission.type, targetServer);
     get().addNews(headline, mission.targetServerId, true);
-    get().addMail({
-      from: mission.employer,
-      subject: `[PAYMENT] ${mission.title}`,
-      body: `Job done. ¢${reward.toLocaleString()} delivered.${bonus > 1 ? `\n\nSpeed bonus applied: ×${bonus.toFixed(1)}` : ''}\n\nReputation +${mission.reputationGain}.`,
-      read: false,
-      faction: mission.faction,
+    // Payment is a receipt, not a letter — a toast, logged to notices.exe.
+    useUIStore.getState().pushToast({
+      kind: 'success',
+      title: `PAID ¢${reward.toLocaleString()}`,
+      body: `${mission.title} · +${mission.reputationGain} rep${bonus > 1 ? ` · speed ×${bonus.toFixed(1)}` : ''}`,
+      ttl: 5000,
     });
 
     // The relay notices. A room that comments on the job you just finished is
@@ -1216,13 +1219,8 @@ export const useGameStore = create<GameState>((set, get) => ({
     if (!mission || mission.completed || mission.failed || !mission.accepted) return;
     get().failMission(id);
     useNetworkStore.getState().setActiveMissionTarget(null);
-    get().addMail({
-      from: mission.employer,
-      subject: `[CONTRACT VOID] ${mission.title}`,
-      body: `Too slow. Another crew hit ${mission.title} before you moved. The contract is off — we don't pay for second place.\n\nNext time, don't sit on it.`,
-      read: false,
-      faction: mission.faction,
-    });
+    // The void is signalled by the CONTRACT SCOOPED toast below (logged to
+    // notices.exe) — no inbox mail; losing a race is not correspondence.
     useUIStore.getState().pushToast({
       kind: 'warning',
       title: 'CONTRACT SCOOPED',
@@ -1565,7 +1563,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     }
 
     // Correct payload — burn the asset, close the request, run normal
-    // completion. `completeMission` fires the [PAYMENT] mail, awards rep,
+    // completion. `completeMission` fires the payment toast, awards rep,
     // crashes stock, hardens the target, triggers story beats.
     usePlayerStore.getState().markAssetDelivered(asset.id);
     set((s) => ({
