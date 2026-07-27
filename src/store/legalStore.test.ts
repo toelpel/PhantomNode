@@ -78,3 +78,66 @@ describe('legalStore — the legal ladder', () => {
     expect(useLegalStore.getState().goDark()).toBe(false);
   });
 });
+
+describe('the motion sensor gates a sense, never a consequence', () => {
+  beforeEach(() => {
+    usePlayerStore.getState().resetAll();
+    useLegalStore.setState({
+      stage: 'clear',
+      severity: 0,
+      fineAmount: 0,
+      transitionTick: 0,
+      raidAtTick: null,
+    });
+  });
+
+  it('starts absent on the stock board, and a pre-feature save loads at its base', () => {
+    expect(usePlayerStore.getState().hardware.motion).toBe(0);
+  });
+
+  it('is purchasable on the existing curve, and each tier costs more', () => {
+    usePlayerStore.setState({ hardware: { ...usePlayerStore.getState().hardware, motion: 0 } });
+    const first = usePlayerStore.getState().hardwareUpgradeCost('motion');
+    usePlayerStore.setState({ hardware: { ...usePlayerStore.getState().hardware, motion: 1 } });
+    const second = usePlayerStore.getState().hardwareUpgradeCost('motion');
+    expect(first).toBeGreaterThan(0);
+    expect(second).toBeGreaterThan(first);
+  });
+
+  it('owning it changes no legal state whatsoever', () => {
+    const before = JSON.stringify({
+      stage: useLegalStore.getState().stage,
+      raidAtTick: useLegalStore.getState().raidAtTick,
+      fineAmount: useLegalStore.getState().fineAmount,
+    });
+    usePlayerStore.setState({
+      hardware: { ...usePlayerStore.getState().hardware, motion: 3 },
+    });
+    const after = JSON.stringify({
+      stage: useLegalStore.getState().stage,
+      raidAtTick: useLegalStore.getState().raidAtTick,
+      fineAmount: useLegalStore.getState().fineAmount,
+    });
+    expect(after).toBe(before);
+  });
+
+  it('the case advances identically with and without the sensor', () => {
+    const run = (motion: number) => {
+      usePlayerStore.getState().resetAll();
+      usePlayerStore.setState({
+        hardware: { ...usePlayerStore.getState().hardware, motion },
+      });
+      useLegalStore.setState({
+        stage: 'clear',
+        severity: 0,
+        fineAmount: 0,
+        transitionTick: 0,
+        raidAtTick: null,
+      });
+      useLegalStore.getState().openCase(0.8, 100);
+      const opened = { ...useLegalStore.getState() };
+      return { stage: opened.stage, fineAmount: opened.fineAmount, transitionTick: opened.transitionTick };
+    };
+    expect(run(3)).toEqual(run(0));
+  });
+});

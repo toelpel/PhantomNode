@@ -52,6 +52,17 @@ export interface ServerFile {
   /** Which host this is a dump of. Only set alongside `isColdDump`. */
   dumpServerId?: string;
   /**
+   * A staff member's authentication CODE CARD — a key you carry rather than a
+   * secret you learn. Grabbing it banks a `code_card` Vault asset. Like a track
+   * and a dump it carries no `subject`, so it can never be a contract's wanted
+   * file. See `engine/CardEngine`.
+   */
+  isCodeCard?: boolean;
+  /** Whose card it is (identity id + display name), and how much survived. */
+  cardIdentityId?: string;
+  cardOwnerName?: string;
+  cardCoverage?: number;
+  /**
    * A person's record surfaced on a global-database / bank host. Carries the
    * identity it belongs to and which record kind it renders, so the same person
    * is reachable across the databases. Deliberately has no `subject`, so it can

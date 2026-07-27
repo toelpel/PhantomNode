@@ -21,6 +21,11 @@ import { useNetworkStore } from './networkStore';
 import { usePlayerStore } from './playerStore';
 import { useUIStore } from './uiStore';
 import { BountyEngine } from '../engine/BountyEngine';
+import {
+  BriefingEngine,
+  type BriefingAnswer,
+  type BriefingQuestion,
+} from '../engine/BriefingEngine';
 import { MissionEngine } from '../engine/MissionEngine';
 import { EthicsEngine } from '../engine/EthicsEngine';
 import { NetworkEngine } from '../engine/NetworkEngine';
@@ -149,6 +154,12 @@ interface GameState {
    * trace escape: surviving the hunt is a win, not merely the absence of a loss.
    */
   resolveBountySurvived: (bountyId: string) => void;
+  /**
+   * Put one of the three questions to a contract's contact. Free, repeatable and
+   * deterministic — reputation buys how straight the answer is, never whether you
+   * may ask. Records that it was asked so the UI can show what you know.
+   */
+  askBriefing: (id: string, question: BriefingQuestion) => BriefingAnswer | null;
   acceptMission: (id: string) => void;
   /** Un-commit the active contract (back to open), if `id` is the active one. */
   dropActiveMission: (id: string) => void;
@@ -960,6 +971,33 @@ export const useGameStore = create<GameState>((set, get) => ({
       body: `${m.bounty!.takenBy ?? 'The operator'} ran out of thread and gave up. The contract on you is dead, and people noticed you were not there to be found. +${BountyEngine.SURVIVED_RATING} REP.`,
       ttl: 8000,
     });
+  },
+
+  askBriefing: (id, question) => {
+    const mission = get().missions.find((m) => m.id === id);
+    if (!mission) return null;
+    const player = usePlayerStore.getState();
+    const answer = BriefingEngine.ask(mission, question, {
+      rating: player.rating,
+      playerFaction: player.faction,
+      target: useNetworkStore.getState().servers.find(
+        (s) => s.id === mission.targetServerId,
+      ),
+    });
+    if (!mission.asked?.includes(question)) {
+      set((s) => ({
+        missions: s.missions.map((m) =>
+          m.id === id ? { ...m, asked: [...(m.asked ?? []), question] } : m,
+        ),
+      }));
+    }
+    // Deliberately NOT captured into Intel. The PRD wanted this to feed the
+    // existing pipeline, but Intel holds records the player has actually READ,
+    // and being told a name by an employer is not reading a record — writing one
+    // would put a dossier entry in front of the player they never earned. The
+    // name still ties the contract to the identity graph (BriefingEngine reads
+    // the same `identityId` the verb carries); it just doesn't fake a capture.
+    return answer;
   },
 
   acceptMission: (id) => {

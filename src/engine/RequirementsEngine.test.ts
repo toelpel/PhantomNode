@@ -12,6 +12,7 @@ const STARTER: PlayerHardware = {
   sensor: 0,
   gpu: 0,
   soundcard: 0,
+  motion: 0,
 };
 
 function sw(partial: Partial<Software>): Software {

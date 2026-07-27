@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { LogEngine } from './LogEngine';
-import type { LogEntry } from '../types/network';
+import type { EvidenceKind, LogEntry } from '../types/network';
 
 const log = (over: Partial<LogEntry>): LogEntry => ({
   id: 'l1',
@@ -212,5 +212,174 @@ describe('LogEngine.falsify', () => {
     expect(f.overwritten).toBe(true);
     expect(f.deleted).toBe(false);
     expect(f.sourceIp).toBe('9.9.9.9');
+  });
+});
+
+describe('LogEngine — the scrubber evidence ladder', () => {
+  const VERSIONS = [1, 2, 3, 4] as const;
+
+  it('maps every catalogue version to a rung', () => {
+    for (const v of VERSIONS) {
+      expect(LogEngine.EVIDENCE_LADDER).toContain(LogEngine.evidenceFor(v));
+    }
+  });
+
+  it('reaches every rung — no unbuyable top and no unused bottom', () => {
+    const reached = new Set(VERSIONS.map((v) => LogEngine.evidenceFor(v)));
+    expect(reached.size).toBe(LogEngine.EVIDENCE_LADDER.length);
+  });
+
+  it('treats a missing or nonsense version as the clumsiest scrub', () => {
+    expect(LogEngine.evidenceFor(undefined)).toBe('emptied');
+    expect(LogEngine.evidenceFor(0)).toBe('emptied');
+    expect(LogEngine.evidenceFor(-3)).toBe('emptied');
+    expect(LogEngine.evidenceFor(NaN)).toBe('emptied');
+  });
+
+  it('clamps a version above the ladder instead of inventing a rung', () => {
+    expect(LogEngine.evidenceFor(99)).toBe('sealed');
+  });
+
+  it('raises the recovery bar monotonically up the ladder', () => {
+    const ranks = LogEngine.EVIDENCE_LADDER.map((k) => LogEngine.recoverRankFor(k));
+    for (let i = 1; i < ranks.length; i += 1) {
+      expect(ranks[i]!).toBeGreaterThan(ranks[i - 1]!);
+    }
+  });
+
+  it('the load-bearing gradient: the bottom rung is followable and the top is not', () => {
+    // This is the whole feature. An ordinary pursuer walks straight through a
+    // cheap scrub; nobody at any rank gets through the top one.
+    const ordinary = LogEngine.UNDELETE_RANK;
+    expect(LogEngine.passesHop('emptied', ordinary).passes).toBe(true);
+    expect(LogEngine.passesHop('sealed', ordinary).passes).toBe(false);
+    expect(LogEngine.passesHop('sealed', 10_000).passes).toBe(false);
+  });
+
+  it('an elite pursuer finds the seam in a closed gap but not a sealed one', () => {
+    expect(LogEngine.passesHop('closed', 80).passes).toBe(true);
+    expect(LogEngine.passesHop('closed', 79).passes).toBe(false);
+    expect(LogEngine.passesHop('sealed', 80).passes).toBe(false);
+  });
+
+  it('never redirects on a scrubbed hop — that is falsify, not the ladder', () => {
+    for (const k of LogEngine.EVIDENCE_LADDER) {
+      expect(LogEngine.passesHop(k, 0).redirected).toBe(false);
+      expect(LogEngine.passesHop(k, 999).redirected).toBe(false);
+    }
+  });
+
+  it('only the bottom two rungs leave an anomaly a host can still notice', () => {
+    expect(LogEngine.leavesAnomaly('emptied')).toBe(true);
+    expect(LogEngine.leavesAnomaly('blanked')).toBe(true);
+    expect(LogEngine.leavesAnomaly('closed')).toBe(false);
+    expect(LogEngine.leavesAnomaly('sealed')).toBe(false);
+  });
+
+  it('a better scrubber is never worse on any axis', () => {
+    for (let i = 1; i < VERSIONS.length; i += 1) {
+      const lo = LogEngine.evidenceFor(VERSIONS[i - 1]!);
+      const hi = LogEngine.evidenceFor(VERSIONS[i]!);
+      expect(LogEngine.recoverRankFor(hi)).toBeGreaterThanOrEqual(
+        LogEngine.recoverRankFor(lo),
+      );
+      // An anomaly can disappear going up the ladder, never appear.
+      if (!LogEngine.leavesAnomaly(lo)) {
+        expect(LogEngine.leavesAnomaly(hi)).toBe(false);
+      }
+    }
+  });
+
+  it('re-scrubbing with a better tool upgrades what you left', () => {
+    expect(LogEngine.bestEvidence('emptied', 'sealed')).toBe('sealed');
+    expect(LogEngine.bestEvidence('sealed', 'emptied')).toBe('sealed');
+    expect(LogEngine.bestEvidence('closed', 'closed')).toBe('closed');
+  });
+
+  it('re-scrubbing with a worse tool never downgrades it', () => {
+    expect(LogEngine.bestEvidence('sealed', 'emptied')).toBe('sealed');
+    expect(LogEngine.bestEvidence('closed', 'blanked')).toBe('closed');
+  });
+
+  describe('a scrubbed print keeps its kind through the pursuer walk', () => {
+    const scrubbed = (evidence?: EvidenceKind): LogEntry =>
+      log({ player: true, deleted: true, evidence });
+
+    it('resolves a scrubbed log to its kind', () => {
+      expect(LogEngine.hopLogState(scrubbed('emptied'))).toBe('emptied');
+      expect(LogEngine.hopLogState(scrubbed('sealed'))).toBe('sealed');
+    });
+
+    it('falls back to the pre-ladder alias when there is no kind', () => {
+      expect(LogEngine.hopLogState(scrubbed(undefined))).toBe('deleted');
+    });
+
+    it('an unscrubbed or foreign print is unaffected', () => {
+      expect(LogEngine.hopLogState(log({ player: true }))).toBe('clean');
+      expect(LogEngine.hopLogState(log({ player: false }))).toBe('none');
+    });
+  });
+
+  describe('pre-ladder saves are unchanged, on BOTH axes', () => {
+    it('the legacy recovery threshold is exactly the historical one', () => {
+      expect(LogEngine.recoverRankFor(undefined)).toBe(LogEngine.UNDELETE_RANK);
+      expect(LogEngine.passesHop('deleted', LogEngine.UNDELETE_RANK).passes).toBe(true);
+      expect(LogEngine.passesHop('deleted', LogEngine.UNDELETE_RANK - 1).passes).toBe(
+        false,
+      );
+    });
+
+    it('a legacy scrub leaves NO anomaly — an old save cannot become more dangerous', () => {
+      // Deliberately asymmetric with recoverRankFor: the old flat delete cleared
+      // the notice and the preload outright, and it must keep doing so.
+      expect(LogEngine.leavesAnomaly(undefined)).toBe(false);
+      const legacy = log({ player: true, deleted: true, noticed: true, severity: 1 });
+      expect(LogEngine.preloadFor([legacy])).toBe(0);
+      expect(LogEngine.stillNoticeable({ ...legacy, noticed: false })).toBe(false);
+    });
+  });
+
+  describe('anomalies still bite, at a fraction', () => {
+    const print = (evidence: EvidenceKind) =>
+      log({ player: true, deleted: true, noticed: true, severity: 1, evidence });
+
+    it('a cheaply-scrubbed noticed print still preloads trace', () => {
+      expect(LogEngine.preloadFor([print('emptied')])).toBeGreaterThan(0);
+      expect(LogEngine.preloadFor([print('blanked')])).toBeGreaterThan(0);
+    });
+
+    it('but less than an untouched one', () => {
+      const untouched = log({ player: true, noticed: true, severity: 1 });
+      expect(LogEngine.preloadFor([print('emptied')])).toBeLessThan(
+        LogEngine.preloadFor([untouched]),
+      );
+    });
+
+    it('a well-scrubbed print preloads nothing at all', () => {
+      expect(LogEngine.preloadFor([print('closed')])).toBe(0);
+      expect(LogEngine.preloadFor([print('sealed')])).toBe(0);
+    });
+
+    it('a cheap scrub is a delay, not an erasure', () => {
+      const pending = log({ player: true, deleted: true, evidence: 'blanked' });
+      expect(LogEngine.stillNoticeable(pending)).toBe(true);
+      const good = log({ player: true, deleted: true, evidence: 'sealed' });
+      expect(LogEngine.stillNoticeable(good)).toBe(false);
+    });
+
+    it('an already-noticed print is not noticed twice', () => {
+      const seen = log({
+        player: true,
+        deleted: true,
+        evidence: 'emptied',
+        noticed: true,
+      });
+      expect(LogEngine.stillNoticeable(seen)).toBe(false);
+    });
+
+    it('a falsified print is never re-noticed — LogForge is the other verb', () => {
+      const framed = log({ player: true, overwritten: true });
+      expect(LogEngine.stillNoticeable(framed)).toBe(false);
+    });
   });
 });

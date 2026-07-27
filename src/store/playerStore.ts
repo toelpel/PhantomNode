@@ -149,10 +149,10 @@ interface PlayerState {
     perfect: boolean,
   ) => void;
   upgradeHardware: (
-    slot: 'cpuSlots' | 'cpuLevel' | 'ramGb' | 'modemSpeed' | 'encryption' | 'scanner' | 'sensor' | 'gpu' | 'soundcard',
+    slot: 'cpuSlots' | 'cpuLevel' | 'ramGb' | 'modemSpeed' | 'encryption' | 'scanner' | 'sensor' | 'gpu' | 'soundcard' | 'motion',
   ) => { ok: boolean; cost: number };
   hardwareUpgradeCost: (
-    slot: 'cpuSlots' | 'cpuLevel' | 'ramGb' | 'modemSpeed' | 'encryption' | 'scanner' | 'sensor' | 'gpu' | 'soundcard',
+    slot: 'cpuSlots' | 'cpuLevel' | 'ramGb' | 'modemSpeed' | 'encryption' | 'scanner' | 'sensor' | 'gpu' | 'soundcard' | 'motion',
   ) => number;
   buySoftware: (id: string) => { ok: boolean; cost: number };
   /** Queue a free software gift for the player to claim (skips owned/dupes). */
@@ -375,12 +375,14 @@ const DEFAULT_HARDWARE: PlayerHardware = {
   // The stolen board has no audio hardware at all. Silence is the default
   // state of this machine, and buying your way out of it is the point.
   soundcard: 0,
+  // No motion sensor either — the previous owner never expected to be found.
+  motion: 0,
 };
 
 // Ceiling per axis. Deeper than the old 5/8 tiers so a flush wallet can't buy
 // the whole tree in an evening — late upgrades are a long-tail credit sink.
 export const HARDWARE_CAPS: Record<
-  'cpuSlots' | 'cpuLevel' | 'ramGb' | 'modemSpeed' | 'encryption' | 'scanner' | 'sensor' | 'gpu' | 'soundcard',
+  'cpuSlots' | 'cpuLevel' | 'ramGb' | 'modemSpeed' | 'encryption' | 'scanner' | 'sensor' | 'gpu' | 'soundcard' | 'motion',
   number
 > = {
   cpuSlots: 12,
@@ -392,6 +394,7 @@ export const HARDWARE_CAPS: Record<
   sensor: 4,
   gpu: 6,
   soundcard: 4,
+  motion: 3,
 };
 
 /** Curve exponent — each level roughly doubles the last (was 1.8). */
@@ -422,7 +425,7 @@ const STARTER_SOFTWARE = STARTER_SOFTWARE_IDS
   .filter((s): s is Software => Boolean(s));
 
 const HARDWARE_BASE_COST: Record<
-  'cpuSlots' | 'cpuLevel' | 'ramGb' | 'modemSpeed' | 'encryption' | 'scanner' | 'sensor' | 'gpu' | 'soundcard',
+  'cpuSlots' | 'cpuLevel' | 'ramGb' | 'modemSpeed' | 'encryption' | 'scanner' | 'sensor' | 'gpu' | 'soundcard' | 'motion',
   number
 > = {
   cpuSlots: 1800,
@@ -436,6 +439,8 @@ const HARDWARE_BASE_COST: Record<
   // Deliberately the cheapest axis in the game. A sound card buys atmosphere,
   // not capability, and must never compete with a cracker for the same credits.
   soundcard: 1200,
+  // Cheap, like the sound card: it buys a sense, never a capability.
+  motion: 1500,
 };
 
 /** Push the rap sheet to the file system so the Criminal DB re-renders it. */
@@ -537,6 +542,8 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
       gpu: hw.gpu + 1,
       // Same shift: an empty audio slot is tier 0, so the first card is `base`.
       soundcard: hw.soundcard + 1,
+      // Empty slot is tier 0, so the first sensor costs `base`.
+      motion: hw.motion + 1,
     };
     return Math.round(base * Math.pow(HARDWARE_COST_GROWTH, levels[slot] - 1));
   },

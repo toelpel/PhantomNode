@@ -124,6 +124,22 @@ export interface Mission {
   upfrontPaid?: number;
   negotiated?: boolean;
   /**
+   * Which of the three pre-acceptance questions have been put to the contact
+   * (Uplink's `whysomuchmoney` / `howsecure` / `whoisthetarget`). Persisted so
+   * the answers don't re-roll on reload and the UI can show what you already
+   * know. Asking is free; standing decides how straight the answer is.
+   * See `engine/BriefingEngine`.
+   */
+  asked?: string[];
+  /**
+   * Uplink's `Mission::npcpriority` — a contract other operators grab first. Set
+   * by the generator on the jobs that are worth racing for. It **biases** rival
+   * assignment rather than guaranteeing it, and changes nothing about payout,
+   * reputation or availability: it is information about the market, so a player
+   * can decide whether to race BEFORE entering the race.
+   */
+  contested?: boolean;
+  /**
    * Present iff this listing is a **bounty on the player** — posted by a host
    * that noticed their footprints (Uplink's `ComputerHacked` → trace-hacker
    * contract). Carried on `Mission` rather than in a parallel structure so the

@@ -8,6 +8,11 @@ import { usePlotStore } from '../../store/plotStore';
 import { useUIStore } from '../../store/uiStore';
 import { MissionEngine } from '../../engine/MissionEngine';
 import { BountyEngine } from '../../engine/BountyEngine';
+import {
+  BRIEFING_QUESTIONS,
+  QUESTION_LABEL,
+  type BriefingAnswer,
+} from '../../engine/BriefingEngine';
 import { SoundEngine } from '../../engine/SoundEngine';
 import { getServerById } from '../../data/servers';
 import { FactionEmblem } from '../ui/Sigil';
@@ -49,6 +54,9 @@ export function MissionBoard() {
   const race = usePlotStore((s) => s.raceVars);
   // Which contract's negotiation asks are expanded (one at a time).
   const [negotiating, setNegotiating] = useState<string | null>(null);
+  const askBriefing = useGameStore((s) => s.askBriefing);
+  // Answers are shown for the session; what was ASKED persists on the contract.
+  const [answers, setAnswers] = useState<Record<string, BriefingAnswer>>({});
 
   const doNegotiate = (id: string, choice: 'more' | 'half' | 'all') => {
     SoundEngine.uiClick();
@@ -222,6 +230,14 @@ export function MissionBoard() {
                         height={7}
                         title={`Security level ${m.securityLevel} of 5`}
                       />
+                      {m.contested && !m.accepted && (
+                        <span
+                          className="text-[9px] tracking-[0.2em] text-trace-warm"
+                          title="Other operators go for this kind of job first. Likely — not certainly — contested."
+                        >
+                          ◈ CONTESTED
+                        </span>
+                      )}
                       {m.awaitingDelivery && (
                         <span className="text-[9px] tracking-[0.2em] text-[#e0a020]">
                           AWAITING DELIVERY
@@ -324,6 +340,68 @@ export function MissionBoard() {
                     )}
                   </div>
                 </div>
+                {/* The three questions. Free, always available, and what your
+                    standing buys is how straight the answer comes back — the
+                    same rule the sensor and the Trace-Tracker follow. */}
+                <div className="mt-2 flex flex-wrap gap-1.5 items-center">
+                  <span className="text-muted text-[10px] tracking-widest">ASK:</span>
+                  {BRIEFING_QUESTIONS.map((q) => {
+                    const already = m.asked?.includes(q);
+                    return (
+                      <button
+                        key={q}
+                        type="button"
+                        onClick={() => {
+                          SoundEngine.keyThock();
+                          const a = askBriefing(m.id, q);
+                          if (a) setAnswers((prev) => ({ ...prev, [`${m.id}:${q}`]: a }));
+                        }}
+                        className={[
+                          'px-2 py-0.5 border text-[9px] tracking-widest',
+                          already
+                            ? 'border-accent/50 text-accent'
+                            : 'border-border text-muted hover:border-accent hover:text-accent',
+                        ].join(' ')}
+                      >
+                        {already ? '✓ ' : ''}
+                        {QUESTION_LABEL[q]}
+                      </button>
+                    );
+                  })}
+                </div>
+                {BRIEFING_QUESTIONS.filter((q) => answers[`${m.id}:${q}`]).map((q) => {
+                  const a = answers[`${m.id}:${q}`]!;
+                  return (
+                    <div
+                      key={q}
+                      className="mt-1 border-l-2 pl-2 text-[10px] leading-relaxed"
+                      style={{
+                        borderColor:
+                          a.fidelity === 'refused'
+                            ? '#ff2d55'
+                            : a.fidelity === 'hedged'
+                              ? '#ffb020'
+                              : '#33ff99',
+                      }}
+                    >
+                      <span className="text-muted tracking-widest">
+                        {QUESTION_LABEL[q]}{' '}
+                        <span
+                          className={
+                            a.fidelity === 'refused'
+                              ? 'text-danger'
+                              : a.fidelity === 'hedged'
+                                ? 'text-trace-warm'
+                                : 'text-primary'
+                          }
+                        >
+                          · {a.fidelity}
+                        </span>
+                      </span>
+                      <div className="text-text italic mt-0.5">{a.text}</div>
+                    </div>
+                  );
+                })}
                 {negotiating === m.id && !m.negotiated && (
                   <div className="mt-2 flex flex-wrap gap-2 border-t border-border pt-2">
                     <span className="text-muted text-[10px] tracking-widest self-center">

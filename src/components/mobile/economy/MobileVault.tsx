@@ -24,6 +24,7 @@ const KIND_LABEL: Record<AssetKind, string> = {
   sabotage: 'SBT',
   trace: 'TRACE',
   cold_dump: 'DUMP',
+  code_card: 'CARD',
 };
 const KIND_COLOR: Record<AssetKind, string> = {
   file: 'text-accent',
@@ -33,6 +34,7 @@ const KIND_COLOR: Record<AssetKind, string> = {
   sabotage: 'text-danger',
   trace: 'text-muted',
   cold_dump: 'text-primary',
+  code_card: 'text-[#e0a020]',
 };
 
 const SHELVES: Array<{ lane: VaultLane; label: string }> = [

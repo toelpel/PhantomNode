@@ -23,6 +23,20 @@ function stamp(tick: number): string {
  * your next breach. SCRUB wipes your prints from that host — do it before the
  * notice fires and there's no cost at all.
  */
+/** Short badge + explanation per evidence kind. The top two rungs never list. */
+const EVIDENCE_LABEL: Record<string, string> = {
+  emptied: '◌ EMPTIED',
+  blanked: '◌ GAP',
+  closed: '· closed',
+  sealed: '· sealed',
+};
+const EVIDENCE_NOTE: Record<string, string> = {
+  emptied: 'the row is still there and any pursuer can read what is missing',
+  blanked: 'an obviously deliberate blank space; a good pursuer recovers it',
+  closed: 'the gap is closed — only an elite pursuer finds the seam',
+  sealed: 'closed and re-timed; there is nothing left to find',
+};
+
 export function LogViewer() {
   const servers = useNetworkStore((s) => s.servers);
   const scrubServerLogs = useNetworkStore((s) => s.scrubServerLogs);
@@ -37,7 +51,9 @@ export function LogViewer() {
   const hosts = servers
     .map((s) => ({
       server: s,
-      logs: s.logs.filter((l) => !l.deleted),
+      // Weakly-scrubbed prints stay listed: a cheap scrub leaves a gap the host
+      // can still notice, so hiding it would hide the thing that matters.
+      logs: s.logs.filter((l) => !l.deleted || LogEngine.leavesAnomaly(l.evidence)),
     }))
     .filter((h) => h.logs.length > 0);
 
@@ -197,7 +213,15 @@ export function LogViewer() {
                           </span>{' '}
                           {l.action}
                         </span>
-                        <span className="shrink-0 tracking-widest">
+                        <span className="shrink-0 tracking-widest flex items-center gap-2">
+                          {l.player && l.deleted && (
+                            <span
+                              className="text-trace-warm"
+                              title={`Scrubbed, but not cleanly: ${EVIDENCE_NOTE[l.evidence ?? LogEngine.LEGACY_EVIDENCE]}`}
+                            >
+                              {EVIDENCE_LABEL[l.evidence ?? LogEngine.LEGACY_EVIDENCE]}
+                            </span>
+                          )}
                           {!l.player ? (
                             <span className="text-muted/60">foreign</span>
                           ) : l.noticed ? (
@@ -220,7 +244,11 @@ export function LogViewer() {
 
       <div className="border-t border-border pt-2 mt-2 text-[10px] text-muted tracking-widest">
         Scrub before a print is NOTICED → no cost. After → heat's already spent,
-        but scrubbing still clears the host's alert.
+        but scrubbing still clears the host's alert. A cheap scrubber leaves a gap
+        the host can still spot, so a listed print marked{' '}
+        <span className="text-trace-warm">◌ GAP</span> or{' '}
+        <span className="text-trace-warm">◌ EMPTIED</span> is a delay, not an
+        erasure — come back with a better tool and it upgrades.
       </div>
     </div>
   );

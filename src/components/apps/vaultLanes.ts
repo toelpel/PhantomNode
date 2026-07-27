@@ -39,6 +39,8 @@ export function laneForAsset(
   const server = getServerById(asset.sourceServerId);
   const hasNonCashUse =
     asset.kind === 'cold_dump' ||
+    // A code card is a tool you carry to a door, never sell-fodder.
+    asset.kind === 'code_card' ||
     !!LootForge.structuralUnlock(asset, server, ctx.discovered);
   return LootForge.assetLane(asset, {
     wantedByContract: !!contractWantsAsset(asset, ctx.missions),

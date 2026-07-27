@@ -11,6 +11,7 @@ import { FileSystemEngine } from '../../engine/FileSystemEngine';
 import { trackById } from '../../engine/MusicLibrary';
 import { ShellEngine, type ShellLine } from '../../engine/ShellEngine';
 import { SoundEngine } from '../../engine/SoundEngine';
+import { CardEngine } from '../../engine/CardEngine';
 import { useShellCompletion } from '../../hooks/useShellCompletion';
 import type { ServerFile } from '../../types/filesystem';
 import type { StolenAsset } from '../../types/loot';
@@ -567,6 +568,62 @@ export function AccessTerminal() {
   };
 
   /**
+   * A staff code card → a `code_card` Vault asset. Branches out before LootForge
+   * exactly as a track and a dump do: it is a key you carry, not this contract's
+   * deed, so it never touches the contract, `exfiltratedFiles` or the flooded
+   * rule. Deliberately NOT a credential — it does not pre-solve anything and it
+   * does not rotate; it works while you hold it. Re-grabbing one you already hold
+   * is a harmless no-op.
+   */
+  const grabCard = (file: ServerFile, opts: { instant?: boolean } = {}) => {
+    const ownerId = file.cardIdentityId!;
+    const deliver = () => {
+      const player = usePlayerStore.getState();
+      const held = player.vault.find(
+        (a) => a.kind === 'code_card' && a.identityId === ownerId && !a.used,
+      );
+      const coverage = file.cardCoverage ?? 0;
+      if (held && (held.cardCoverage ?? 0) >= coverage) {
+        useUIStore.getState().pushToast({
+          kind: 'info',
+          title: 'ALREADY IN THE VAULT',
+          body: `You already hold at least this much of ${file.cardOwnerName}'s card.`,
+          ttl: 3500,
+        });
+        return;
+      }
+      const now = useGameStore.getState().clock.tick;
+      player.addAsset({
+        id: `card-${ownerId}-${now}`,
+        kind: 'code_card',
+        filename: file.name,
+        sourceServerId: target.id,
+        sourceServerName: target.name,
+        acquiredTick: now,
+        contents: file.contents,
+        saleValue: 0,
+        sold: false,
+        fromMissionType: null,
+        identityId: ownerId,
+        cardOwnerName: file.cardOwnerName,
+        cardCoverage: coverage,
+      });
+      SoundEngine.creditGain();
+      useUIStore.getState().pushToast({
+        kind: 'success',
+        title: 'CODE CARD LIFTED',
+        body: `${file.cardOwnerName}'s authentication card, ${CardEngine.coveragePct(coverage)}% legible. A host that asks for a cell will get one — as long as you cover the cell it asks for.`,
+        ttl: 7000,
+      });
+    };
+    if (opts.instant) {
+      deliver();
+      return;
+    }
+    beginExfil(file.sizeKb, `${file.cardOwnerName} · code card`, deliver);
+  };
+
+  /**
    * A leaked full-disk dump → a `cold_dump` Vault asset. Never touches the
    * contract, `exfiltratedFiles` or the flooded-resale rule; it is recon on
    * another host, held until you choose to apply it (from the Vault). A full
@@ -643,6 +700,12 @@ export function AccessTerminal() {
     // to be applied later, and rides the wire like any big image (#156).
     if (file.isColdDump && file.dumpServerId) {
       grabDump(file, opts);
+      return;
+    }
+    // A code card branches out for the same reason: a key you carry, not a
+    // document a client wants.
+    if (file.isCodeCard && file.cardIdentityId) {
+      grabCard(file, opts);
       return;
     }
     // Copying a file == the COPY FILE verb. If the contract wants something
