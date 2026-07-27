@@ -127,26 +127,34 @@ export function ColdApproach() {
 
     setCwd('/');
     setBrowsePath('/');
+    // Two numerators are honest here: what you can bank offline (the cap), and
+    // the full chain length behind it. The header used to quote only
+    // `chain.length`, which reads as a to-do count and hides that the second
+    // half of the chain is unreachable without a better scanner.
+    const capDepth = image.capturedDepth ?? image.chain.length;
+    const partial = capDepth < image.chain.length;
     setEntries([
       {
         lines: [
           { text: `◈ COLD APPROACH — ${server.name} (${server.ip})`, tone: 'accent' },
           {
-            text: `offline image · ${image.files.length} files · ${found.length} / ${image.chain.length} flaws logged`,
+            text: partial
+              ? `offline image · ${image.files.length} files · ${found.length} / ${capDepth} flaws logged (of ${image.chain.length} in the full chain)`
+              : `offline image · ${image.files.length} files · ${found.length} / ${image.chain.length} flaws logged`,
             tone: 'muted',
           },
           { text: `${image.hostname} — ${image.os}, kernel ${image.kernel}`, tone: 'default' },
-          ...(image.capturedDepth != null && image.capturedDepth < image.chain.length
+          ...(partial
             ? [
                 {
-                  text: `partial reconstruction — your scanner reached ${image.capturedDepth} of ${image.chain.length} flaws deep. A better scanner (or a full dump) reaches further.`,
+                  text: `partial reconstruction — your scanner reached ${capDepth} of ${image.chain.length} flaws deep. A better scanner (or a full dump) reaches further.`,
                   tone: 'muted' as const,
                 },
               ]
             : []),
           { text: '', tone: 'muted' },
           {
-            text: 'No trace runs here. Nothing is timing you. `help` for the verbs.',
+            text: 'No live trace. But noise is logged, and the image ages. `help` for the verbs.',
             tone: 'primary',
           },
         ],
@@ -183,6 +191,27 @@ export function ColdApproach() {
       const player = usePlayerStore.getState();
       const live = player.coldImageFor(targetId);
       if (!live) return;
+
+      // The pause loophole: enumeration is action-driven (noise per verb) but
+      // Capture Age is tick-driven, so running the shell while paused would
+      // spend zero shelf life. Block every verb here — the shell is the one
+      // entry point (typed input and browser buttons both go through this
+      // callback), so one guard covers both.
+      if (useGameStore.getState().clock.paused) {
+        setEntries((e) => [
+          ...e,
+          {
+            prompt: raw,
+            lines: [
+              {
+                text: 'game paused — unpause to enumerate. the image ages on the same clock.',
+                tone: 'muted',
+              },
+            ],
+          },
+        ]);
+        return;
+      }
 
       const result = ShellEngine.run(raw, {
         mode: 'cold',
