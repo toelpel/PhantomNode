@@ -1,5 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { MissionEngine } from './MissionEngine';
+import { WORLD_SERVERS } from '../data/servers';
+import { RIVAL_MIN_SECURITY } from './RivalEngine';
 import type { Mission, MissionType } from '../types/game';
 import type { SecurityLevel, WorldServer } from '../types/network';
 import type { Sector } from '../types/sector';
@@ -245,5 +247,38 @@ describe('MissionEngine.generateNewsHeadline', () => {
   it('falls back gracefully when the target is unknown', () => {
     const headline = MissionEngine.generateNewsHeadline('steal_file', undefined);
     expect(headline).toContain('unknown target');
+  });
+});
+
+describe('MissionEngine.generateProcgen — contested marking', () => {
+  it('marks a share of generated contracts, and not all of them', () => {
+    let contested = 0;
+    let total = 0;
+    for (let tick = 0; tick < 300; tick += 7) {
+      const m = MissionEngine.generateProcgen({
+        rating: 40,
+        world: WORLD_SERVERS,
+        excludeIds: new Set(),
+        tick,
+      });
+      if (!m) continue;
+      total += 1;
+      if (m.contested) contested += 1;
+    }
+    expect(total).toBeGreaterThan(10);
+    expect(contested).toBeGreaterThan(0);
+    expect(contested).toBeLessThan(total);
+  });
+
+  it('never marks a target too soft to draw a rival at all', () => {
+    for (let tick = 0; tick < 400; tick += 3) {
+      const m = MissionEngine.generateProcgen({
+        rating: 4,
+        world: WORLD_SERVERS,
+        excludeIds: new Set(),
+        tick,
+      });
+      if (m?.contested) expect(m.securityLevel).toBeGreaterThanOrEqual(RIVAL_MIN_SECURITY);
+    }
   });
 });
