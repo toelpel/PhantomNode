@@ -125,6 +125,30 @@ interface GameState {
    * repeating alarm.
    */
   tickBounties: (currentTick: number) => void;
+  /**
+   * Counterplay 1 — you wiped the evidence before anyone took the job, so the
+   * contract has nothing to rest on and dies. Deliberately ineffective once it's
+   * been taken: the hunter already has what they need. That asymmetry is the
+   * whole reason the pickup window exists. Returns how many died.
+   */
+  cancelBountiesFor: (serverId: string) => number;
+  /**
+   * Counterplay 2 — you falsified the evidence, so the contract resolves against
+   * a decoy. Works even AFTER pickup, which is what makes LogForge the premium
+   * answer rather than a faster scrub. Returns how many were diverted.
+   */
+  divertBountiesFor: (serverId: string, decoyIp: string) => number;
+  /**
+   * Counterplay 3 — outbid the employer and take the listing off the board.
+   * Only while nobody has it. Credits solve what violence can't, and the
+   * underground notices you paid.
+   */
+  buyOutBounty: (id: string) => { ok: boolean; cost: number };
+  /**
+   * Counterplay 4 — the hunter lost the trail. Pays standing and counts as a
+   * trace escape: surviving the hunt is a win, not merely the absence of a loss.
+   */
+  resolveBountySurvived: (bountyId: string) => void;
   acceptMission: (id: string) => void;
   /** Un-commit the active contract (back to open), if `id` is the active one. */
   dropActiveMission: (id: string) => void;
@@ -852,6 +876,90 @@ export const useGameStore = create<GameState>((set, get) => ({
         ttl: 9000,
       });
     }
+  },
+
+  cancelBountiesFor: (serverId) => {
+    const doomed = get().missions.filter(
+      (m) => BountyEngine.isOpen(m) && m.bounty!.reportedById === serverId,
+    );
+    if (doomed.length === 0) return 0;
+    set((s) => ({
+      missions: s.missions.filter((m) => !doomed.some((d) => d.id === m.id)),
+    }));
+    useUIStore.getState().pushToast({
+      kind: 'success',
+      title: 'CONTRACT WITHDRAWN',
+      body: `You wiped the log it rested on before anybody took it. ${doomed.length === 1 ? 'The bounty' : 'Both bounties'} on you just evaporated — no evidence, no job.`,
+      ttl: 7000,
+    });
+    return doomed.length;
+  },
+
+  divertBountiesFor: (serverId, decoyIp) => {
+    const hit = get().missions.filter(
+      (m) =>
+        m.bounty &&
+        !m.completed &&
+        !m.failed &&
+        !m.bounty.divertedTo &&
+        m.bounty.reportedById === serverId,
+    );
+    if (hit.length === 0) return 0;
+    set((s) => ({
+      missions: s.missions.map((m) =>
+        hit.some((h) => h.id === m.id)
+          ? { ...m, bounty: { ...m.bounty!, divertedTo: decoyIp } }
+          : m,
+      ),
+    }));
+    useUIStore.getState().pushToast({
+      kind: 'success',
+      title: 'BOUNTY DIVERTED',
+      body: `The evidence now points at ${decoyIp}. Whoever is working that contract is working somebody else's problem.`,
+      ttl: 7000,
+    });
+    return hit.length;
+  },
+
+  buyOutBounty: (id) => {
+    const m = get().missions.find((x) => x.id === id);
+    if (!m || !m.bounty) return { ok: false, cost: 0 };
+    // Only while it's unclaimed — once an operator holds it, the money is
+    // somebody else's already.
+    if (!BountyEngine.isOpen(m)) return { ok: false, cost: m.bounty.buyoutCost };
+    const cost = m.bounty.buyoutCost;
+    if (get().credits < cost) return { ok: false, cost };
+    set((s) => ({
+      credits: s.credits - cost,
+      missions: s.missions.filter((x) => x.id !== id),
+    }));
+    // Paying off a hunter is not what the underground respects.
+    usePlayerStore.getState().shiftEthics(BountyEngine.BUYOUT_ETHICS);
+    useUIStore.getState().pushToast({
+      kind: 'success',
+      title: 'CONTRACT BOUGHT OUT',
+      body: `¢${cost.toLocaleString()} and the listing is gone. Word gets around that you paid rather than cleaned up after yourself.`,
+      ttl: 7000,
+    });
+    return { ok: true, cost };
+  },
+
+  resolveBountySurvived: (bountyId) => {
+    const m = get().missions.find((x) => x.id === bountyId && x.bounty);
+    if (!m || m.failed || m.completed) return;
+    set((s) => ({
+      missions: s.missions.map((x) =>
+        x.id === bountyId ? { ...x, failed: true } : x,
+      ),
+    }));
+    usePlayerStore.getState().gainRating(BountyEngine.SURVIVED_RATING);
+    usePlayerStore.getState().recordTraceEscape();
+    useUIStore.getState().pushToast({
+      kind: 'success',
+      title: 'HUNTER LOST THE TRAIL',
+      body: `${m.bounty!.takenBy ?? 'The operator'} ran out of thread and gave up. The contract on you is dead, and people noticed you were not there to be found. +${BountyEngine.SURVIVED_RATING} REP.`,
+      ttl: 8000,
+    });
   },
 
   acceptMission: (id) => {

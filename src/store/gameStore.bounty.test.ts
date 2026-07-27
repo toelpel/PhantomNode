@@ -281,3 +281,144 @@ describe('gameStore.tickBounties — somebody takes it', () => {
     expect(useNetworkStore.getState().tracers).toHaveLength(0);
   });
 });
+
+describe('gameStore — the four counterplays', () => {
+  const post = (logId = 'fp-1') => {
+    useGameStore.getState().postBounty({
+      logId,
+      reportedById: 'corp-b',
+      reportedByName: 'HOST corp-b',
+      employer: 'ACME',
+      severity: 0.7,
+      securityLevel: 3,
+    });
+    return useGameStore.getState().missions.find((m) => m.bounty!.evidenceLogId === logId)!;
+  };
+
+  beforeEach(() => {
+    useGameStore.setState({ missions: [], credits: 100000 });
+    usePlayerStore.getState().resetAll();
+    useNetworkStore.setState({ tracers: [], servers: [host('corp-b', [playerLog('fp-1')])] });
+  });
+
+  it('SCRUB before pickup kills the contract outright', () => {
+    post();
+    useNetworkStore.getState().scrubServerLogs('corp-b');
+    expect(bounties()).toHaveLength(0);
+  });
+
+  it('SCRUB after pickup does NOT call them off — the asymmetry the window exists for', () => {
+    const m = post();
+    useGameStore.getState().tickBounties(m.bounty!.pickupAtTick);
+    expect(bounties()[0]!.bounty!.takenBy).toBeTruthy();
+    useNetworkStore.getState().scrubServerLogs('corp-b');
+    expect(bounties()).toHaveLength(1);
+    expect(bounties()[0]!.bounty!.takenBy).toBeTruthy();
+  });
+
+  it('FALSIFY retargets the contract at the decoy', () => {
+    post();
+    useNetworkStore.getState().overwriteServerLogs('corp-b', '9.9.9.9');
+    expect(bounties()[0]!.bounty!.divertedTo).toBe('9.9.9.9');
+  });
+
+  it('FALSIFY works even after pickup — that is what makes LogForge premium', () => {
+    const m = post();
+    useGameStore.getState().tickBounties(m.bounty!.pickupAtTick);
+    useNetworkStore.getState().overwriteServerLogs('corp-b', '8.8.4.4');
+    expect(bounties()[0]!.bounty!.divertedTo).toBe('8.8.4.4');
+  });
+
+  it('a diverted contract is never picked up afterwards', () => {
+    const m = post();
+    useNetworkStore.getState().overwriteServerLogs('corp-b', '1.2.3.4');
+    useGameStore.getState().tickBounties(m.bounty!.pickupAtTick + 500);
+    expect(bounties()[0]!.bounty!.takenBy).toBeUndefined();
+  });
+
+  it('BUY OUT costs credits, clears the listing and dents standing with the underground', () => {
+    const m = post();
+    const before = usePlayerStore.getState().ethics;
+    const credits = useGameStore.getState().credits;
+    const r = useGameStore.getState().buyOutBounty(m.id);
+    expect(r.ok).toBe(true);
+    expect(useGameStore.getState().credits).toBe(credits - m.bounty!.buyoutCost);
+    expect(bounties()).toHaveLength(0);
+    expect(usePlayerStore.getState().ethics).toBeLessThan(before);
+  });
+
+  it('BUY OUT is refused when you cannot afford it, and changes nothing', () => {
+    const m = post();
+    useGameStore.setState({ credits: 10 });
+    const r = useGameStore.getState().buyOutBounty(m.id);
+    expect(r.ok).toBe(false);
+    expect(useGameStore.getState().credits).toBe(10);
+    expect(bounties()).toHaveLength(1);
+  });
+
+  it('BUY OUT is unavailable once an operator holds it', () => {
+    const m = post();
+    useGameStore.getState().tickBounties(m.bounty!.pickupAtTick);
+    const credits = useGameStore.getState().credits;
+    expect(useGameStore.getState().buyOutBounty(m.id).ok).toBe(false);
+    expect(useGameStore.getState().credits).toBe(credits);
+    expect(bounties()).toHaveLength(1);
+  });
+
+  it('SURVIVING pays standing and counts as a trace escape', () => {
+    const m = post();
+    const rating = usePlayerStore.getState().rating;
+    const escapes = usePlayerStore.getState().totalTraceEscapes;
+    useGameStore.getState().resolveBountySurvived(m.id);
+    expect(usePlayerStore.getState().rating).toBeGreaterThan(rating);
+    expect(usePlayerStore.getState().totalTraceEscapes).toBe(escapes + 1);
+    expect(useGameStore.getState().missions.find((x) => x.id === m.id)!.failed).toBe(true);
+  });
+
+  it('surviving pays once, not once per tick', () => {
+    const m = post();
+    useGameStore.getState().resolveBountySurvived(m.id);
+    const rating = usePlayerStore.getState().rating;
+    useGameStore.getState().resolveBountySurvived(m.id);
+    useGameStore.getState().resolveBountySurvived(m.id);
+    expect(usePlayerStore.getState().rating).toBe(rating);
+  });
+
+  it('a stalled hunter is resolved as shaken by the tracer tick', () => {
+    const m = post();
+    useGameStore.getState().tickBounties(m.bounty!.pickupAtTick);
+    expect(useNetworkStore.getState().tracers).toHaveLength(1);
+    // Scrub the whole route so the trail goes cold at the first hop back.
+    useNetworkStore.setState({
+      servers: [
+        host('corp-b', [playerLog('fp-1', { deleted: true })]),
+        host('isp-a', [playerLog('pl-isp', { deleted: true })]),
+      ],
+    });
+    const rating = usePlayerStore.getState().rating;
+    useNetworkStore.getState().tickTracers(m.bounty!.pickupAtTick + 500);
+    expect(useNetworkStore.getState().tracers).toHaveLength(0);
+    expect(usePlayerStore.getState().rating).toBeGreaterThan(rating);
+    expect(useGameStore.getState().missions.find((x) => x.id === m.id)!.failed).toBe(true);
+  });
+
+  it('an ordinary anonymous pursuer is untouched by any of this', () => {
+    // The elite FSB tracer has no bounty id and must not resolve as "shaken".
+    useNetworkStore.setState({
+      tracers: [
+        {
+          id: 'plain',
+          route: ROUTE,
+          rank: 0,
+          passed: 0,
+          lastTick: 0,
+          stalledAt: 'isp-a',
+          caught: false,
+        },
+      ],
+      servers: [host('isp-a', [playerLog('x', { deleted: true })])],
+    });
+    useNetworkStore.getState().tickTracers(500);
+    expect(useNetworkStore.getState().tracers).toHaveLength(1);
+  });
+});

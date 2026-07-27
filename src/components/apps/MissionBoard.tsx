@@ -34,6 +34,8 @@ export function MissionBoard() {
   const missions = useGameStore((s) => s.missions);
   // Subscribed so a bounty's pickup countdown ticks down in place.
   const tick = useGameStore((s) => s.clock.tick);
+  const credits = useGameStore((s) => s.credits);
+  const buyOutBounty = useGameStore((s) => s.buyOutBounty);
   const rating = usePlayerStore((s) => s.rating);
   const faction = usePlayerStore((s) => s.faction);
   const completedCount = usePlayerStore((s) => s.completedMissions.length);
@@ -157,8 +159,35 @@ export function MissionBoard() {
                     </span>
                   </div>
                   {bountyOpen && (
-                    <div className="text-[9px] text-muted mt-1 tracking-widest">
-                      still open to you: scrub or falsify that host's logs
+                    <div className="flex items-center justify-between gap-2 mt-1 flex-wrap">
+                      <span className="text-[9px] text-muted tracking-widest">
+                        still open: scrub or falsify that host's logs — or outbid them
+                      </span>
+                      <button
+                        type="button"
+                        disabled={credits < bounty.buyoutCost}
+                        onClick={() => {
+                          SoundEngine.uiClick();
+                          const r = buyOutBounty(m.id);
+                          if (!r.ok) {
+                            pushToast({
+                              kind: 'warning',
+                              title: 'CANNOT BUY IT OUT',
+                              body: `That listing costs ¢${r.cost.toLocaleString()} to take off the board.`,
+                              ttl: 4000,
+                            });
+                          }
+                        }}
+                        className={[
+                          'px-2 py-0.5 border text-[10px] tracking-widest',
+                          credits >= bounty.buyoutCost
+                            ? 'border-accent text-accent hover:bg-accent hover:text-background'
+                            : 'border-border text-muted',
+                        ].join(' ')}
+                        title="Outbid the employer and take the contract off the board. The underground will notice you paid."
+                      >
+                        [BUY OUT ¢{bounty.buyoutCost.toLocaleString()}]
+                      </button>
                     </div>
                   )}
                 </div>

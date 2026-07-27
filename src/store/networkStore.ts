@@ -1871,14 +1871,28 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
       return 'deleted' as const;
     };
     let caught = false;
+    // Bounty pursuits whose trail went cold: the player shook a hunter somebody
+    // was paying. Nothing ever un-deletes a player's logs, so a stall on a
+    // bounty tracer is permanent in practice — resolving it now makes the win
+    // legible instead of leaving the contract hanging in limbo forever.
+    const shaken: string[] = [];
     const advanced = tracers.map((t) => TracerEngine.advance(t, currentTick, stateOf));
     const survivors = advanced.filter((t) => {
       if (t.caught) {
         caught = true;
         return false; // retire — consequence applied below
       }
+      if (t.bountyId && t.stalledAt) {
+        shaken.push(t.bountyId);
+        return false;
+      }
       return true;
     });
+    for (const bountyId of shaken) {
+      useGameStore.getState().resolveBountySurvived(bountyId);
+      // Their contract is dead, so put them back on the wire as ordinary traffic.
+      get().cancelRivalFor('gateway');
+    }
     if (caught) {
       // A tracer walked a route all the way home — open the legal ladder
       // (warning → fine → raid). A residual heat bump on top; the case is the
@@ -1892,7 +1906,7 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
     set({ tracers: survivors });
   },
 
-  scrubServerLogs: (serverId) =>
+  scrubServerLogs: (serverId) => {
     set((s) => ({
       servers: s.servers.map((srv) =>
         srv.id === serverId
@@ -1904,9 +1918,12 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
             }
           : srv,
       ),
-    })),
+    }));
+    // No evidence, no contract — but only while nobody has taken the job yet.
+    useGameStore.getState().cancelBountiesFor(serverId);
+  },
 
-  overwriteServerLogs: (serverId, decoyIp) =>
+  overwriteServerLogs: (serverId, decoyIp) => {
     set((s) => ({
       servers: s.servers.map((srv) =>
         srv.id === serverId
@@ -1921,7 +1938,12 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
             }
           : srv,
       ),
-    })),
+    }));
+    // Falsifying works even after pickup — the hunter is now working somebody
+    // else's problem. That is what makes LogForge the premium answer rather than
+    // just a faster scrub.
+    useGameStore.getState().divertBountiesFor(serverId, decoyIp);
+  },
 
   closeAllBackdoors: () => {
     const live = get().servers.filter((srv) => srv.backdoor).length;
