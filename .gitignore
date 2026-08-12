@@ -29,3 +29,8 @@ dist-ssr
 !.dev.vars.example
 .env*
 !.env.example
+
+# Claude Code — personal per-machine overrides. A shared .claude/settings.json
+# is fine to commit; this one grants tool permissions to whoever runs the agent
+# in this clone, so it stays local.
+.claude/settings.local.json
