@@ -1,0 +1,117 @@
+version: 2
+
+# Security updates run without this file; version updates do not. Without it
+# wrangler had drifted 14 minors behind (4.107 -> 4.121) while carrying five
+# undici advisories, which is how a routine bump turns into a security fix.
+#
+# The grouping below exists to keep that from becoming a wall of PRs: routine
+# minor/patch noise arrives as ONE reviewable PR per ecosystem, while every
+# major gets its own — a major is a decision, not an update.
+
+updates:
+  # --- npm ------------------------------------------------------------------
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: Europe/Zurich
+    open-pull-requests-limit: 5
+    # Matches the commit style Dependabot already inferred from this repo's
+    # history (see #287) — pinned explicitly so it cannot drift.
+    commit-message:
+      prefix: build
+      prefix-development: build
+      include: scope
+    groups:
+      # Everything that ships in the browser bundle. Kept apart from tooling
+      # because a React/framer-motion/zustand bump warrants actually running
+      # the game, while a linter bump does not.
+      runtime:
+        applies-to: version-updates
+        dependency-type: production
+        update-types:
+          - minor
+          - patch
+      # Build + test toolchain. High churn, low blast radius.
+      toolchain:
+        applies-to: version-updates
+        dependency-type: development
+        update-types:
+          - minor
+          - patch
+        exclude-patterns:
+          # See below — this one is not routine.
+          - "@anthropic-ai/sdk"
+      # Pre-1.0, a minor bump IS the breaking change — semver gives 0.x no
+      # compatibility promise, and `^0.70.0` doesn't even admit 0.71. Batching
+      # this with a linter patch would hide an API break inside a PR whose
+      # title says "routine". It gets reviewed on its own, against the
+      # generator in scripts/gen-file-contents.ts.
+      anthropic-sdk:
+        applies-to: version-updates
+        patterns:
+          - "@anthropic-ai/sdk"
+
+      # Security fixes land as one PR rather than one per advisory — five
+      # separate undici PRs for five advisories in the same package would
+      # have been five times the review for one lockfile line.
+      security:
+        applies-to: security-updates
+        patterns:
+          - "*"
+    ignore:
+      # Node's own type surface must describe the runtime we actually ship.
+      # The Dockerfile and CI both run Node 22, so @types/node stays on 24
+      # until those move — a types major here would silently offer APIs the
+      # container does not have.
+      - dependency-name: "@types/node"
+        update-types:
+          - version-update:semver-major
+
+  # --- GitHub Actions -------------------------------------------------------
+  # Actions are pinned by major tag (checkout@v6, build-push-action@v7), so
+  # this mostly catches the majors — which is exactly the update nobody
+  # notices is missing until a runner deprecation breaks the build.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: Europe/Zurich
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: ci
+      include: scope
+    groups:
+      actions:
+        patterns:
+          - "*"
+        update-types:
+          - minor
+          - patch
+
+  # --- Docker ---------------------------------------------------------------
+  # Both stages of the Dockerfile: node:22-bookworm-slim (build) and
+  # nginx:1.27-alpine (runtime, the image actually exposed to the internet).
+  # Base-image CVEs never show up in `npm audit`, so nothing else in this
+  # repo is watching them.
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: Europe/Zurich
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: build
+      include: scope
+    ignore:
+      # Node major is a deliberate move — it has to happen together with
+      # @types/node and the CI setup-node step, never on its own.
+      - dependency-name: node
+        update-types:
+          - version-update:semver-major
