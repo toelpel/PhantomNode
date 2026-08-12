@@ -20,7 +20,7 @@ ENV VITE_CLOUD_SYNC_URL=$VITE_CLOUD_SYNC_URL
 RUN npm run build
 
 # --- runner -----------------------------------------------------------------
-FROM nginx:1.27-alpine AS runner
+FROM nginx:1.31-alpine AS runner
 
 COPY nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=build /app/dist /usr/share/nginx/html
