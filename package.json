@@ -20,16 +20,16 @@
   "dependencies": {
     "framer-motion": "^12.42.2",
     "midi-writer-js": "^3.2.1",
-    "react": "^19.2.7",
-    "react-dom": "^19.2.7",
-    "spessasynth_lib": "^4.3.11",
+    "react": "^19.2.8",
+    "react-dom": "^19.2.8",
+    "spessasynth_lib": "^4.3.12",
     "zustand": "^5.0.14"
   },
   "devDependencies": {
     "@anthropic-ai/sdk": "^0.70.0",
     "@types/node": "^24.13.3",
-    "@types/react": "^19.2.17",
-    "@types/react-dom": "^19.2.3",
+    "@types/react": "^19.2.18",
+    "@types/react-dom": "^19.2.4",
     "@vitejs/plugin-react": "^6.0.5",
     "autoprefixer": "^10.5.4",
     "oxlint": "^1.77.0",
