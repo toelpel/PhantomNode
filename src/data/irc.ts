@@ -28,7 +28,7 @@ export const IRC_CHANNELS: IrcChannel[] = [
 const HANDLE_COLORS: Record<string, string> = {
   GHOST_7: '#ff3355',
   SHARD: '#00c8ff',
-  ECHO_3: '#00ff88',
+  ECHO_3: 'rgb(var(--color-primary))',
 };
 
 export function colorForHandle(handle: string): string {

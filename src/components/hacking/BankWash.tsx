@@ -302,7 +302,7 @@ export function BankWash({
               <polyline
                 points={points.map((p) => `${p.x},${p.y}`).join(' ')}
                 fill="none"
-                stroke="#00ff88"
+                stroke="rgb(var(--color-primary))"
                 strokeWidth={2}
                 strokeDasharray="6 4"
                 style={{ animation: 'dash-flow 1s linear infinite' }}
@@ -318,14 +318,14 @@ export function BankWash({
               width={60}
               height={36}
               fill="#0a1a0f"
-              stroke="#00ff88"
+              stroke="rgb(var(--color-primary))"
               strokeWidth={2}
             />
             <text
               x={50}
               y={cy + 4}
               fontSize="11"
-              fill="#00ff88"
+              fill="rgb(var(--color-primary))"
               textAnchor="middle"
               style={{ fontFamily: 'JetBrains Mono', fontWeight: 700 }}
             >
@@ -347,7 +347,7 @@ export function BankWash({
               : telegraph
                 ? '#ffaa00'
                 : visited
-                  ? '#00ff88'
+                  ? 'rgb(var(--color-primary))'
                   : '#4a5568';
             return (
               <g key={m.id} style={{ cursor: 'pointer' }}>
@@ -428,7 +428,7 @@ export function BankWash({
               width={60}
               height={36}
               fill={path.length >= REQUIRED_HOPS ? '#0a1a0f' : '#0a0c0f'}
-              stroke={path.length >= REQUIRED_HOPS ? '#00ff88' : '#4a5568'}
+              stroke={path.length >= REQUIRED_HOPS ? 'rgb(var(--color-primary))' : '#4a5568'}
               strokeWidth={path.length >= REQUIRED_HOPS ? 2 : 1.5}
               onClick={handleSinkClick}
             />
@@ -436,7 +436,7 @@ export function BankWash({
               x={W - 50}
               y={cy + 4}
               fontSize="11"
-              fill={path.length >= REQUIRED_HOPS ? '#00ff88' : '#a0a8b4'}
+              fill={path.length >= REQUIRED_HOPS ? 'rgb(var(--color-primary))' : '#a0a8b4'}
               textAnchor="middle"
               style={{ fontFamily: 'JetBrains Mono', fontWeight: 700, pointerEvents: 'none' }}
             >

@@ -356,7 +356,7 @@ export function PasswordCracker() {
               style={{
                 borderColor:
                   hitFlash === 'hit'
-                    ? '#00ff88'
+                    ? 'rgb(var(--color-primary))'
                     : hitFlash === 'miss'
                       ? '#ff3355'
                       : '#1e2430',
@@ -380,7 +380,7 @@ export function PasswordCracker() {
               className="absolute top-1/2 w-1 h-10 -translate-y-1/2 -translate-x-1/2"
               style={{
                 left: cursorX * renderScale,
-                background: hitFlash === 'hit' ? '#00ff88' : '#ffaa00',
+                background: hitFlash === 'hit' ? 'rgb(var(--color-primary))' : '#ffaa00',
                 boxShadow:
                   hitFlash === 'hit'
                     ? '0 0 14px rgba(0,255,136,0.8)'

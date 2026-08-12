@@ -37,7 +37,7 @@ const TYPE_STYLE: Record<
   ServerType,
   { fill: string; stroke: string; label: string }
 > = {
-  gateway: { fill: '#0a1a0f', stroke: '#00ff88', label: 'GATEWAY' },
+  gateway: { fill: '#0a1a0f', stroke: 'rgb(var(--color-primary))', label: 'GATEWAY' },
   // ISP relays used to be #2a3a4a — so dark the card read as switched off.
   isp: { fill: '#0b1017', stroke: '#7d94ad', label: 'ISP' },
   academic: { fill: '#0a0f1a', stroke: '#00c8ff', label: 'ACAD' },
@@ -840,7 +840,7 @@ export function NetMap() {
             const lw = linkWear(a.id, b.id, linkHistogram);
             const isRoute = routeEdges.has(key);
             if (isRoute) {
-              const color = trace.active ? '#ff3355' : '#00ff88';
+              const color = trace.active ? '#ff3355' : 'rgb(var(--color-primary))';
               return (
                 <g key={key}>
                   {/* Wide translucent underlay = glow without a blur filter.
@@ -950,7 +950,7 @@ export function NetMap() {
               if (edgeKeySet.has(key)) return null;
               const lw = linkWear(a.id, b.id, linkHistogram);
               const warm = lw > 0 && !trace.active;
-              const color = trace.active ? '#ff3355' : '#00ff88';
+              const color = trace.active ? '#ff3355' : 'rgb(var(--color-primary))';
               return (
                 <g key={`routeleg-${i}`}>
                   {/* Wide translucent underlay = glow without a blur filter,
@@ -1047,7 +1047,7 @@ export function NetMap() {
             // its own colour identity (everything except 'core').
             const baseStroke =
               s.sector === 'core' ? style.stroke : sectorMeta.accent;
-            const stroke = isInRoute ? '#00ff88' : baseStroke;
+            const stroke = isInRoute ? 'rgb(var(--color-primary))' : baseStroke;
             const strokeWidth = isInRoute ? 1.8 : isHovered ? 1.6 : 1;
             // Only what matters right now carries a full-strength border; the
             // rest of the map sits back a step so hierarchy is readable.
@@ -1107,7 +1107,7 @@ export function NetMap() {
             if (hasFoothold) {
               chips.push({
                 label: '⌂ FOOTHOLD',
-                color: '#00ff88',
+                color: 'rgb(var(--color-primary))',
                 title: `FOOTHOLD ACTIVE · you're still inside · re-entry skips the proxy + password bypass for ${BackdoorEngine.remainingTicks(s.backdoor, currentTick)}t. Scrub your logs here to keep it — a noticed footprint closes it.`,
               });
             }
@@ -1351,7 +1351,7 @@ export function NetMap() {
                     y={CARD_Y}
                     width={CARD_W}
                     height={CARD_H}
-                    fill="#00ff88"
+                    fill="rgb(var(--color-primary))"
                     opacity={0.05}
                   />
                 )}
@@ -1474,7 +1474,7 @@ export function NetMap() {
 
                 {/* Owned access persists visually — a small filled tick. */}
                 {hackedRing && (
-                  <circle cx={CARD_X + CARD_W - 7} cy={-10} r={2.6} fill="#00ff88" opacity={0.9}>
+                  <circle cx={CARD_X + CARD_W - 7} cy={-10} r={2.6} fill="rgb(var(--color-primary))" opacity={0.9}>
                     <title>BREACHED — you have owned this box</title>
                   </circle>
                 )}
@@ -1499,7 +1499,7 @@ export function NetMap() {
                     x={CARD_X}
                     y={CARD_Y - 14}
                     label={routeIdx === 0 ? 'GW' : `${routeIdx}`}
-                    color="#00ff88"
+                    color="rgb(var(--color-primary))"
                     title={
                       routeIdx === 0
                         ? 'YOUR GATEWAY — route origin'
@@ -1977,7 +1977,7 @@ function ServerInfo({
   if (server.hacked) {
     badges.push({
       label: '⌁ BREACHED',
-      color: '#00ff88',
+      color: 'rgb(var(--color-primary))',
       title: 'You have owned this box before.',
     });
   }
@@ -1991,7 +1991,7 @@ function ServerInfo({
   if (BackdoorEngine.isLive(server.backdoor, currentTick)) {
     badges.push({
       label: `⌂ FOOTHOLD · ${footholdLeft}t`,
-      color: '#00ff88',
+      color: 'rgb(var(--color-primary))',
       title:
         're-entry skips the proxy + password bypass. Scrub your logs here to keep it.',
     });
