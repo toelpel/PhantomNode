@@ -41,6 +41,19 @@ updates:
         update-types:
           - minor
           - patch
+        exclude-patterns:
+          # See below — this one is not routine.
+          - "@anthropic-ai/sdk"
+      # Pre-1.0, a minor bump IS the breaking change — semver gives 0.x no
+      # compatibility promise, and `^0.70.0` doesn't even admit 0.71. Batching
+      # this with a linter patch would hide an API break inside a PR whose
+      # title says "routine". It gets reviewed on its own, against the
+      # generator in scripts/gen-file-contents.ts.
+      anthropic-sdk:
+        applies-to: version-updates
+        patterns:
+          - "@anthropic-ai/sdk"
+
       # Security fixes land as one PR rather than one per advisory — five
       # separate undici PRs for five advisories in the same package would
       # have been five times the review for one lockfile line.
