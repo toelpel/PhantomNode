@@ -18,7 +18,7 @@
     "worker:deploy": "wrangler deploy --config worker/wrangler.toml"
   },
   "dependencies": {
-    "framer-motion": "^12.42.2",
+    "framer-motion": "^13.0.0",
     "midi-writer-js": "^3.2.1",
     "react": "^19.2.7",
     "react-dom": "^19.2.7",
