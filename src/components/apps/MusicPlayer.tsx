@@ -188,7 +188,7 @@ export function MusicPlayer() {
                     {on && playing ? '▸ ' : ''}
                     {t.title}
                   </span>
-                  <span className="type-micro text-muted tabular-nums flex-shrink-0">
+                  <span className="type-micro text-muted tabular-nums shrink-0">
                     {clock(lengthOf(t))}
                   </span>
                 </div>
@@ -213,7 +213,7 @@ export function MusicPlayer() {
             >
               <div className="flex items-baseline justify-between gap-2">
                 <span className="text-muted tracking-[0.25em]">▚▚▚▚▚▚▚▚</span>
-                <span className="type-micro text-muted flex-shrink-0">—:——</span>
+                <span className="type-micro text-muted shrink-0">—:——</span>
               </div>
               <div className="type-micro text-muted">
                 {LOCKED_HINT[t.origin]}

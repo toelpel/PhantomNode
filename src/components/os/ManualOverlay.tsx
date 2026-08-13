@@ -967,7 +967,7 @@ export function ManualOverlay() {
       <div className="w-[1080px] max-w-[96vw] h-full max-h-full border border-border-hot bg-surface elev-raised flex flex-col">
         {/* ── shell-prompt masthead ────────────────────────────────────── */}
         <div
-          className="flex items-center justify-between gap-3 px-4 h-9 border-b border-border-hot flex-shrink-0 select-none"
+          className="flex items-center justify-between gap-3 px-4 h-9 border-b border-border-hot shrink-0 select-none"
           style={{
             background: 'linear-gradient(180deg, rgb(var(--color-surface-raised)) 0%, rgb(var(--color-surface)) 100%)',
           }}
@@ -1093,7 +1093,7 @@ export function ManualOverlay() {
         </div>
 
         {/* ── less(1)-style status bar ─────────────────────────────────── */}
-        <div className="flex items-center justify-between px-4 h-7 border-t border-border-hot bg-background flex-shrink-0 type-micro text-muted tracking-wider tabular-nums select-none">
+        <div className="flex items-center justify-between px-4 h-7 border-t border-border-hot bg-background shrink-0 type-micro text-muted tracking-wider tabular-nums select-none">
           <div className="flex items-center gap-3">
             <span className="text-primary">handbook.txt</span>
             <span className="text-border-hot">·</span>

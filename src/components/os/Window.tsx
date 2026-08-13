@@ -280,7 +280,7 @@ export function Window({
           onPointerCancel={onDragPointerUp}
           onDoubleClick={onTitleDoubleClick}
           title="Drag to move · double-click to maximise · drag to a screen edge to snap"
-          className="relative flex items-center justify-between h-7 pl-2 pr-1 cursor-move flex-shrink-0 touch-none"
+          className="relative flex items-center justify-between h-7 pl-2 pr-1 cursor-move shrink-0 touch-none"
           style={{
             background: isActive
               ? 'linear-gradient(180deg, #131a22 0%, #0d1117 100%)'

@@ -213,7 +213,7 @@ export function TraceHUD() {
           onPointerUp={onPointerUp}
           onPointerCancel={onPointerUp}
           title="Drag to move · double-click to reset"
-          className="flex items-center justify-between px-2 h-[18px] flex-shrink-0"
+          className="flex items-center justify-between px-2 h-[18px] shrink-0"
           style={{
             background: danger
               ? 'rgb(var(--color-danger) / 0.16)'

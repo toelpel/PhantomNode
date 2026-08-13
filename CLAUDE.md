@@ -23,7 +23,7 @@ Take the iconic Uplink moment-to-moment loop — *contract → bounce route → 
 | ---------------- | -------------------------------------------------------- |
 | Build / dev      | Vite 8                                                   |
 | UI               | React 19 + TypeScript                                    |
-| Styling          | Tailwind v3 (`border-radius: 0` everywhere)              |
+| Styling          | Tailwind v4 via `@config` (`border-radius: 0` everywhere) |
 | State            | Zustand (one store per domain)                           |
 | Animation / drag | framer-motion                                            |
 | Engines          | Plain TS classes/modules under `src/engine/` — no React  |
@@ -32,6 +32,11 @@ Take the iconic Uplink moment-to-moment loop — *contract → bounce route → 
 ### Theme tokens (Tailwind)
 
 This block documented the pre-GHOST-TERMINAL palette long after the code had moved on, and stale hexes copied from here were still sitting in `Window.tsx` and `ToastStack.tsx` when Phase 5.12 found them. **The `--color-*` custom properties in the `:root` block of `index.css` are the *single* source of truth** (issue #137): they hold space-separated RGB channels, `tailwind.config.ts` points its whole colour scale at them via `rgb(var(--color-x) / <alpha-value>)`, and every direct consumer reads `rgb(var(--color-x))`. So editing one variable re-themes every utility class *and* every SVG stroke at once, and a runtime override is now real rather than half-broken. Keep this doc table in sync with those variables, and never hard-code a hex that has a token.
+
+**The theme still lives in `tailwind.config.ts`, on purpose, under Tailwind v4** (#299). v4's own idiom is a `@theme` block holding colours; this project keeps the JS config through `@config`, because v4 honours `<alpha-value>` on that path — which means all 205 `/60`-style modifiers, all 195 direct `rgb(var(--color-x))` consumers, and the `hack the planet` egg (which overrides these variables as channel triplets) keep working untouched. Porting to `@theme` would rewrite every one of those and buy nothing today: the runtime override the triplets were designed for is used by the egg and nothing else. Two consequences of the v4 path are load-bearing and easy to undo by accident:
+
+- **The type scale's line-heights must stay absolute lengths.** v4 ships them as unitless *ratios*, and the two inherit differently — a length passes down unchanged, a ratio is re-multiplied by each child's own font-size. This shell nests **352** arbitrary `text-[Npx]` inside elements carrying a named size, so under stock v4 every one of those children silently re-computed its leading (a 13px span in a `text-xs` row went 16px → 17.33px; measured on one screen: 120 elements moved, 85 of them for this reason). The `@theme` block in `index.css` restores them as lengths. Density is a design position (§7), not nostalgia — do not "simplify" that block away.
+- **Opacity modifiers now composite through `color-mix(in oklab, …)`** rather than `rgb(x / a)`. Visually this lands within ~5% per channel on translucent surfaces (measured: maxΔ 13/255 on the pause overlay) and is inherent to v4, not a defect to chase. v4 also emits every alpha rule twice — an sRGB fallback plus an oklab `@supports` twin — and **the fallback is invalid CSS** (`rgb(rgb(…))`, an artefact of `<alpha-value>` on the compat path). Only browsers without `color-mix(in lab)` would ever take it, i.e. none in practice, but that is why the built CSS is ~40% larger raw (+2.3 kB gzipped).
 
 ```
 background     #07090c   surface       #0e1116   surface-raised #151a21

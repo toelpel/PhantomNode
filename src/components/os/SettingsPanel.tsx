@@ -561,7 +561,7 @@ function SessionsTab() {
                               }
                             }}
                             onBlur={commitRename}
-                            className="w-full bg-background border border-primary-dim px-2 py-1 type-data text-primary outline-none"
+                            className="w-full bg-background border border-primary-dim px-2 py-1 type-data text-primary outline-hidden"
                             aria-label="Rename session"
                           />
                         ) : (
@@ -624,7 +624,7 @@ function SessionsTab() {
             onChange={(e) => setImportText(e.target.value)}
             placeholder="Paste an exported session string here…"
             rows={3}
-            className="w-full bg-background border border-border px-2 py-2 type-micro text-primary placeholder:text-muted outline-none focus:border-primary-dim resize-none"
+            className="w-full bg-background border border-border px-2 py-2 type-micro text-primary placeholder:text-muted outline-hidden focus:border-primary-dim resize-none"
           />
           <button
             type="button"

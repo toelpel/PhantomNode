@@ -688,7 +688,7 @@ export function ColdApproach() {
                     }
                   }
                 }}
-                className="flex-1 bg-transparent outline-none text-[11px] text-primary caret-primary focus:ring-0"
+                className="flex-1 bg-transparent outline-hidden text-[11px] text-primary caret-primary focus:ring-0"
               />
             </form>
           </div>

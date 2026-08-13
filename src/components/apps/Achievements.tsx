@@ -102,7 +102,7 @@ export function Achievements() {
             type="button"
             onClick={() => setTab(t)}
             className={[
-              'px-3 py-1.5 type-micro tracking-widest border-b-2 -mb-px transition-colors whitespace-nowrap flex-shrink-0',
+              'px-3 py-1.5 type-micro tracking-widest border-b-2 -mb-px transition-colors whitespace-nowrap shrink-0',
               showing === t
                 ? 'border-primary text-primary'
                 : 'border-transparent text-muted hover:text-text',
@@ -127,7 +127,7 @@ export function Achievements() {
           not a decorative depth shadow (CLAUDE.md §8a.14). */}
       <div className="flex items-center gap-2 mb-3">
         <BarMeter fraction={total === 0 ? 0 : earnedCount / total} tone="primary" height={5} lit={earnedCount > 0} />
-        <span className="type-micro text-muted tabular-nums flex-shrink-0 w-8 text-right">
+        <span className="type-micro text-muted tabular-nums shrink-0 w-8 text-right">
           {pct}%
         </span>
       </div>

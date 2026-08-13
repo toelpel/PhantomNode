@@ -259,7 +259,7 @@ export function SoftwareStore() {
             >
               {/* Category rail — turns the flat list into scannable bands. */}
               <div
-                className="flex-shrink-0 w-[62px] flex flex-col items-start justify-center border-l-2 pl-1.5"
+                className="shrink-0 w-[62px] flex flex-col items-start justify-center border-l-2 pl-1.5"
                 style={{
                   borderColor: isOwned
                     ? 'rgb(var(--color-primary-dim))'
@@ -294,7 +294,7 @@ export function SoftwareStore() {
                 </div>
               </div>
 
-              <div className="flex items-center gap-2 flex-shrink-0">
+              <div className="flex items-center gap-2 shrink-0">
                 <span
                   className={[
                     'text-[11px] tabular-nums w-[62px] text-right',

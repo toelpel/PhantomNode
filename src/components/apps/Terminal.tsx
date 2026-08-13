@@ -325,7 +325,7 @@ export function Terminal() {
           // line still submits what the player actually typed — the joke is
           // played on them, not on their input.
           className={[
-            'flex-1 bg-transparent outline-none ml-1 caret-primary',
+            'flex-1 bg-transparent outline-hidden ml-1 caret-primary',
             masked ? 'text-transparent' : 'text-primary',
           ].join(' ')}
           style={

@@ -283,7 +283,7 @@ export function NodeTransferPanel({
             placeholder="PHNT-XXXX-XXXX-XXXX"
             spellCheck={false}
             autoCapitalize="characters"
-            className="flex-1 min-w-0 bg-background px-3 py-2 type-data text-primary tracking-[0.15em] placeholder:text-muted placeholder:tracking-normal outline-none uppercase"
+            className="flex-1 min-w-0 bg-background px-3 py-2 type-data text-primary tracking-[0.15em] placeholder:text-muted placeholder:tracking-normal outline-hidden uppercase"
             aria-label="Transfer code"
           />
           <button
