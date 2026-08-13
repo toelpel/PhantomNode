@@ -8,16 +8,16 @@ const TONE: Record<
   ToastKind,
   { border: string; text: string; glow: string; label: string }
 > = {
-  info: { border: '#2f3d4f', text: '#00c8ff', glow: '', label: 'INFO' },
-  success: { border: '#33ff99', text: '#33ff99', glow: 'glow-green', label: 'OK' },
-  warning: { border: '#ffb020', text: '#ffb020', glow: 'glow-orange', label: '!!' },
+  info: { border: 'rgb(var(--color-border-hot))', text: 'rgb(var(--color-accent))', glow: '', label: 'INFO' },
+  success: { border: 'rgb(var(--color-primary))', text: 'rgb(var(--color-primary))', glow: 'glow-green', label: 'OK' },
+  warning: { border: 'rgb(var(--color-trace-warm))', text: 'rgb(var(--color-trace-warm))', glow: 'glow-orange', label: '!!' },
   achievement: {
-    border: '#33ff99',
-    text: '#33ff99',
+    border: 'rgb(var(--color-primary))',
+    text: 'rgb(var(--color-primary))',
     glow: 'glow-green',
     label: '★',
   },
-  event: { border: '#6644cc', text: '#aa88ff', glow: 'glow-purple', label: '⌖' },
+  event: { border: 'rgb(var(--color-darknet))', text: '#aa88ff', glow: 'glow-purple', label: '⌖' },
 };
 
 export function ToastStack() {

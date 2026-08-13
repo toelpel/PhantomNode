@@ -130,7 +130,7 @@ export function Thermonuclear({ durationMs }: { durationMs: number }) {
                 animation: `fx-arc-draw 900ms linear ${a.delay}ms forwards`,
                 strokeDashoffset: 220,
                 opacity: 0.95,
-                filter: 'drop-shadow(0 0 3px rgba(255,45,85,0.8))',
+                filter: 'drop-shadow(0 0 3px rgb(var(--color-danger) / 0.8))',
               }}
             />
           );
@@ -208,7 +208,7 @@ export function Thermonuclear({ durationMs }: { durationMs: number }) {
       <div className="absolute top-[8vh] left-1/2 -translate-x-1/2 text-center">
         <div
           className="type-display-l tracking-[0.35em] text-danger mb-2"
-          style={{ textShadow: '0 0 18px rgba(255,45,85,0.55)' }}
+          style={{ textShadow: '0 0 18px rgb(var(--color-danger) / 0.55)' }}
         >
           GLOBAL THERMONUCLEAR WAR
         </div>

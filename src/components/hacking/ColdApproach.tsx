@@ -20,7 +20,7 @@ const TONE_CLASS: Record<string, string> = {
   accent: 'text-accent',
   primary: 'text-primary',
   danger: 'text-danger',
-  egg: 'text-[#e0a020]',
+  egg: 'text-vance',
 };
 
 interface Entry {
@@ -43,8 +43,8 @@ const NO_EVIDENCE: string[] = [];
 
 /** A mode that is worth reading at a glance — the tell you learn to spot. */
 function modeTone(mode: string): string {
-  if (mode.includes('s')) return 'text-[#e0a020]'; // setuid / setgid
-  if (mode.slice(6).includes('w')) return 'text-[#e0a020]'; // world-writable
+  if (mode.includes('s')) return 'text-vance'; // setuid / setgid
+  if (mode.slice(6).includes('w')) return 'text-vance'; // world-writable
   return 'text-muted';
 }
 
@@ -339,7 +339,7 @@ export function ColdApproach() {
     noise >= NOISE_THRESHOLDS[1]!.at
       ? 'bg-danger'
       : noise >= NOISE_THRESHOLDS[0]!.at
-        ? 'bg-[#ffb020]'
+        ? 'bg-trace-warm'
         : 'bg-primary';
 
   return (
@@ -422,7 +422,7 @@ export function ColdApproach() {
               </span>
             </div>
             {capturedDepth < image.chain.length && (
-              <div className="text-[9px] text-[#ffb020] mt-0.5">
+              <div className="text-[9px] text-trace-warm mt-0.5">
                 capture {capturePct}% · reachable offline {capturedDepth}/{image.chain.length}
               </div>
             )}
@@ -445,7 +445,7 @@ export function ColdApproach() {
                   />
                 ))}
               </div>
-              <span className={noise >= NOISE_THRESHOLDS[0]!.at ? 'text-[#ffb020]' : 'text-muted'}>
+              <span className={noise >= NOISE_THRESHOLDS[0]!.at ? 'text-trace-warm' : 'text-muted'}>
                 {noise}/{NOISE_BURN}
               </span>
             </div>
@@ -454,7 +454,7 @@ export function ColdApproach() {
           <div className="bg-surface-raised px-3 py-1.5">
             <div className="text-muted tracking-[0.25em]">CAPTURE AGE</div>
             <div className="mt-1 text-muted">
-              <span className={shelf < 150 ? 'text-[#ffb020]' : 'text-text'}>{shelf}t</span>{' '}
+              <span className={shelf < 150 ? 'text-trace-warm' : 'text-text'}>{shelf}t</span>{' '}
               before the host has moved on
             </div>
           </div>
@@ -611,7 +611,7 @@ export function ColdApproach() {
                         'mt-2 w-full border px-2 py-1 tracking-[0.2em]',
                         outcome.tier === 'full'
                           ? 'border-primary text-primary hover:bg-primary hover:text-background'
-                          : 'border-border-hot text-[#ffb020] hover:bg-[#ffb020] hover:text-background',
+                          : 'border-border-hot text-trace-warm hover:bg-trace-warm hover:text-background',
                       ].join(' ')}
                     >
                       [ EXPLOIT — {outcome.tier.toUpperCase()} ]

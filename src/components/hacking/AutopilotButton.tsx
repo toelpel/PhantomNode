@@ -79,14 +79,14 @@ export function AutopilotButton({ eligibility, onEngage }: AutopilotButtonProps)
         locked
           ? 'border-border text-muted opacity-50 cursor-not-allowed'
           : outclass
-            ? 'border-[#e0a020] text-[#e0a020] hover:bg-[#e0a020] hover:text-background active:bg-[#e0a020] active:text-background animate-pulse'
+            ? 'border-vance text-vance hover:bg-vance hover:text-background active:bg-vance active:text-background animate-pulse'
             : 'border-accent text-accent hover:bg-accent hover:text-background active:bg-accent active:text-background',
       ].join(' ')}
       style={
         outclass && !locked
-          ? { boxShadow: '0 0 12px rgba(224,160,32,0.5)' }
+          ? { boxShadow: '0 0 12px rgb(var(--color-vance) / 0.5)' }
           : !locked
-            ? { boxShadow: '0 0 8px rgba(0,200,255,0.4)' }
+            ? { boxShadow: '0 0 8px rgb(var(--color-accent) / 0.4)' }
             : undefined
       }
     >

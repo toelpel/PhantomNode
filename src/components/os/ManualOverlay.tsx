@@ -969,7 +969,7 @@ export function ManualOverlay() {
         <div
           className="flex items-center justify-between gap-3 px-4 h-9 border-b border-border-hot flex-shrink-0 select-none"
           style={{
-            background: 'linear-gradient(180deg, #151a21 0%, #0e1116 100%)',
+            background: 'linear-gradient(180deg, rgb(var(--color-surface-raised)) 0%, rgb(var(--color-surface)) 100%)',
           }}
         >
           <div className="flex items-baseline gap-2 min-w-0 type-micro tracking-wide truncate">

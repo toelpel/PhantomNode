@@ -199,8 +199,8 @@ export function LogDeleter() {
                   x: [0, -4, 400],
                   filter: ['blur(0px)', 'blur(0.5px)', 'blur(3px)'],
                   backgroundColor: [
-                    'rgba(51,255,153,0.18)',
-                    'rgba(51,255,153,0.10)',
+                    'rgb(var(--color-primary) / 0.18)',
+                    'rgb(var(--color-primary) / 0.10)',
                     'rgba(10,12,15,0)',
                   ],
                   transition: {

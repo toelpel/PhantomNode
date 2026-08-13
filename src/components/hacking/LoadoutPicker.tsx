@@ -119,7 +119,7 @@ export function LoadoutPicker({ target }: { target: WorldServer }) {
         />
       </div>
       {skipBypass && (
-        <div className="text-[#e0a020] mt-1">
+        <div className="text-vance mt-1">
           ⌂ foothold live — front door skipped, bypass tools not needed
         </div>
       )}

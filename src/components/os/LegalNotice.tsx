@@ -34,7 +34,7 @@ export function LegalNotice() {
     >
       <div
         className={`pointer-events-auto flex items-center gap-3 border px-3 py-1.5 text-[11px] tracking-widest bg-surface ${
-          stage === 'raid' ? 'border-danger text-danger glow-text-red' : 'border-[#e0a020] text-[#e0a020]'
+          stage === 'raid' ? 'border-danger text-danger glow-text-red' : 'border-vance text-vance'
         }`}
       >
         <span className="font-bold">⚖ LEGAL</span>
@@ -47,7 +47,7 @@ export function LegalNotice() {
               SoundEngine.uiClick();
               payFine();
             }}
-            className="px-2 py-0.5 border border-[#e0a020] text-[#e0a020] hover:brightness-125 disabled:opacity-40 disabled:cursor-not-allowed"
+            className="px-2 py-0.5 border border-vance text-vance hover:brightness-125 disabled:opacity-40 disabled:cursor-not-allowed"
           >
             [PAY ¢{fineAmount.toLocaleString()}]
           </button>

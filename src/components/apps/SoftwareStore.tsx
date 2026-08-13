@@ -262,10 +262,10 @@ export function SoftwareStore() {
                 className="flex-shrink-0 w-[62px] flex flex-col items-start justify-center border-l-2 pl-1.5"
                 style={{
                   borderColor: isOwned
-                    ? '#0f8f5a'
+                    ? 'rgb(var(--color-primary-dim))'
                     : check.met
-                      ? '#232b38'
-                      : '#ff2d55',
+                      ? 'rgb(var(--color-border))'
+                      : 'rgb(var(--color-danger))',
                 }}
               >
                 <span className="type-micro text-muted tracking-[0.14em] leading-none">

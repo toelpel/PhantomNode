@@ -104,7 +104,7 @@ export function Handshake({ durationMs }: { durationMs: number }) {
     <div
       className="fixed inset-0 z-[26000] pointer-events-none flex items-center justify-center font-mono"
       aria-hidden
-      style={{ background: 'rgba(7, 9, 12, 0.92)', animation: 'fade-in 0.25s ease forwards' }}
+      style={{ background: 'rgb(var(--color-background) / 0.92)', animation: 'fade-in 0.25s ease forwards' }}
     >
       <div className="border border-border bg-surface p-4 elev-raised">
         <div className="flex items-baseline justify-between mb-2 type-micro tracking-[0.3em]">
@@ -117,7 +117,7 @@ export function Handshake({ durationMs }: { durationMs: number }) {
             className="absolute inset-y-0 w-16 pointer-events-none"
             style={{
               background:
-                'linear-gradient(90deg, transparent, rgba(51,255,153,0.10), transparent)',
+                'linear-gradient(90deg, transparent, rgb(var(--color-primary) / 0.10), transparent)',
               animation: `fx-scope-sweep ${MODEM_TIMELINE.totalMs}ms linear infinite`,
             }}
           />

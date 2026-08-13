@@ -18,10 +18,10 @@ import { SoundEngine } from '../../engine/SoundEngine';
 // Same tone vocabulary as ToastStack, so a notice reads identically wherever it
 // surfaces. Kept in the shell's palette hexes to match the toast rail.
 const TONE: Record<ToastKind, { rail: string; label: string }> = {
-  info: { rail: '#00c8ff', label: 'INFO' },
-  success: { rail: '#33ff99', label: 'OK' },
-  warning: { rail: '#ffb020', label: '!!' },
-  achievement: { rail: '#33ff99', label: '★' },
+  info: { rail: 'rgb(var(--color-accent))', label: 'INFO' },
+  success: { rail: 'rgb(var(--color-primary))', label: 'OK' },
+  warning: { rail: 'rgb(var(--color-trace-warm))', label: '!!' },
+  achievement: { rail: 'rgb(var(--color-primary))', label: '★' },
   event: { rail: '#aa88ff', label: '⌖' },
 };
 

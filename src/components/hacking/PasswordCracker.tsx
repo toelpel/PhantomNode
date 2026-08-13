@@ -312,7 +312,7 @@ export function PasswordCracker() {
               lockout
                 ? 'text-danger'
                 : misses >= MISS_LIMIT - 1
-                  ? 'text-[#ffaa00]'
+                  ? 'text-warn'
                   : 'text-muted'
             }
           >
@@ -380,11 +380,11 @@ export function PasswordCracker() {
               className="absolute top-1/2 w-1 h-10 -translate-y-1/2 -translate-x-1/2"
               style={{
                 left: cursorX * renderScale,
-                background: hitFlash === 'hit' ? 'rgb(var(--color-primary))' : '#ffaa00',
+                background: hitFlash === 'hit' ? 'rgb(var(--color-primary))' : 'rgb(var(--color-warn))',
                 boxShadow:
                   hitFlash === 'hit'
                     ? '0 0 14px rgba(0,255,136,0.8)'
-                    : '0 0 8px rgba(255,170,0,0.6)',
+                    : '0 0 8px rgb(var(--color-warn) / 0.6)',
                 transition: 'background 120ms, box-shadow 120ms',
               }}
             />

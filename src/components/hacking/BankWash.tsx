@@ -345,7 +345,7 @@ export function BankWash({
             const ringColor = auditing
               ? '#ff3355'
               : telegraph
-                ? '#ffaa00'
+                ? 'rgb(var(--color-warn))'
                 : visited
                   ? 'rgb(var(--color-primary))'
                   : '#4a5568';
@@ -372,7 +372,7 @@ export function BankWash({
                     filter: auditing
                       ? 'drop-shadow(0 0 8px rgba(255,51,85,0.7))'
                       : telegraph
-                        ? 'drop-shadow(0 0 6px rgba(255,170,0,0.55))'
+                        ? 'drop-shadow(0 0 6px rgb(var(--color-warn) / 0.55))'
                         : undefined,
                   }}
                 />
@@ -409,7 +409,7 @@ export function BankWash({
                     x={x}
                     y={y - 32}
                     fontSize="9"
-                    fill={auditing ? '#ff3355' : '#ffaa00'}
+                    fill={auditing ? '#ff3355' : 'rgb(var(--color-warn))'}
                     textAnchor="middle"
                     style={{ fontFamily: 'JetBrains Mono', pointerEvents: 'none' }}
                   >

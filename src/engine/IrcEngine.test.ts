@@ -101,7 +101,7 @@ describe('trainerBeatsToFire', () => {
 describe('colorForHandle', () => {
   it('gives well-known handles a stable colour', () => {
     expect(colorForHandle('GHOST_7')).toBe('#ff3355');
-    expect(colorForHandle('SHARD')).toBe('#00c8ff');
+    expect(colorForHandle('SHARD')).toBe('rgb(var(--color-accent))');
   });
 
   it('hashes unknown handles into the NPC palette deterministically', () => {

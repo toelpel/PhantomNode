@@ -285,7 +285,7 @@ export function Window({
             background: isActive
               ? 'linear-gradient(180deg, #131a22 0%, #0d1117 100%)'
               : '#0b0e13',
-            borderBottom: `1px solid ${isActive ? '#2f3d4f' : '#1a212b'}`,
+            borderBottom: `1px solid ${isActive ? 'rgb(var(--color-border-hot))' : '#1a212b'}`,
           }}
         >
           {/* Focus rail — the loud, unmissable "this one is live" signal. */}
@@ -294,7 +294,7 @@ export function Window({
             className="absolute left-0 right-0 top-0 h-[2px] pointer-events-none"
             style={{
               background: isActive
-                ? 'linear-gradient(90deg, #33ff99 0%, #33ff99 34%, rgba(51,255,153,0.15) 100%)'
+                ? 'linear-gradient(90deg, rgb(var(--color-primary)) 0%, rgb(var(--color-primary)) 34%, rgb(var(--color-primary) / 0.15) 100%)'
                 : 'transparent',
             }}
           />
@@ -386,9 +386,9 @@ export function Window({
           style={{
             background:
               'linear-gradient(135deg, transparent 0%, transparent 52%, ' +
-              `${isActive ? '#0f8f5a' : '#232b38'} 52%, ${isActive ? '#0f8f5a' : '#232b38'} 62%, ` +
+              `${isActive ? 'rgb(var(--color-primary-dim))' : 'rgb(var(--color-border))'} 52%, ${isActive ? 'rgb(var(--color-primary-dim))' : 'rgb(var(--color-border))'} 62%, ` +
               'transparent 62%, transparent 74%, ' +
-              `${isActive ? '#0f8f5a' : '#232b38'} 74%, ${isActive ? '#0f8f5a' : '#232b38'} 84%, ` +
+              `${isActive ? 'rgb(var(--color-primary-dim))' : 'rgb(var(--color-border))'} 74%, ${isActive ? 'rgb(var(--color-primary-dim))' : 'rgb(var(--color-border))'} 84%, ` +
               'transparent 84%)',
           }}
         />

@@ -9,4 +9,4 @@ export const NPC_HANDLES = [
   'OBLIVIA',
 ];
 
-export const NPC_COLORS = ['#6644cc', '#8866ee', '#aa88ff'];
+export const NPC_COLORS = ['rgb(var(--color-darknet))', '#8866ee', '#aa88ff'];

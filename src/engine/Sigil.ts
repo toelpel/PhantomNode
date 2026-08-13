@@ -430,7 +430,7 @@ export function generateSigil(input: SigilServerInput): Sigil {
   if (input.breached) {
     overlay = { kind: 'breached', color: '#ff3355' };
   } else if (input.hardened) {
-    overlay = { kind: 'hardened', color: '#ffaa00' };
+    overlay = { kind: 'hardened', color: 'rgb(var(--color-warn))' };
   }
 
   return {

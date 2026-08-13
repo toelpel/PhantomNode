@@ -163,7 +163,7 @@ export function TraceHUD() {
   const armed = route.length > 0;
   const live = !!session?.connected || trace.active;
   const expanded = live || armed;
-  const accent = danger ? '#ff2d55' : live ? '#33ff99' : '#232b38';
+  const accent = danger ? 'rgb(var(--color-danger))' : live ? 'rgb(var(--color-primary))' : 'rgb(var(--color-border))';
 
   return (
     <div
@@ -216,10 +216,10 @@ export function TraceHUD() {
           className="flex items-center justify-between px-2 h-[18px] flex-shrink-0"
           style={{
             background: danger
-              ? 'rgba(255,45,85,0.16)'
+              ? 'rgb(var(--color-danger) / 0.16)'
               : live
-                ? 'rgba(51,255,153,0.12)'
-                : 'rgba(35,43,56,0.55)',
+                ? 'rgb(var(--color-primary) / 0.12)'
+                : 'rgb(var(--color-border) / 0.55)',
             borderBottom: expanded ? `1px solid ${accent}` : undefined,
             pointerEvents: 'auto',
             cursor: 'move',
@@ -304,7 +304,7 @@ function Meter({
   danger?: boolean;
 }) {
   const pct = Math.max(0, Math.min(100, value));
-  const tint = danger ? '#ff2d55' : pct >= 40 ? '#ffb020' : '#00c8ff';
+  const tint = danger ? 'rgb(var(--color-danger))' : pct >= 40 ? 'rgb(var(--color-trace-warm))' : 'rgb(var(--color-accent))';
   // The needle is quantised to the band without an instrument, so it can't hand
   // back the precision the digits are withholding.
   const shown = TraceReadout.displayFraction(pct, fidelity) * 100;

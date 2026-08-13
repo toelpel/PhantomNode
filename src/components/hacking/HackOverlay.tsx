@@ -39,7 +39,7 @@ function SentinelReadout({ sentinel }: { sentinel: SentinelState }) {
 
   return (
     <div className="flex items-center gap-2 text-[10px] tracking-widest mb-1">
-      <span className={armed ? 'text-danger' : hot ? 'text-[#ffaa00]' : 'text-accent'}>
+      <span className={armed ? 'text-danger' : hot ? 'text-warn' : 'text-accent'}>
         SENTINEL {pct}%
       </span>
       <div className="flex-1 h-1 bg-background border border-border overflow-hidden">
@@ -47,7 +47,7 @@ function SentinelReadout({ sentinel }: { sentinel: SentinelState }) {
           className="h-full"
           style={{
             width: `${pct}%`,
-            background: armed ? '#ff3355' : hot ? '#ffaa00' : '#00c8ff',
+            background: armed ? '#ff3355' : hot ? 'rgb(var(--color-warn))' : 'rgb(var(--color-accent))',
             transition: 'width 0.4s linear, background-color 0.3s linear',
           }}
         />
@@ -102,7 +102,7 @@ function AnalyserLayer({
 }) {
   if (!present) return <span className="text-muted/60">{label} —</span>;
   return (
-    <span className={open ? 'text-primary' : active ? 'text-[#ffaa00]' : 'text-danger'}>
+    <span className={open ? 'text-primary' : active ? 'text-warn' : 'text-danger'}>
       {label} {open ? '○ bypassed' : active ? '◐ breaching' : '● secure'}
     </span>
   );
@@ -237,7 +237,7 @@ export function HackOverlay({
           style={{
             color,
             textShadow: danger
-              ? '0 0 14px rgba(255,45,85,0.7)'
+              ? '0 0 14px rgb(var(--color-danger) / 0.7)'
               : `0 0 10px ${color}`,
             transition: 'color 0.4s linear',
           }}

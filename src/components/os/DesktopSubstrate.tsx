@@ -44,7 +44,7 @@ export function DesktopSubstrate({ crt, heat = 0 }: DesktopSubstrateProps) {
           className="absolute inset-0"
           style={{
             background:
-              'radial-gradient(ellipse 120% 90% at 50% 50%, transparent 38%, rgba(255,45,85,0.30) 100%)',
+              'radial-gradient(ellipse 120% 90% at 50% 50%, transparent 38%, rgb(var(--color-danger) / 0.30) 100%)',
             opacity: h * 0.55,
             transition: 'opacity 900ms linear',
           }}

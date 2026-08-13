@@ -75,8 +75,8 @@ export function PitchBlack({ durationMs }: { durationMs: number }) {
             animation: 'fx-grue-blink 0.9s steps(1, end) 1',
           }}
         >
-          <span className="block w-3 h-1.5 bg-danger" style={{ boxShadow: '0 0 6px 1px rgba(255,45,85,0.7)' }} />
-          <span className="block w-3 h-1.5 bg-danger" style={{ boxShadow: '0 0 6px 1px rgba(255,45,85,0.7)' }} />
+          <span className="block w-3 h-1.5 bg-danger" style={{ boxShadow: '0 0 6px 1px rgb(var(--color-danger) / 0.7)' }} />
+          <span className="block w-3 h-1.5 bg-danger" style={{ boxShadow: '0 0 6px 1px rgb(var(--color-danger) / 0.7)' }} />
         </div>
       )}
       <div

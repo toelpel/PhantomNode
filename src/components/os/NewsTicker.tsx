@@ -18,8 +18,8 @@ export function NewsTicker() {
       style={{
         height: 22,
         background:
-          'linear-gradient(180deg, #0c0f14 0%, #0a0c0f 60%, #07090c 100%)',
-        borderBottom: '1px solid #232b38',
+          'linear-gradient(180deg, #0c0f14 0%, #0a0c0f 60%, rgb(var(--color-background)) 100%)',
+        borderBottom: '1px solid rgb(var(--color-border))',
       }}
     >
       {/* Feed tag — anchors the strip so the marquee reads as a wire service

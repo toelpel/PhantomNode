@@ -231,7 +231,7 @@ describe('state-overlay marker', () => {
   it('hardened → trace-warm dot', () => {
     const s = base({ hardened: true });
     expect(s.overlay?.kind).toBe('hardened');
-    expect(s.overlay?.color).toBe('#ffaa00');
+    expect(s.overlay?.color).toBe('rgb(var(--color-warn))');
   });
   it('breached takes precedence over hardened', () => {
     const s = base({ breached: true, hardened: true });

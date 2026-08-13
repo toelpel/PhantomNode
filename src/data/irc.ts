@@ -27,7 +27,7 @@ export const IRC_CHANNELS: IrcChannel[] = [
 /** Well-known handles get a stable colour; everyone else hashes into the pool. */
 const HANDLE_COLORS: Record<string, string> = {
   GHOST_7: '#ff3355',
-  SHARD: '#00c8ff',
+  SHARD: 'rgb(var(--color-accent))',
   ECHO_3: 'rgb(var(--color-primary))',
 };
 

@@ -134,7 +134,7 @@ export function ScanIn({ durationMs }: { durationMs: number }) {
         className="absolute inset-x-0 h-[10vh]"
         style={{
           background:
-            'linear-gradient(180deg, transparent, rgba(51,255,153,0.14) 40%, rgba(51,255,153,0.30) 50%, rgba(51,255,153,0.14) 60%, transparent)',
+            'linear-gradient(180deg, transparent, rgb(var(--color-primary) / 0.14) 40%, rgb(var(--color-primary) / 0.30) 50%, rgb(var(--color-primary) / 0.14) 60%, transparent)',
           animation: `fx-scan-bar ${durationMs}ms linear forwards`,
         }}
       />
@@ -174,7 +174,7 @@ export function SourceWall({ durationMs }: { durationMs: number }) {
     <div
       className="fixed inset-0 z-[25500] pointer-events-none overflow-hidden font-mono"
       aria-hidden
-      style={{ background: 'rgba(7, 9, 12, 0.72)' }}
+      style={{ background: 'rgb(var(--color-background) / 0.72)' }}
     >
       <div
         className="absolute inset-x-0 top-0 text-[11px] leading-[1.7] text-primary-dim/55 px-10 whitespace-pre"
@@ -268,7 +268,7 @@ export function Urandom({ durationMs }: { durationMs: number }) {
         className="absolute inset-0"
         style={{
           background:
-            'repeating-linear-gradient(0deg, rgba(255,45,85,0.20) 0px, rgba(0,200,255,0.06) 1px, transparent 2px, transparent 4px)',
+            'repeating-linear-gradient(0deg, rgb(var(--color-danger) / 0.20) 0px, rgb(var(--color-accent) / 0.06) 1px, transparent 2px, transparent 4px)',
           animation: 'fx-wipe-flicker 120ms steps(2, end) infinite',
         }}
       />
@@ -282,10 +282,10 @@ export function Urandom({ durationMs }: { durationMs: number }) {
             transform: `translateX(${t.shift}vw)`,
             background:
               t.id % 3 === 0
-                ? 'rgba(255,45,85,0.16)'
+                ? 'rgb(var(--color-danger) / 0.16)'
                 : t.id % 3 === 1
-                  ? 'rgba(0,200,255,0.13)'
-                  : 'rgba(51,255,153,0.11)',
+                  ? 'rgb(var(--color-accent) / 0.13)'
+                  : 'rgb(var(--color-primary) / 0.11)',
             mixBlendMode: 'screen',
           }}
         />
@@ -294,7 +294,7 @@ export function Urandom({ durationMs }: { durationMs: number }) {
         className="absolute inset-x-0 h-[26vh]"
         style={{
           background:
-            'linear-gradient(180deg, transparent, rgba(255,45,85,0.22), rgba(0,200,255,0.10), transparent)',
+            'linear-gradient(180deg, transparent, rgb(var(--color-danger) / 0.22), rgb(var(--color-accent) / 0.10), transparent)',
           animation: `fx-scan-bar ${durationMs / 2.4}ms linear infinite`,
         }}
       />
@@ -313,7 +313,7 @@ export function FogLift({ durationMs }: { durationMs: number }) {
         className="absolute inset-0"
         style={{
           background:
-            'radial-gradient(120% 120% at 50% 50%, transparent 0%, rgba(7,9,12,0.96) 55%)',
+            'radial-gradient(120% 120% at 50% 50%, transparent 0%, rgb(var(--color-background) / 0.96) 55%)',
           animation: `fx-rise-fade ${durationMs}ms ease-out forwards`,
         }}
       />
@@ -445,7 +445,7 @@ export function TraceFreeze({ durationMs }: { durationMs: number }) {
         className="absolute inset-0"
         style={{
           background:
-            'radial-gradient(90% 70% at 50% 50%, rgba(0,200,255,0.10), transparent 70%)',
+            'radial-gradient(90% 70% at 50% 50%, rgb(var(--color-accent) / 0.10), transparent 70%)',
           animation: `fx-freeze-crackle ${durationMs}ms ease-out forwards`,
         }}
       />

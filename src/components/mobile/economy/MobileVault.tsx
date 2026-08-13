@@ -29,12 +29,12 @@ const KIND_LABEL: Record<AssetKind, string> = {
 const KIND_COLOR: Record<AssetKind, string> = {
   file: 'text-accent',
   record_wipe: 'text-[#aa88ff]',
-  evidence: 'text-[#e0a020]',
+  evidence: 'text-vance',
   transfer: 'text-primary',
   sabotage: 'text-danger',
   trace: 'text-muted',
   cold_dump: 'text-primary',
-  code_card: 'text-[#e0a020]',
+  code_card: 'text-vance',
 };
 
 const SHELVES: Array<{ lane: VaultLane; label: string }> = [
@@ -43,9 +43,9 @@ const SHELVES: Array<{ lane: VaultLane; label: string }> = [
   { lane: 'sell', label: 'STOLEN DATA' },
 ];
 const SHELF_ACCENT: Record<VaultLane, string> = {
-  contract: '#33ff99',
-  recon: '#00c8ff',
-  sell: '#74857b',
+  contract: 'rgb(var(--color-primary))',
+  recon: 'rgb(var(--color-accent))',
+  sell: 'rgb(var(--color-muted))',
 };
 
 /**
@@ -217,7 +217,7 @@ export function MobileVault() {
           ) : open.sold ? (
             <div className="h-12 flex items-center justify-center border border-border text-muted type-micro tracking-widest">SOLD</div>
           ) : open.used ? (
-            <div className="h-12 flex items-center justify-center border border-[#00c8ff] text-accent type-micro tracking-widest">USED</div>
+            <div className="h-12 flex items-center justify-center border border-accent text-accent type-micro tracking-widest">USED</div>
           ) : (
             <>
               {canApplyDump && (

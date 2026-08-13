@@ -22,8 +22,8 @@ const isEmblemFaction = (f: Faction): f is 'helix' | 'vance' =>
   f === 'helix' || f === 'vance';
 
 const FACTION_COLOR: Record<Faction, string> = {
-  helix: 'text-[#00c8ff]',
-  vance: 'text-[#e0a020]',
+  helix: 'text-helix',
+  vance: 'text-vance',
   independent: 'text-primary',
   neutral: 'text-muted',
 };
@@ -239,7 +239,7 @@ export function MissionBoard() {
                         </span>
                       )}
                       {m.awaitingDelivery && (
-                        <span className="text-[9px] tracking-[0.2em] text-[#e0a020]">
+                        <span className="text-[9px] tracking-[0.2em] text-vance">
                           AWAITING DELIVERY
                         </span>
                       )}
@@ -263,7 +263,7 @@ export function MissionBoard() {
                           SoundEngine.uiClick();
                           openOrFocusApp('mail');
                         }}
-                        className="px-2 py-0.5 border border-[#e0a020] text-[#e0a020] text-[10px] tracking-widest animate-pulse"
+                        className="px-2 py-0.5 border border-vance text-vance text-[10px] tracking-widest animate-pulse"
                       >
                         [DELIVER ✉]
                       </button>
@@ -331,7 +331,7 @@ export function MissionBoard() {
                               SoundEngine.uiClick();
                               setNegotiating(negotiating === m.id ? null : m.id);
                             }}
-                            className="px-2 py-0.5 border border-[#e0a020] text-[#e0a020] hover:brightness-125 text-[9px] tracking-widest"
+                            className="px-2 py-0.5 border border-vance text-vance hover:brightness-125 text-[9px] tracking-widest"
                           >
                             [NEGOTIATE ▸]
                           </button>
@@ -378,10 +378,10 @@ export function MissionBoard() {
                       style={{
                         borderColor:
                           a.fidelity === 'refused'
-                            ? '#ff2d55'
+                            ? 'rgb(var(--color-danger))'
                             : a.fidelity === 'hedged'
-                              ? '#ffb020'
-                              : '#33ff99',
+                              ? 'rgb(var(--color-trace-warm))'
+                              : 'rgb(var(--color-primary))',
                       }}
                     >
                       <span className="text-muted tracking-widest">
@@ -418,7 +418,7 @@ export function MissionBoard() {
                         key={choice}
                         type="button"
                         onClick={() => doNegotiate(m.id, choice)}
-                        className="px-2 py-0.5 border border-[#e0a020] text-[#e0a020] hover:brightness-125 text-[10px] tracking-widest"
+                        className="px-2 py-0.5 border border-vance text-vance hover:brightness-125 text-[10px] tracking-widest"
                       >
                         {label}
                       </button>

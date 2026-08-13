@@ -40,8 +40,8 @@ const TYPE_STYLE: Record<
   gateway: { fill: '#0a1a0f', stroke: 'rgb(var(--color-primary))', label: 'GATEWAY' },
   // ISP relays used to be #2a3a4a — so dark the card read as switched off.
   isp: { fill: '#0b1017', stroke: '#7d94ad', label: 'ISP' },
-  academic: { fill: '#0a0f1a', stroke: '#00c8ff', label: 'ACAD' },
-  corporate: { fill: '#0f0a0a', stroke: '#e0a020', label: 'CORP' },
+  academic: { fill: '#0a0f1a', stroke: 'rgb(var(--color-accent))', label: 'ACAD' },
+  corporate: { fill: '#0f0a0a', stroke: 'rgb(var(--color-vance))', label: 'CORP' },
   bank: { fill: '#0f0d08', stroke: '#ff8800', label: 'BANK' },
   government: { fill: '#140a0a', stroke: '#ff3355', label: 'GOV' },
   darknet: { fill: '#0b0a16', stroke: '#8b6bff', label: 'DARK' },
@@ -894,7 +894,7 @@ export function NetMap() {
             // no network at all. Known↔known now reads clearly; unknown links
             // stay ghosted so discovery still means something.
             const stroke = incident
-              ? '#00c8ff'
+              ? 'rgb(var(--color-accent))'
               : lw > 0
                 ? heatColor(lw)
                 : bothDiscovered
@@ -995,7 +995,7 @@ export function NetMap() {
                 y1={nodeDragRef.current.origY}
                 x2={dragPos.x}
                 y2={dragPos.y}
-                stroke="#00c8ff"
+                stroke="rgb(var(--color-accent))"
                 strokeWidth={0.9}
                 strokeDasharray="3 4"
               />
@@ -1005,7 +1005,7 @@ export function NetMap() {
                 width={CARD_W}
                 height={CARD_H}
                 fill="none"
-                stroke="#00c8ff"
+                stroke="rgb(var(--color-accent))"
                 strokeWidth={0.9}
                 strokeDasharray="4 3"
               />
@@ -1075,7 +1075,7 @@ export function NetMap() {
               if (rival) {
                 chips.push({
                   label: `⚠ ${rival.handle}`,
-                  color: '#ffaa00',
+                  color: 'rgb(var(--color-warn))',
                   title: `${rival.handle} is racing you to a contract. Bounce through here and they make you — the trace runs ${Math.round(AgentEngine.TIPOFF_PER_HOP * 100)}% hotter.`,
                 });
               } else if (neutral) {
@@ -1093,7 +1093,7 @@ export function NetMap() {
             if (mapMark && mapMark.kind === 'rabbit' && mapMark.serverId === s.id) {
               chips.push({
                 label: '◈ WHITE RABBIT',
-                color: '#33ff99',
+                color: 'rgb(var(--color-primary))',
                 title: `The rain surfaced this host. It was in the fog until you typed the word — it is yours now, the flag is just so you can find it.`,
               });
             }
@@ -1114,7 +1114,7 @@ export function NetMap() {
             if (reinforced && baseline) {
               chips.push({
                 label: '✚ HARDENED',
-                color: '#ffaa00',
+                color: 'rgb(var(--color-warn))',
                 title: `REINFORCED · proxies ${baseline.proxies}→${s.proxies} · password ${baseline.passwordStrength}→${s.passwordStrength} · sec ${baseline.securityLevel}→${s.securityLevel}`,
               });
             }
@@ -1186,7 +1186,7 @@ export function NetMap() {
                         width={CARD_W + 12}
                         height={CARD_H + 12}
                         fill="none"
-                        stroke="#33ff99"
+                        stroke="rgb(var(--color-primary))"
                         strokeWidth={1.2}
                       >
                         <animate
@@ -1273,7 +1273,7 @@ export function NetMap() {
                     width={CARD_W + 8}
                     height={CARD_H + 8}
                     fill="none"
-                    stroke="#00c8ff"
+                    stroke="rgb(var(--color-accent))"
                     strokeWidth={0.9}
                     opacity={0.45}
                   />
@@ -1297,7 +1297,7 @@ export function NetMap() {
                         cy={0}
                         r={r}
                         fill="none"
-                        stroke="#00c8ff"
+                        stroke="rgb(var(--color-accent))"
                         strokeWidth={1.6}
                         strokeDasharray={`${c * frac} ${c - c * frac}`}
                         transform="rotate(-90)"
@@ -1307,7 +1307,7 @@ export function NetMap() {
                         x={0}
                         y={CARD_Y + CARD_H + 12}
                         fontSize="8"
-                        fill={isPaused ? '#ffaa00' : '#00c8ff'}
+                        fill={isPaused ? 'rgb(var(--color-warn))' : 'rgb(var(--color-accent))'}
                         textAnchor="middle"
                         style={{ fontFamily: MONO, letterSpacing: 2 }}
                       >
@@ -1701,7 +1701,7 @@ export function NetMap() {
               : unresolved
                 ? '#5f7488'
                 : racing
-                  ? '#ffaa00'
+                  ? 'rgb(var(--color-warn))'
                   : '#7ec8ff';
             const raceTarget = contact.raceTargetId
               ? serverById.get(contact.raceTargetId)
@@ -1903,7 +1903,7 @@ function Pips({
           <span
             key={i}
             style={{
-              color: added ? '#ffaa00' : filled ? '#00c8ff' : '#2a3446',
+              color: added ? 'rgb(var(--color-warn))' : filled ? 'rgb(var(--color-accent))' : '#2a3446',
             }}
           >
             {filled ? on : off}
@@ -1984,7 +1984,7 @@ function ServerInfo({
   if (reinforced) {
     badges.push({
       label: `✚ HARDENED · ${hardenDeltas.join(' · ')}`,
-      color: '#ffaa00',
+      color: 'rgb(var(--color-warn))',
       title: 'This host tightened up after a breach. It decays back over time.',
     });
   }
@@ -2002,7 +2002,7 @@ function ServerInfo({
   if (rivalHere) {
     badges.push({
       label: `⚠ RIVAL · ${rivalHere.handle}`,
-      color: '#ffaa00',
+      color: 'rgb(var(--color-warn))',
       title: `${rivalHere.handle} is racing you to a contract. Route through here and they clock you — the trace runs ${Math.round(AgentEngine.TIPOFF_PER_HOP * 100)}% hotter.`,
     });
   } else if (neutralHere) {
@@ -2118,7 +2118,7 @@ function DefChip({
   level?: number;
   danger?: boolean;
 }) {
-  const color = on ? (danger ? '#ff3355' : '#33ff99') : '#74857b';
+  const color = on ? (danger ? '#ff3355' : 'rgb(var(--color-primary))') : 'rgb(var(--color-muted))';
   return (
     <span style={{ color }} className="tracking-widest">
       {on ? '●' : '○'} {label}
@@ -2264,7 +2264,7 @@ function RouteSummary({
         )}
         {tipped.length > 0 && (
           <span
-            className="ml-2 text-[#ffaa00]"
+            className="ml-2 text-warn"
             title={`You're bouncing through ${tipped.length} node${tipped.length === 1 ? '' : 's'} held by a rival racing you. They'll make you on the way past.`}
           >
             ⚠ MADE ×{coverMult.toFixed(2)}
@@ -2288,7 +2288,7 @@ function RouteSummary({
           (coldJob ? (
             <span
               title={`Your rig is reconstructing an image of this host — ${coldJobRemaining}t left. No trace; a better scanner reconstructs faster and deeper.`}
-              className="px-3 py-1 text-[11px] tracking-[0.3em] uppercase border border-border-hot text-[#ffb020]"
+              className="px-3 py-1 text-[11px] tracking-[0.3em] uppercase border border-border-hot text-trace-warm"
             >
               [ RECON {coldJobRemaining}t ]
             </span>
@@ -2336,7 +2336,7 @@ function RouteSummary({
           {ArchetypeEngine.reconLineAt(target, confidence)}
         </span>
         {intelTminus != null && (
-          <span className="text-[#e0a020] ml-1" title="Phished credentials rotate — use them before they go cold">
+          <span className="text-vance ml-1" title="Phished credentials rotate — use them before they go cold">
             · intel ~{intelTminus}t
           </span>
         )}

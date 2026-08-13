@@ -15,11 +15,11 @@
 export type MeterTone = 'primary' | 'accent' | 'warn' | 'danger' | 'muted';
 
 const TONE_HEX: Record<MeterTone, string> = {
-  primary: '#33ff99',
-  accent: '#00c8ff',
-  warn: '#ffb020',
-  danger: '#ff2d55',
-  muted: '#74857b',
+  primary: 'rgb(var(--color-primary))',
+  accent: 'rgb(var(--color-accent))',
+  warn: 'rgb(var(--color-trace-warm))',
+  danger: 'rgb(var(--color-danger))',
+  muted: 'rgb(var(--color-muted))',
 };
 
 interface SegmentMeterProps {
@@ -93,7 +93,7 @@ export function SegmentMeter({
               background: on ? hex : 'transparent',
               // Unlit notches keep a hairline so the scale is always readable —
               // "2 of 5" must be legible, not just "2".
-              boxShadow: on ? undefined : 'inset 0 0 0 1px #232b38',
+              boxShadow: on ? undefined : 'inset 0 0 0 1px rgb(var(--color-border))',
             }}
           />
         );

@@ -961,7 +961,7 @@ export function AccessTerminal() {
         <span className="ml-auto flex items-center gap-1">
           {monitorView.dwelling ? (
             <span
-              className={onWatchedScreen ? 'text-danger glitch' : 'text-[#ffaa00]'}
+              className={onWatchedScreen ? 'text-danger glitch' : 'text-warn'}
               title="Rotating system monitor — it dwells on one screen at a time. Act on the watched screen while it dwells and it spikes your trace."
             >
               ◉ MONITOR ▸ {watchedScreen?.label}
@@ -1139,7 +1139,7 @@ export function AccessTerminal() {
                             : ' ✓ matches contract')}
                       </span>
                     ) : (
-                      <span className="text-[#e0a020]">
+                      <span className="text-vance">
                         {f.isEasterEgg
                           ? '✶ no record subject — this is something else entirely'
                           : '(no record subject)'}
@@ -1273,7 +1273,7 @@ export function AccessTerminal() {
               target.logs
                 .filter((l) => !l.deleted)
                 .map((l) => (
-                  <div key={l.id} className={l.player ? 'text-[#e0a020]' : 'text-muted'}>
+                  <div key={l.id} className={l.player ? 'text-vance' : 'text-muted'}>
                     {l.player ? '⚠ ' : '  '}
                     {l.action} — logged as {l.sourceIp}
                     {l.player ? ' (your ghost hop)' : ''}
@@ -1314,7 +1314,7 @@ const SHELL_TONE: Record<string, string> = {
   accent: 'text-accent',
   primary: 'text-primary',
   danger: 'text-danger',
-  egg: 'text-[#e0a020]',
+  egg: 'text-vance',
 };
 
 /**

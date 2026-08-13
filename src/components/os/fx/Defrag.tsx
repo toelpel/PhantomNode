@@ -76,7 +76,7 @@ export function Defrag({ durationMs }: { durationMs: number }) {
     <div
       className="fixed inset-0 z-[26000] pointer-events-none flex items-center justify-center font-mono"
       aria-hidden
-      style={{ background: 'rgba(7, 9, 12, 0.94)', animation: 'fade-in 0.3s ease forwards' }}
+      style={{ background: 'rgb(var(--color-background) / 0.94)', animation: 'fade-in 0.3s ease forwards' }}
     >
       <div className="border border-border bg-surface p-4 elev-raised max-w-[92vw]">
         <div className="flex items-baseline justify-between mb-3 type-micro tracking-[0.3em]">

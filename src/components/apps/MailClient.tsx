@@ -10,8 +10,8 @@ const isEmblemFaction = (f: Faction): f is 'helix' | 'vance' =>
   f === 'helix' || f === 'vance';
 
 const FACTION_COLOR: Record<Faction, string> = {
-  helix: 'text-[#00c8ff]',
-  vance: 'text-[#e0a020]',
+  helix: 'text-helix',
+  vance: 'text-vance',
   independent: 'text-primary',
   neutral: 'text-muted',
 };
@@ -182,7 +182,7 @@ export function MailClient() {
         </div>
 
         {folder === 'inbox' && awaitingCount > 0 && (
-          <div className="px-1 mb-1 text-[10px] text-[#e0a020] tracking-widest animate-pulse">
+          <div className="px-1 mb-1 text-[10px] text-vance tracking-widest animate-pulse">
             ⌧ {awaitingCount} AWAITING REPLY
           </div>
         )}
@@ -220,7 +220,7 @@ export function MailClient() {
                     m.id === selected?.id
                       ? 'border-primary bg-background text-primary'
                       : needsReply
-                        ? 'border-[#e0a020] text-[#e0a020] hover:text-primary'
+                        ? 'border-vance text-vance hover:text-primary'
                         : m.read
                           ? 'border-transparent text-muted hover:text-primary'
                           : 'border-accent text-accent hover:text-primary',
@@ -231,7 +231,7 @@ export function MailClient() {
                       {m.outgoing ? `→ ${m.to ?? '?'}` : m.from}
                     </span>
                     {needsReply && (
-                      <span className="text-[8px] tracking-[0.2em] text-[#e0a020]">
+                      <span className="text-[8px] tracking-[0.2em] text-vance">
                         REPLY
                       </span>
                     )}
@@ -275,7 +275,7 @@ export function MailClient() {
                       type="button"
                       onClick={handleReply}
                       title="Reply with payload"
-                      className="text-[10px] tracking-[0.15em] px-1.5 py-0.5 border border-[#e0a020] text-[#e0a020] hover:bg-[#e0a020] hover:text-background transition-colors"
+                      className="text-[10px] tracking-[0.15em] px-1.5 py-0.5 border border-vance text-vance hover:bg-vance hover:text-background transition-colors"
                     >
                       REPLY ✉
                     </button>
@@ -345,7 +345,7 @@ export function MailClient() {
                 </div>
               )}
               {selected.attachmentBoard && (
-                <div className="text-[10px] text-[#e0a020] mt-1">
+                <div className="text-[10px] text-vance mt-1">
                   ⌂ hardware attached: PHANTOM DEBUG BOARD
                   <span className="text-muted"> — installed itself</span>
                 </div>
@@ -395,9 +395,9 @@ function ReplyCompose({
 }) {
   const replySubject = `RE: ${requestSubject.replace(/^\[AWAITING PAYLOAD\] /, '')}`;
   return (
-    <div className="border border-[#e0a020] bg-background p-2 mt-2">
+    <div className="border border-vance bg-background p-2 mt-2">
       <div className="flex items-center justify-between border-b border-border pb-1 mb-2">
-        <span className="text-[10px] tracking-[0.2em] text-[#e0a020]">
+        <span className="text-[10px] tracking-[0.2em] text-vance">
           COMPOSE REPLY
         </span>
         <span className="text-[10px] text-muted">to: {to}</span>
@@ -423,7 +423,7 @@ function ReplyCompose({
               className={[
                 'block w-full text-left px-1.5 py-1 border-l-2 transition-colors',
                 a.id === pickedAssetId
-                  ? 'border-[#e0a020] bg-background text-[#e0a020]'
+                  ? 'border-vance bg-background text-vance'
                   : 'border-transparent text-muted hover:text-accent',
               ].join(' ')}
             >
@@ -453,7 +453,7 @@ function ReplyCompose({
           type="button"
           onClick={onSend}
           disabled={!pickedAssetId}
-          className="text-[10px] tracking-[0.15em] px-2 py-0.5 border border-[#e0a020] text-[#e0a020] hover:bg-[#e0a020] hover:text-background disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-[#e0a020]"
+          className="text-[10px] tracking-[0.15em] px-2 py-0.5 border border-vance text-vance hover:bg-vance hover:text-background disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-vance"
         >
           SEND ▶
         </button>

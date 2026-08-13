@@ -89,7 +89,7 @@ export function MobileBottomNav() {
 }
 
 function MoreGlyph({ active }: { active: boolean }): ReactNode {
-  const color = active ? '#33ff99' : 'currentColor';
+  const color = active ? 'rgb(var(--color-primary))' : 'currentColor';
   return (
     <svg width={20} height={20} viewBox="0 0 24 24" aria-hidden focusable="false">
       <circle cx="5" cy="12" r="2" fill={color} />

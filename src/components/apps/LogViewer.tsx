@@ -184,7 +184,7 @@ export function LogViewer() {
                         type="button"
                         onClick={() => handleOverwrite(server.id, server.name)}
                         title="Overwrite the source instead of deleting — survives an elite pursuer's undelete and pins the blame on a decoy."
-                        className="px-2 py-0.5 border border-[#e0a020] text-[#e0a020] hover:brightness-125 text-[10px] tracking-widest"
+                        className="px-2 py-0.5 border border-vance text-vance hover:brightness-125 text-[10px] tracking-widest"
                       >
                         OVERWRITE
                       </button>

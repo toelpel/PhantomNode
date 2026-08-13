@@ -457,7 +457,7 @@ function initialNpcs(): NpcAgent[] {
     return {
       id: `npc-${i}`,
       handle: NPC_HANDLES[i] ?? `AGENT_${i}`,
-      color: NPC_COLORS[i % NPC_COLORS.length] ?? '#6644cc',
+      color: NPC_COLORS[i % NPC_COLORS.length] ?? 'rgb(var(--color-darknet))',
       currentNodeId: nodeId,
       targetNodeId: neighbour,
       progress: 0,

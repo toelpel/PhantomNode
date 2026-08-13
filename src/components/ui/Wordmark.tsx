@@ -78,7 +78,7 @@ export function Wordmark({
         maxWidth: '100%',
         height: 'auto',
         overflow: 'visible',
-        filter: 'drop-shadow(0 0 6px rgba(51,255,153,0.45))',
+        filter: 'drop-shadow(0 0 6px rgb(var(--color-primary) / 0.45))',
       }}
     >
       {/* chromatic misconvergence — always-on, very subtle */}

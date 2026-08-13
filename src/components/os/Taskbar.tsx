@@ -346,8 +346,8 @@ export function Taskbar() {
         height: 38,
         background:
           'linear-gradient(180deg, #0c0f14 0%, #080a0d 45%, #06080a 100%)',
-        borderTop: '1px solid #232b38',
-        boxShadow: '0 -1px 0 rgba(51,255,153,0.10)',
+        borderTop: '1px solid rgb(var(--color-border))',
+        boxShadow: '0 -1px 0 rgb(var(--color-primary) / 0.10)',
       }}
     >
       <div className="font-display text-primary font-bold text-[13px] tracking-[0.18em] leading-none pr-1">

@@ -83,7 +83,7 @@ const TONE_CLASS: Record<string, string> = {
   accent: 'text-accent',
   primary: 'text-primary',
   danger: 'text-danger',
-  egg: 'text-[#e0a020]',
+  egg: 'text-vance',
 };
 
 interface Entry {
@@ -479,7 +479,7 @@ function ProcMonPulse() {
     <div className="mt-1 border-t border-border/60 pt-1">
       <div className="text-muted">
         {'  ???  ?????     '}
-        <span className={spike ? 'text-danger' : 'text-[#e0a020]'}>
+        <span className={spike ? 'text-danger' : 'text-vance'}>
           {spike ? '31.8' : ' 0.0'}
         </span>
         {'   ?.?  [PHANTOM]'}

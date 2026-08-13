@@ -157,7 +157,7 @@ export function MailView() {
             </div>
           )}
           {selected.attachmentBoard && (
-            <div className="text-[10px] text-[#e0a020] mt-1">
+            <div className="text-[10px] text-vance mt-1">
               ⌂ hardware attached: PHANTOM DEBUG BOARD
               <span className="text-muted"> — installed itself</span>
             </div>

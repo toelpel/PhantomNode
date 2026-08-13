@@ -71,7 +71,7 @@ export function HotkeysOverlay() {
         <div
           className="flex items-center justify-between px-5 h-9 border-b border-border-hot flex-shrink-0"
           style={{
-            background: 'linear-gradient(180deg, #151a21 0%, #0e1116 100%)',
+            background: 'linear-gradient(180deg, rgb(var(--color-surface-raised)) 0%, rgb(var(--color-surface)) 100%)',
           }}
         >
           <span className="font-display text-primary text-[13px] font-semibold tracking-[0.3em] glow-text-green">

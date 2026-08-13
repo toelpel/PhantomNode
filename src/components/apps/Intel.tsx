@@ -15,7 +15,7 @@ import type { RecordKind } from '../../types/identity';
 const FACT_KIND: Record<CapturedFact['kind'], { label: string; color: string }> = {
   login: { label: 'LOGIN', color: 'text-primary' },
   host: { label: 'HOST', color: 'text-accent' },
-  token: { label: 'TOKEN', color: 'text-[#e0a020]' },
+  token: { label: 'TOKEN', color: 'text-vance' },
 };
 
 /**

@@ -79,7 +79,7 @@ function GhostForm({ hostility, size = 150 }: { hostility: number; size?: number
         className="absolute inset-0"
         style={{ transform: `translate(${-split}px, ${split * 0.4}px)`, mixBlendMode: 'screen', opacity: 0.8 }}
       >
-        <Sigil sigil={tint(jittered, 'var(--accent, #00c8ff)')} size={size} />
+        <Sigil sigil={tint(jittered, 'var(--accent, rgb(var(--color-accent)))')} size={size} />
       </div>
       {/* Red channel, offset the other way. */}
       <div

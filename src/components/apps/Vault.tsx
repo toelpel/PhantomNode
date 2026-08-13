@@ -49,9 +49,9 @@ const SHELVES: Array<{
   },
 ];
 const SHELF_ACCENT: Record<'sell' | 'contract' | 'recon', string> = {
-  contract: '#33ff99',
-  recon: '#00c8ff',
-  sell: '#74857b',
+  contract: 'rgb(var(--color-primary))',
+  recon: 'rgb(var(--color-accent))',
+  sell: 'rgb(var(--color-muted))',
 };
 const SHELF_EMPTY: Record<'sell' | 'contract' | 'recon', string> = {
   contract: 'nothing a contract wants right now',
@@ -62,12 +62,12 @@ const SHELF_EMPTY: Record<'sell' | 'contract' | 'recon', string> = {
 const KIND_COLOR: Record<AssetKind, string> = {
   file: 'text-accent',
   record_wipe: 'text-[#aa88ff]',
-  evidence: 'text-[#e0a020]',
+  evidence: 'text-vance',
   transfer: 'text-primary',
   sabotage: 'text-danger',
   trace: 'text-muted',
   cold_dump: 'text-primary',
-  code_card: 'text-[#e0a020]',
+  code_card: 'text-vance',
 };
 
 export function Vault() {
@@ -321,7 +321,7 @@ export function Vault() {
                     ? {
                         borderColor: meta.accent,
                         background: meta.accent,
-                        color: '#07090c',
+                        color: 'rgb(var(--color-background))',
                         fontWeight: 700,
                       }
                     : { borderColor: meta.accent + '88', color: meta.accent }
@@ -332,7 +332,7 @@ export function Vault() {
                   <span
                     className={
                       urgent
-                        ? 'text-[#ffaa00] tabular-nums'
+                        ? 'text-warn tabular-nums'
                         : 'text-muted tabular-nums'
                     }
                     title="SHARD spike — sell before this hits 0"
@@ -432,13 +432,13 @@ export function Vault() {
                   /* A card is not spent and never rotates — there is no action to
                      take here. It works at a card-auth host while you hold it. */
                   <span
-                    className="px-2 py-0.5 border border-[#e0a020] text-[#e0a020] text-[10px] tracking-widest"
+                    className="px-2 py-0.5 border border-vance text-vance text-[10px] tracking-widest"
                     title="Carried, not spent. A host that authenticates by card will challenge one cell; you answer it from this."
                   >
                     CARRIED · {CardEngine.coveragePct(selected.cardCoverage ?? 0)}% LEGIBLE
                   </span>
                 ) : selected.used ? (
-                  <span className="px-2 py-0.5 border border-[#00c8ff] text-accent text-[10px] tracking-widest">
+                  <span className="px-2 py-0.5 border border-accent text-accent text-[10px] tracking-widest">
                     USED
                   </span>
                 ) : (
