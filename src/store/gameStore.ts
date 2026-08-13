@@ -43,6 +43,7 @@ import {
 } from '../engine/Nemesis';
 import { useNemesisStore } from './nemesisStore';
 import { useLegalStore } from './legalStore';
+import { useFinanceStore } from './financeStore';
 import { usePlotStore } from './plotStore';
 import { useIrcStore } from './ircStore';
 import {
@@ -490,6 +491,12 @@ export const useGameStore = create<GameState>((set, get) => ({
     get().tickBounties(nextTick);
     net.tickTracers(nextTick);
     useLegalStore.getState().tickLegal(nextTick);
+    // The gateway's upkeep clock. Deliberately an absolute-deadline machine like
+    // the legal ladder above rather than a `crossed(period)` schedule: a due
+    // tick compared with `>=` cannot be stepped over by a speed change, whereas
+    // a periodic schedule is exactly the shape that silently stops firing at 4×.
+    // A billing cycle is the worst possible place for that bug.
+    useFinanceStore.getState().tickFinance(nextTick);
     usePlotStore.getState().tickPlot(nextTick);
     // Shell-egg map markers retire on their own.
     net.tickMapMark(nextTick);
@@ -1658,6 +1665,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     useCheatStore.getState().reset();
     // A new identity faces no outstanding case, and a fresh, unstarted arc.
     useLegalStore.getState().reset();
+    useFinanceStore.getState().reset();
     usePlotStore.getState().reset();
     // A new identity gets a new world. Rolling the seed is what makes the
     // shelves — and the easter egg each host may carry — differ from the

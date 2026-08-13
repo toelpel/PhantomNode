@@ -3,6 +3,8 @@ import type { AppType } from '../../types/game';
 import { useGameStore } from '../../store/gameStore';
 import { usePlayerStore } from '../../store/playerStore';
 import { useLegalStore } from '../../store/legalStore';
+import { FinanceEngine } from '../../engine/FinanceEngine';
+import { useFinanceStore } from '../../store/financeStore';
 import { LegalEngine } from '../../engine/LegalEngine';
 import { useUIStore } from '../../store/uiStore';
 import { useCheatStore } from '../../store/cheatStore';
@@ -146,6 +148,14 @@ export function Taskbar() {
   const legalStage = useLegalStore((s) => s.stage);
   const raidAtTick = useLegalStore((s) => s.raidAtTick);
   const nowTick = useGameStore((s) => s.clock.tick);
+  // Upkeep is derived from live hardware rather than stored, so buying a card
+  // moves the readout on the same frame the purchase lands.
+  const hardware = usePlayerStore((s) => s.hardware);
+  const upkeep = FinanceEngine.upkeepFor(hardware);
+  const arrears = useFinanceStore((s) => s.arrears);
+  const dueTick = useFinanceStore((s) => s.dueTick);
+  const ticksToBill = FinanceEngine.ticksUntilDue(nowTick, dueTick);
+  const billDueSoon = dueTick > 0 && FinanceEngine.isInWarnWindow(nowTick, dueTick);
   const proximity = LegalEngine.proximityFor({
     stage: legalStage,
     ticksToRaid: raidAtTick === null ? null : Math.max(0, raidAtTick - nowTick),
@@ -532,6 +542,25 @@ export function Taskbar() {
             title={`Gateway motion sensor — how close they are to the machine itself. ${LegalEngine.PROXIMITY_LABEL[proximity]}.`}
           />
         )}
+        {/* What the rig costs to run, and how long until it is taken. Sits
+            before HEAT because it is a deadline rather than an ambient level,
+            and the cluster is ordered by urgency. Clickable: the invoice mail
+            says it can be settled from here, so it has to be true. */}
+        <Stat
+          label="RENT"
+          value={
+            arrears > 0
+              ? `¢${arrears.toLocaleString()} LATE · ${ticksToBill}t`
+              : `¢${upkeep.toLocaleString()} · ${ticksToBill}t`
+          }
+          tone={arrears > 0 ? 'danger' : billDueSoon ? 'warn' : 'idle'}
+          onClick={() => useFinanceStore.getState().payNow(nowTick)}
+          title={
+            arrears > 0
+              ? `¢${arrears.toLocaleString()} of gateway upkeep is late. Click to settle it — the next charge of ¢${upkeep.toLocaleString()} stays on its own schedule, ${ticksToBill} ticks out.`
+              : `Gateway upkeep — ¢${upkeep.toLocaleString()} per cycle, scaled to the hardware installed. Next charge in ${ticksToBill} ticks. Click to settle early.`
+          }
+        />
         <Stat
           label="HEAT"
           value={Math.round(heat).toString().padStart(2, '0')}
@@ -751,12 +780,15 @@ function Stat({
   tone,
   title,
   className = '',
+  onClick,
 }: {
   label: string;
   value: string;
   tone: 'idle' | 'warn' | 'danger';
   title: string;
   className?: string;
+  /** When present the readout becomes an action — see the RENT stat. */
+  onClick?: () => void;
 }) {
   const toneCls =
     tone === 'danger'
@@ -764,13 +796,30 @@ function Stat({
       : tone === 'warn'
         ? 'text-trace-warm'
         : 'text-text';
-  return (
+  const inner = (
+    <>
+      <span className="type-micro text-muted tracking-[0.16em]">{label}</span>
+      <span className={`text-[11px] ${toneCls} ${className}`}>{value}</span>
+    </>
+  );
+  // Most stats are instruments and stay spans. A stat that can be acted on has
+  // to be a real button, or it is unreachable by keyboard — the shell pass
+  // (Phase 5.13) put focus rings everywhere precisely so this is not optional.
+  return onClick ? (
+    <button
+      type="button"
+      onClick={onClick}
+      className="flex items-baseline gap-1 leading-none tabular-nums hover:brightness-125"
+      title={title}
+    >
+      {inner}
+    </button>
+  ) : (
     <span
       className="flex items-baseline gap-1 leading-none tabular-nums"
       title={title}
     >
-      <span className="type-micro text-muted tracking-[0.16em]">{label}</span>
-      <span className={`text-[11px] ${toneCls} ${className}`}>{value}</span>
+      {inner}
     </span>
   );
 }
