@@ -5,6 +5,7 @@ import { useUIStore } from '../store/uiStore';
 import { useNemesisStore } from '../store/nemesisStore';
 import { useCheatStore } from '../store/cheatStore';
 import { useLegalStore } from '../store/legalStore';
+import { useFinanceStore } from '../store/financeStore';
 import { usePlotStore } from '../store/plotStore';
 import { setPlayerRapSheet } from './FileSystemEngine';
 import { useEggStore } from '../store/eggStore';
@@ -173,6 +174,17 @@ interface SaveBlob {
     transitionTick: number;
     raidAtTick: number | null;
   };
+  /**
+   * The gateway's upkeep clock. Absent on pre-finance saves, which restore with
+   * an unscheduled meter — the first tick schedules the bill forward, so an old
+   * save is never charged for the time before the meter existed and never
+   * arrives instantly overdue.
+   */
+  finance?: {
+    dueTick: number;
+    arrears: number;
+    warned: boolean;
+  };
   /** Season-1 plot state. Absent on pre-plot saves → the arc starts fresh. */
   plot?: {
     started: boolean;
@@ -318,6 +330,10 @@ function snapshot(): SaveBlob {
         transitionTick: l.transitionTick,
         raidAtTick: l.raidAtTick,
       };
+    })(),
+    finance: (() => {
+      const f = useFinanceStore.getState();
+      return { dueTick: f.dueTick, arrears: f.arrears, warned: f.warned };
     })(),
     plot: (() => {
       const p = usePlotStore.getState();
@@ -513,6 +529,15 @@ function restore(blob: AnyBlob): void {
           raidAtTick: lg.raidAtTick,
         }
       : { stage: 'clear', severity: 0, fineAmount: 0, transitionTick: 0, raidAtTick: null },
+  );
+
+  const fin = blob.finance;
+  useFinanceStore.setState(
+    fin
+      ? { dueTick: fin.dueTick, arrears: fin.arrears, warned: fin.warned }
+      : // Pre-finance save: unscheduled, so the next tick schedules the first
+        // bill forward rather than backdating one onto a player who never owed it.
+        { dueTick: 0, arrears: 0, warned: false },
   );
 
   // The Phantom Node arc resumes where it left off. A pre-plot save starts the

@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, afterAll } from 'vitest';
 import { Persistence } from './Persistence';
 import { MemoryStorage } from './storage';
 import { useGameStore } from '../store/gameStore';
+import { useFinanceStore } from '../store/financeStore';
 import { usePlayerStore } from '../store/playerStore';
 import { ColdEngine as ColdEngineForTest } from './ColdEngine';
 import { useNetworkStore } from '../store/networkStore';
@@ -1032,5 +1033,55 @@ describe('Persistence — obituary counters ride the slot', () => {
     usePlayerStore.getState().resetAll();
     expect(Persistence.load(id)).toBe(true);
     expect(usePlayerStore.getState().peopleBurned).toBe(0);
+  });
+});
+
+describe('Persistence — the upkeep clock rides the slot', () => {
+  beforeEach(() => {
+    useMemory();
+    useGameStore.getState().hardReset();
+  });
+
+  it('round-trips the due date, the arrears and the one-shot warning flag', () => {
+    useFinanceStore.setState({ dueTick: 7400, arrears: 930, warned: true });
+    const id = Persistence.createSlot('run');
+    useFinanceStore.getState().reset();
+    Persistence.load(id);
+    expect(useFinanceStore.getState()).toMatchObject({
+      dueTick: 7400,
+      arrears: 930,
+      warned: true,
+    });
+  });
+
+  it('a new identity does not inherit the dead run’s debt', () => {
+    useFinanceStore.setState({ dueTick: 9000, arrears: 5000, warned: true });
+    useGameStore.getState().hardReset();
+    expect(useFinanceStore.getState()).toMatchObject({ dueTick: 0, arrears: 0, warned: false });
+  });
+
+  /**
+   * The rule that keeps an old save from being punished for its age: a pre-
+   * finance blob has no `finance` block, and must restore UNSCHEDULED so the
+   * next tick schedules the first bill forward. Restoring it as "due at tick 0"
+   * would hand a returning player an instant overdue notice for a meter that
+   * did not exist when they saved.
+   */
+  it('a pre-finance save loads unscheduled rather than instantly overdue', () => {
+    const storage = useMemory();
+    useFinanceStore.setState({ dueTick: 4000, arrears: 250, warned: true });
+    const id = Persistence.createSlot('legacy');
+    const key = `phantomnode_slot_v2_${id}`;
+    const blob = JSON.parse(storage.getItem(key)!);
+    delete blob.finance;
+    storage.setItem(key, JSON.stringify(blob));
+
+    useFinanceStore.getState().reset();
+    expect(Persistence.load(id)).toBe(true);
+    expect(useFinanceStore.getState()).toMatchObject({ dueTick: 0, arrears: 0, warned: false });
+
+    // ...and the first tick after the load schedules it forward, not backward.
+    useFinanceStore.getState().tickFinance(12_000);
+    expect(useFinanceStore.getState().dueTick).toBeGreaterThan(12_000);
   });
 });
