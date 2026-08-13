@@ -1,8 +1,9 @@
 import { create } from 'zustand';
 import { FinanceEngine } from '../engine/FinanceEngine';
 import { SoundEngine } from '../engine/SoundEngine';
+import { LoadoutEngine } from '../engine/LoadoutEngine';
 import { useGameStore } from './gameStore';
-import { usePlayerStore } from './playerStore';
+import { usePlayerStore, DEFAULT_HARDWARE } from './playerStore';
 import { useUIStore } from './uiStore';
 
 /**
@@ -19,8 +20,8 @@ import { useUIStore } from './uiStore';
  *
  * Persisted per identity, so a due date cannot be dodged by quitting.
  *
- * Slice #302 records arrears and stops there. What happens when they are left
- * unpaid — repossession — is #303.
+ * A charge that cannot be covered carries as arrears; one cycle of grace
+ * later, creditors take the board apart one part at a time (#303).
  */
 export interface FinanceState {
   /**
@@ -34,11 +35,18 @@ export interface FinanceState {
   arrears: number;
   /** One-shot per cycle, so the warning does not repeat every tick. */
   warned: boolean;
+  /**
+   * Consecutive cycles the debt has stood. Creditors come once it passes
+   * `GRACE_CYCLES` — one bad job is survivable, a pattern is not.
+   */
+  missedCycles: number;
 
   /** Advance the clock to `tick`: schedule, warn, or charge. */
   tickFinance: (tick: number) => void;
   /** Settle the current bill early, plus anything outstanding. Returns success. */
   payNow: (tick: number) => boolean;
+  /** Creditors take one part against the debt. Past grace only. */
+  repossess: () => void;
   /** Wipe the clock (new identity). */
   reset: () => void;
 }
@@ -47,7 +55,34 @@ const CLEAR = {
   dueTick: 0,
   arrears: 0,
   warned: false,
+  missedCycles: 0,
 };
+
+/** Player-facing names for the board's parts, used in the seizure notices. */
+const AXIS_LABEL: Record<keyof import('../types/player').PlayerHardware, string> = {
+  cpuSlots: 'CPU slot',
+  cpuLevel: 'CPU tier',
+  ramGb: 'memory',
+  modemSpeed: 'modem',
+  encryption: 'encryption module',
+  scanner: 'network scanner',
+  sensor: 'traffic monitor',
+  gpu: 'GPU',
+  soundcard: 'sound card',
+  motion: 'motion sensor',
+};
+
+/**
+ * What the yard would take next, named — so the threat in the warning notice is
+ * specific. A risk you can weigh is not the same as a risk you are dealt.
+ */
+export function nextPartLabel(): string {
+  const axis = FinanceEngine.nextRepossessionAxis(
+    usePlayerStore.getState().hardware,
+    DEFAULT_HARDWARE,
+  );
+  return axis === null ? 'nothing — the board is already stock' : AXIS_LABEL[axis];
+}
 
 export const useFinanceStore = create<FinanceState>((set, get) => ({
   ...CLEAR,
@@ -92,29 +127,121 @@ export const useFinanceStore = create<FinanceState>((set, get) => ({
       // it — they cannot even buy in order to sell. Leaving the balance intact
       // keeps the recovery move available, which matters more here than
       // realism.
+      const missed = paid ? 0 : s.missedCycles + 1;
       set({
         dueTick: FinanceEngine.nextDueTick(tick),
         arrears: paid ? 0 : owed,
         warned: false,
+        missedCycles: missed,
       });
 
       if (!paid) {
         SoundEngine.traceWarning();
+        const grace = missed <= FinanceEngine.GRACE_CYCLES;
         useGameStore.getState().addMail({
           from: 'Off-Shore Hosting (billing)',
           subject: `[OVERDUE] ¢${owed.toLocaleString()} unpaid`,
-          body: `The scheduled charge could not be taken — the account did not cover it.\n\nOutstanding: ¢${owed.toLocaleString()}\n\nThe amount carries to the next cycle. We would rather be paid than take the hardware back.`,
+          body: grace
+            ? `The scheduled charge could not be taken — the account did not cover it.\n\nOutstanding: ¢${owed.toLocaleString()}\n\nThe amount carries to the next cycle. Settle it before then. We would rather be paid than take the hardware back — but we will take the hardware back.\n\nNext to go: ${nextPartLabel()}.`
+            : `Second cycle unpaid. Recovery is now with the yard.\n\nOutstanding: ¢${owed.toLocaleString()}\n\nThey take one part per cycle until the account clears, starting with whatever is worth least to you.`,
           read: false,
           faction: 'neutral',
         });
         useUIStore.getState().pushToast({
           kind: 'warning',
-          title: 'PAYMENT MISSED',
-          body: `¢${owed.toLocaleString()} outstanding. It carries to the next cycle.`,
+          title: grace ? 'PAYMENT MISSED' : 'DEFAULT',
+          body: grace
+            ? `¢${owed.toLocaleString()} outstanding. Settle it this cycle or they take ${nextPartLabel()}.`
+            : `¢${owed.toLocaleString()} outstanding. The yard is taking parts.`,
           ttl: 7000,
         });
+
+        // Past grace: they take something. One part per cycle, so a deep hole
+        // is dug out of over several cycles rather than in a single blow — and
+        // the player keeps a machine that still works the whole way down.
+        if (!grace) get().repossess();
       }
     }
+  },
+
+  /**
+   * Creditors take one part and knock its used value off the debt.
+   *
+   * Deliberately NOT routed through the legal ladder: debt is not a crime, and
+   * putting arrears through warned→fined→raid would conflate a yard with the
+   * Federal Cyber-Crimes Unit. The two run independently and can both be live.
+   */
+  repossess: () => {
+    const player = usePlayerStore.getState();
+    const axis = FinanceEngine.nextRepossessionAxis(player.hardware, DEFAULT_HARDWARE);
+    if (axis === null) {
+      // Already stripped to the stock board. They cannot take the machine
+      // itself — a gateway that cannot hack is a fail state, and default is
+      // meant to be a setback. The debt simply stands.
+      return;
+    }
+
+    const before = player.hardware[axis];
+    const next = FinanceEngine.downgraded(player.hardware, axis, DEFAULT_HARDWARE);
+    usePlayerStore.setState({ hardware: next });
+
+    // Value the part by what it costs to buy back, read from the SAME pricing
+    // authority the shop uses — asked after the downgrade, so it is exactly the
+    // price of the level that was taken. One pricing authority, per the resale
+    // lesson in Phase 5.20.
+    const settled = FinanceEngine.settlementFor(
+      usePlayerStore.getState().hardwareUpgradeCost(axis),
+    );
+    const owed = get().arrears;
+    const remaining = Math.max(0, owed - settled);
+    // A part is rarely worth exactly what is owed, and the first version simply
+    // swallowed the difference — a ¢1,320 sound card taken against a ¢570 debt,
+    // with nothing handed back. That is not recovery, it is confiscation, and
+    // the seizure notice already promises otherwise ("credited ¢N / still
+    // outstanding ¢M"). The surplus is returned.
+    //
+    // It does open a distressed-liquidation route — default on purpose to turn
+    // hardware into cash — but at a 45% haircut on a part you then have to
+    // re-buy at full price, that is a bad trade taken deliberately rather than
+    // an exploit. Being able to sell your way out of a hole you dug is the
+    // correct shape for this mechanic.
+    const surplus = Math.max(0, settled - owed);
+    if (surplus > 0) useGameStore.getState().addCredits(surplus);
+    set({ arrears: remaining, missedCycles: remaining === 0 ? 0 : get().missedCycles });
+
+    // A kit that no longer fits the board must be folded down, or the player is
+    // left holding a loadout the machine cannot run. `normalize` already exists
+    // for exactly this and is what dropped instruments when they stopped
+    // taking slots.
+    const p = usePlayerStore.getState();
+    if (p.pendingLoadout) {
+      usePlayerStore.setState({
+        pendingLoadout: LoadoutEngine.normalize(p.pendingLoadout, p.software, p.hardware),
+      });
+    }
+
+    SoundEngine.gatewaySeized();
+    useGameStore.getState().addMail({
+      from: 'Off-Shore Hosting (recovery)',
+      subject: `[SEIZED] ${AXIS_LABEL[axis]} removed from the board`,
+      body:
+        `A recovery agent attended the rack and removed one item against the outstanding balance.\n\n` +
+        `Taken: ${AXIS_LABEL[axis]} (${before} → ${next[axis]})\n` +
+        `Credited: ¢${settled.toLocaleString()}\n` +
+        `Still outstanding: ¢${remaining.toLocaleString()}\n` +
+        (surplus > 0 ? `Returned to you: ¢${surplus.toLocaleString()}\n` : '') +
+        `\nWe sell used, so this clears less than it cost you. Buy it back whenever you like — at the shop price.`,
+      read: false,
+      faction: 'neutral',
+    });
+    useUIStore.getState().pushToast({
+      kind: 'warning',
+      title: 'HARDWARE SEIZED',
+      body:
+        `${AXIS_LABEL[axis]} taken · ¢${settled.toLocaleString()} off the debt · ` +
+        (surplus > 0 ? `¢${surplus.toLocaleString()} returned.` : `¢${remaining.toLocaleString()} left.`),
+      ttl: 8000,
+    });
   },
 
   /**

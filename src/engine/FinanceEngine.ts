@@ -61,9 +61,38 @@ export const AXIS_WEIGHT: Record<keyof PlayerHardware, number> = {
 /** Every axis name, for exhaustive iteration by callers and tests. */
 export const HARDWARE_AXES = Object.keys(AXIS_WEIGHT) as (keyof PlayerHardware)[];
 
+/**
+ * The order creditors work through, least load-bearing FIRST.
+ *
+ * A bailiff takes the television before the tools. Cosmetic and instrument
+ * axes go first (the sound card gates nothing but the music, ADR-0001; the
+ * motion sensor and the traffic monitor gate information, never effect), then
+ * the modifiers, and only at the end the compute that decides what you can run
+ * at all. That ordering does three things at once: it makes an early default
+ * survivable, it makes a late one genuinely frightening, and it means the
+ * player can be shown exactly what goes next — the risk is weighed, not drawn.
+ *
+ * Deliberately a fixed list rather than "most valuable first". Creditors
+ * maximising their recovery would open by taking the CPU, which is both the
+ * least legible and the fastest way to strand somebody mid-career.
+ */
+export const REPOSSESSION_ORDER: (keyof PlayerHardware)[] = [
+  'soundcard',
+  'motion',
+  'sensor',
+  'scanner',
+  'encryption',
+  'gpu',
+  'modemSpeed',
+  'ramGb',
+  'cpuLevel',
+  'cpuSlots',
+];
+
 export const FinanceEngine = {
   AXIS_WEIGHT,
   HARDWARE_AXES,
+  REPOSSESSION_ORDER,
 
   /**
    * Ticks between bills. Long on purpose: a long cycle with a big number reads
@@ -127,4 +156,64 @@ export const FinanceEngine = {
   ticksUntilDue(tick: number, dueTick: number): number {
     return Math.max(0, dueTick - tick);
   },
+
+  // ── Default (#303) ──────────────────────────────────────────────────────
+
+  /**
+   * Billing cycles a debt may stand before creditors come. One full cycle of
+   * grace: a single bad job is survivable, a pattern is not.
+   */
+  GRACE_CYCLES: 1,
+
+  /**
+   * What a repossessed part settles, as a fraction of what it costs to buy
+   * back. Creditors sell used, so defaulting is a poor way to clear a debt —
+   * but it does clear some of it, which is what stops default from being pure
+   * subtraction and "never borrow" from being the only correct play.
+   */
+  RESALE_FRACTION: 0.55,
+
+  /**
+   * The next axis creditors would take, or `null` once the board is already
+   * stripped to `floor` — the stock gateway. They never strip past it: a
+   * machine that cannot hack is a fail state, and default is meant to be a
+   * setback.
+   *
+   * The floor is passed in rather than imported so this stays store-free; the
+   * caller supplies the same DEFAULT_HARDWARE the game boots with, keeping one
+   * authority for what a stock board is.
+   */
+  nextRepossessionAxis(
+    hw: PlayerHardware,
+    floor: PlayerHardware,
+  ): keyof PlayerHardware | null {
+    for (const axis of REPOSSESSION_ORDER) {
+      if (hw[axis] > floor[axis]) return axis;
+    }
+    return null;
+  },
+
+  /**
+   * The board after one level is taken. RAM halves because that is how it is
+   * bought (the cost curve counts doublings), everything else steps down by
+   * one. Never below the floor. Pure — returns a new object.
+   */
+  downgraded(
+    hw: PlayerHardware,
+    axis: keyof PlayerHardware,
+    floor: PlayerHardware,
+  ): PlayerHardware {
+    const next = { ...hw };
+    next[axis] =
+      axis === 'ramGb'
+        ? Math.max(floor.ramGb, Math.floor(hw.ramGb / 2))
+        : Math.max(floor[axis], hw[axis] - 1);
+    return next;
+  },
+
+  /** What taking a part worth `rebuyCost` knocks off the debt. */
+  settlementFor(rebuyCost: number): number {
+    return Math.max(0, Math.round(rebuyCost * this.RESALE_FRACTION));
+  },
 };
+

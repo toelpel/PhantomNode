@@ -4,7 +4,7 @@ import { useGameStore } from '../../store/gameStore';
 import { usePlayerStore } from '../../store/playerStore';
 import { useLegalStore } from '../../store/legalStore';
 import { FinanceEngine } from '../../engine/FinanceEngine';
-import { useFinanceStore } from '../../store/financeStore';
+import { useFinanceStore, nextPartLabel } from '../../store/financeStore';
 import { LegalEngine } from '../../engine/LegalEngine';
 import { useUIStore } from '../../store/uiStore';
 import { useCheatStore } from '../../store/cheatStore';
@@ -156,6 +156,9 @@ export function Taskbar() {
   const dueTick = useFinanceStore((s) => s.dueTick);
   const ticksToBill = FinanceEngine.ticksUntilDue(nowTick, dueTick);
   const billDueSoon = dueTick > 0 && FinanceEngine.isInWarnWindow(nowTick, dueTick);
+  // Named, not implied: the threat has to be specific to be weighable, and the
+  // taskbar is where a player looks before the mail is.
+  const nextPartAtRisk = arrears > 0 ? nextPartLabel() : '';
   const proximity = LegalEngine.proximityFor({
     stage: legalStage,
     ticksToRaid: raidAtTick === null ? null : Math.max(0, raidAtTick - nowTick),
@@ -557,7 +560,7 @@ export function Taskbar() {
           onClick={() => useFinanceStore.getState().payNow(nowTick)}
           title={
             arrears > 0
-              ? `¢${arrears.toLocaleString()} of gateway upkeep is late. Click to settle it — the next charge of ¢${upkeep.toLocaleString()} stays on its own schedule, ${ticksToBill} ticks out.`
+              ? `¢${arrears.toLocaleString()} of gateway upkeep is late. Click to settle it — the next charge of ¢${upkeep.toLocaleString()} stays on its own schedule, ${ticksToBill} ticks out.\n\nLeft standing, the yard takes ${nextPartAtRisk} off the board.`
               : `Gateway upkeep — ¢${upkeep.toLocaleString()} per cycle, scaled to the hardware installed. Next charge in ${ticksToBill} ticks. Click to settle early.`
           }
         />

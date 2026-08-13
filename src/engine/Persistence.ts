@@ -184,6 +184,8 @@ interface SaveBlob {
     dueTick: number;
     arrears: number;
     warned: boolean;
+    /** Absent on slice-1 saves → reads as zero, i.e. full grace restored. */
+    missedCycles?: number;
   };
   /** Season-1 plot state. Absent on pre-plot saves → the arc starts fresh. */
   plot?: {
@@ -333,7 +335,7 @@ function snapshot(): SaveBlob {
     })(),
     finance: (() => {
       const f = useFinanceStore.getState();
-      return { dueTick: f.dueTick, arrears: f.arrears, warned: f.warned };
+      return { dueTick: f.dueTick, arrears: f.arrears, warned: f.warned, missedCycles: f.missedCycles };
     })(),
     plot: (() => {
       const p = usePlotStore.getState();
@@ -534,10 +536,17 @@ function restore(blob: AnyBlob): void {
   const fin = blob.finance;
   useFinanceStore.setState(
     fin
-      ? { dueTick: fin.dueTick, arrears: fin.arrears, warned: fin.warned }
+      ? {
+          dueTick: fin.dueTick,
+          arrears: fin.arrears,
+          warned: fin.warned,
+          // A slice-1 save has no counter; restoring it as 0 hands the player
+          // their grace back rather than seizing a part on the next bill.
+          missedCycles: fin.missedCycles ?? 0,
+        }
       : // Pre-finance save: unscheduled, so the next tick schedules the first
         // bill forward rather than backdating one onto a player who never owed it.
-        { dueTick: 0, arrears: 0, warned: false },
+        { dueTick: 0, arrears: 0, warned: false, missedCycles: 0 },
   );
 
   // The Phantom Node arc resumes where it left off. A pre-plot save starts the
