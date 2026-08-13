@@ -20,7 +20,7 @@ interface AppHeaderProps {
 
 export function AppHeader({ title, meta, children }: AppHeaderProps) {
   return (
-    <div className="flex items-center justify-between gap-3 border-b border-border pb-2 mb-2 flex-shrink-0">
+    <div className="flex items-center justify-between gap-3 border-b border-border pb-2 mb-2 shrink-0">
       <div className="flex items-baseline gap-3 min-w-0">
         <span className="font-display text-primary text-[13px] font-semibold tracking-[0.2em] uppercase whitespace-nowrap">
           {title}
@@ -32,7 +32,7 @@ export function AppHeader({ title, meta, children }: AppHeaderProps) {
         )}
       </div>
       {children && (
-        <div className="flex items-center gap-1 flex-shrink-0">{children}</div>
+        <div className="flex items-center gap-1 shrink-0">{children}</div>
       )}
     </div>
   );

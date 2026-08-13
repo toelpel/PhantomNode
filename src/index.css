@@ -1,8 +1,44 @@
 @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Space+Grotesk:wght@400;500;600;700&display=swap');
 
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+@import 'tailwindcss';
+
+/* The theme still lives in tailwind.config.ts rather than in a `@theme` block,
+   deliberately (#299). The colour scale there is written as
+   `rgb(var(--color-x) / <alpha-value>)`, which v4 honours on this path: it
+   resolves the placeholder and composes opacity modifiers through color-mix,
+   so all 205 `/60`-style modifiers and all 195 direct `rgb(var(--color-x))`
+   consumers keep working untouched — as does the `hack the planet` egg, which
+   overrides those variables as channel triplets.
+
+   Porting to `@theme` would mean rewriting every one of those, and buys
+   nothing today: the runtime override the triplets were designed for is not
+   used anywhere. Worth doing on its own terms one day, not as migration
+   collateral. */
+@config '../tailwind.config.ts';
+
+/* v4 expresses the type scale's line-heights as unitless RATIOS where v3 used
+   absolute lengths, and the two inherit differently: a length passes down
+   unchanged, a ratio is re-multiplied by each child's own font-size. This
+   shell nests 352 arbitrary `text-[Npx]` inside elements carrying a named
+   size, so under v4 every one of those children silently recomputed its
+   leading — a 13px span inside a `text-xs` row went 16px → 17.33px. Measured
+   across one screen: 120 elements moved, 85 of them because of this.
+
+   Restoring the scale as lengths is the whole fix. It is not nostalgia: the
+   density of these rows is a design position (§7, "information density is the
+   aesthetic"), and a leading that changes with nesting depth is not a scale.
+   Values are v3's verbatim. */
+@theme {
+  --text-xs--line-height: 1rem;
+  --text-sm--line-height: 1.25rem;
+  --text-base--line-height: 1.5rem;
+  --text-lg--line-height: 1.75rem;
+  --text-xl--line-height: 1.75rem;
+  --text-2xl--line-height: 2rem;
+  --text-3xl--line-height: 2.25rem;
+  --text-4xl--line-height: 2.5rem;
+  --text-5xl--line-height: 1;
+}
 
 :root {
   /* GHOST TERMINAL palette — the single green is split into a luminance ramp

@@ -73,7 +73,7 @@ function FactsTab({
         value={q}
         onChange={(e) => setQ(e.target.value)}
         placeholder="search host / value…"
-        className="mb-2 w-full bg-background border border-border px-2 py-1 text-[11px] text-text placeholder:text-muted/60 outline-none focus:border-primary"
+        className="mb-2 w-full bg-background border border-border px-2 py-1 text-[11px] text-text placeholder:text-muted/60 outline-hidden focus:border-primary"
       />
       {[...byServer.entries()].map(([serverId, list]) => {
         const cred = credFor(serverId);
@@ -348,7 +348,7 @@ export function Intel() {
               value={q}
               onChange={(e) => setQ(e.target.value)}
               placeholder="search name / host…"
-              className="mb-1 w-full bg-background border border-border px-2 py-1 text-[11px] text-text placeholder:text-muted/60 outline-none focus:border-primary"
+              className="mb-1 w-full bg-background border border-border px-2 py-1 text-[11px] text-text placeholder:text-muted/60 outline-hidden focus:border-primary"
             />
             <div className="flex gap-0.5 mb-2">
               {([null, ...RECORD_KINDS] as const).map((k) => (

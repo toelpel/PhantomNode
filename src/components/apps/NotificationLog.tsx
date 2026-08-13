@@ -92,7 +92,7 @@ export function NotificationLog() {
               >
                 {/* Tone rail — same 2px colour bar the toast wears. */}
                 <div
-                  className="w-[2px] flex-shrink-0 self-stretch"
+                  className="w-[2px] shrink-0 self-stretch"
                   style={{ background: tone.rail }}
                   aria-hidden
                 />

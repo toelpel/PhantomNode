@@ -132,7 +132,7 @@ export function DebugHooks() {
           height={5}
           lit={found.length > 0}
         />
-        <span className="type-micro text-muted tabular-nums flex-shrink-0 w-8 text-right">
+        <span className="type-micro text-muted tabular-nums shrink-0 w-8 text-right">
           {pct}%
         </span>
       </div>

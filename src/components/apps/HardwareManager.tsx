@@ -250,7 +250,7 @@ export function HardwareManager() {
         })}
       </div>
 
-      <div className="border-t border-border pt-2 text-[10px] text-muted flex-shrink-0">
+      <div className="border-t border-border pt-2 text-[10px] text-muted shrink-0">
         <div className="text-primary tracking-widest mb-1">PERFORMANCE</div>
         <div className="flex justify-between">
           <span>Compute budget</span>

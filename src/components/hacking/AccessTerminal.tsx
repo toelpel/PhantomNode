@@ -1423,7 +1423,7 @@ function RemoteShell({
                 cycle(e.shiftKey); // Shift+Tab cycles backward
               } else if (e.key === 'Enter') submit();
             }}
-            className="flex-1 bg-transparent outline-none text-primary ml-1"
+            className="flex-1 bg-transparent outline-hidden text-primary ml-1"
           />
         </div>
       </div>

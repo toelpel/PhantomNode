@@ -25,7 +25,7 @@ export function NewsTicker() {
       {/* Feed tag — anchors the strip so the marquee reads as a wire service
           rather than as text sliding off the edge of the screen. */}
       <div
-        className="flex-shrink-0 flex items-center px-2 type-micro tracking-[0.24em] text-background bg-primary-dim select-none"
+        className="shrink-0 flex items-center px-2 type-micro tracking-[0.24em] text-background bg-primary-dim select-none"
         aria-hidden
       >
         WIRE

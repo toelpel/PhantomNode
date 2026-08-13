@@ -255,7 +255,7 @@ export function IRC() {
             autoCorrect="off"
             enterKeyHint="send"
             placeholder="type a message…"
-            className="flex-1 min-w-0 bg-transparent border border-border px-2 py-1 text-primary text-xs outline-none focus:border-primary placeholder:text-muted/50"
+            className="flex-1 min-w-0 bg-transparent border border-border px-2 py-1 text-primary text-xs outline-hidden focus:border-primary placeholder:text-muted/50"
             maxLength={240}
           />
           <button

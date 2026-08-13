@@ -69,7 +69,7 @@ export function HotkeysOverlay() {
         onClick={(e) => e.stopPropagation()}
       >
         <div
-          className="flex items-center justify-between px-5 h-9 border-b border-border-hot flex-shrink-0"
+          className="flex items-center justify-between px-5 h-9 border-b border-border-hot shrink-0"
           style={{
             background: 'linear-gradient(180deg, rgb(var(--color-surface-raised)) 0%, rgb(var(--color-surface)) 100%)',
           }}
@@ -102,7 +102,7 @@ export function HotkeysOverlay() {
                     {/* min-w + shrink-0 instead of a fixed 80px grid column:
                         the longest key filled that column exactly, so its
                         description touched it with a 0px gutter. */}
-                    <kbd className="type-micro text-accent tracking-widest border border-accent/30 bg-accent/5 px-1.5 py-0.5 min-w-[74px] text-center flex-shrink-0">
+                    <kbd className="type-micro text-accent tracking-widest border border-accent/30 bg-accent/5 px-1.5 py-0.5 min-w-[74px] text-center shrink-0">
                       {k}
                     </kbd>
                     <span className="text-[11px] text-muted leading-snug">
@@ -138,7 +138,7 @@ export function HotkeysOverlay() {
                 key={i}
                 className="text-[11px] text-muted leading-relaxed mb-1 flex gap-2"
               >
-                <span className="text-primary-dim flex-shrink-0">›</span>
+                <span className="text-primary-dim shrink-0">›</span>
                 <span>{t}</span>
               </div>
             ))}
