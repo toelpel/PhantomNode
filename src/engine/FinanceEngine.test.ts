@@ -250,3 +250,131 @@ describe('FinanceEngine — borrowing', () => {
     expect(Number.isInteger(FinanceEngine.interestFor(7_777))).toBe(true);
   });
 });
+
+describe('FinanceEngine — quoting the running cost before the purchase', () => {
+  const CAPS: Record<keyof PlayerHardware, number> = {
+    cpuSlots: 12, cpuLevel: 8, ramGb: 256, modemSpeed: 8, encryption: 8,
+    scanner: 5, sensor: 4, gpu: 6, soundcard: 4, motion: 3,
+  };
+
+  it('mirrors the downgrade: one step up, capped, without mutating the board', () => {
+    const hw = { ...BARE, gpu: 2 };
+    const before = JSON.stringify(hw);
+    expect(FinanceEngine.upgraded(hw, 'gpu', CAPS).gpu).toBe(3);
+    expect(JSON.stringify(hw)).toBe(before);
+  });
+
+  it('doubles memory rather than incrementing it, because that is how it is bought', () => {
+    expect(FinanceEngine.upgraded({ ...BARE, ramGb: 8 }, 'ramGb', CAPS).ramGb).toBe(16);
+  });
+
+  it('never quotes past the cap', () => {
+    const maxed = { ...BARE, gpu: CAPS.gpu, ramGb: CAPS.ramGb };
+    expect(FinanceEngine.upgraded(maxed, 'gpu', CAPS).gpu).toBe(CAPS.gpu);
+    expect(FinanceEngine.upgraded(maxed, 'ramGb', CAPS).ramGb).toBe(CAPS.ramGb);
+    // Nothing left to buy means nothing more to pay.
+    expect(FinanceEngine.upkeepDeltaFor(maxed, 'gpu', CAPS)).toBe(0);
+  });
+
+  it('quotes a positive rise for every axis that still has room', () => {
+    // Quoted against a STOCK board rather than an empty one: memory doubles,
+    // and doubling from zero is zero. The engine mirrors that deliberately —
+    // `upgradeHardware` doubles too, so "fixing" it here would make the quote
+    // disagree with what the purchase actually does, which is worse than an
+    // unreachable edge case. The game never ships a 0 GB board.
+    const stock = { ...BARE, cpuSlots: 2, cpuLevel: 1, ramGb: 4, modemSpeed: 1, encryption: 1, scanner: 1 };
+    for (const axis of HARDWARE_AXES) {
+      expect(FinanceEngine.upkeepDeltaFor(stock, axis, CAPS)).toBeGreaterThan(0);
+    }
+  });
+
+  /**
+   * The reason the delta is DIFFERENCED rather than read off the weight table:
+   * memory doubles, so buying a level adds `current × weight`, not `weight`.
+   * A quote taken from the weight would be wrong for exactly the axis whose
+   * numbers are biggest — and wrong in the player's favour, which is worse.
+   */
+  it('is right for memory, where the weight is not the delta', () => {
+    const hw = { ...BARE, ramGb: 32 };
+    const naive = FinanceEngine.AXIS_WEIGHT.ramGb;
+    const real = FinanceEngine.upkeepDeltaFor(hw, 'ramGb', CAPS);
+    expect(real).toBeGreaterThan(naive);
+    // 32 → 64 GB adds 32 GB of weight.
+    expect(real).toBe(
+      FinanceEngine.upkeepFor({ ...hw, ramGb: 64 }) - FinanceEngine.upkeepFor(hw),
+    );
+  });
+
+  it('what the quote promises is what the bill charges', () => {
+    // The whole point: buy the part, and the bill rises by exactly the quote.
+    const hw = { ...BARE, cpuLevel: 2 };
+    const quoted = FinanceEngine.upkeepDeltaFor(hw, 'cpuLevel', CAPS);
+    const after = FinanceEngine.upgraded(hw, 'cpuLevel', CAPS);
+    expect(FinanceEngine.upkeepFor(after)).toBe(FinanceEngine.upkeepFor(hw) + quoted);
+  });
+
+  it('attributes each axis a share of the bill that grows with its level', () => {
+    expect(FinanceEngine.upkeepShareFor(BARE, 'gpu')).toBe(0);
+    expect(FinanceEngine.upkeepShareFor({ ...BARE, gpu: 3 }, 'gpu')).toBeGreaterThan(
+      FinanceEngine.upkeepShareFor({ ...BARE, gpu: 1 }, 'gpu'),
+    );
+  });
+});
+
+describe('FinanceEngine — paying ahead', () => {
+  const P = FinanceEngine.BILLING_PERIOD_TICKS;
+
+  it('counts nothing as prepaid during an ordinary cycle', () => {
+    expect(FinanceEngine.cyclesPrepaid(0, P)).toBe(0);
+    expect(FinanceEngine.cyclesPrepaid(P - 200, P)).toBe(0);
+  });
+
+  it('counts a banked cycle once the due date is more than one period out', () => {
+    expect(FinanceEngine.cyclesPrepaid(0, P + 1)).toBe(1);
+    expect(FinanceEngine.cyclesPrepaid(0, 2 * P)).toBe(1);
+    expect(FinanceEngine.cyclesPrepaid(0, 3 * P)).toBe(2);
+  });
+
+  it('never reports a negative balance of time', () => {
+    expect(FinanceEngine.cyclesPrepaid(9_000, 4_000)).toBe(0);
+    expect(FinanceEngine.cyclesPrepaid(4_000, 4_000)).toBe(0);
+  });
+
+  /**
+   * The bug this whole change exists for: settling at 3,800 of a 4,000 cycle
+   * used to reset the clock to `now + 4,000` and burn the 200 ticks already
+   * paid for. Extending from the DUE DATE keeps them.
+   */
+  it('adds a full cycle to the time already held rather than restarting it', () => {
+    const due = 4_000;
+    const payAt = 3_800;
+    const extended = FinanceEngine.extendedDueTick(due);
+    expect(extended).toBe(8_000);
+    // Strictly better than the old behaviour, by exactly the time not burned.
+    expect(FinanceEngine.ticksUntilDue(payAt, extended)).toBe(
+      FinanceEngine.ticksUntilDue(payAt, FinanceEngine.nextDueTick(payAt)) + (due - payAt),
+    );
+  });
+
+  it('is never worse to pay early than to pay late', () => {
+    // For any moment inside the cycle, the coverage bought is the same length.
+    const due = 4_000;
+    for (const payAt of [0, 1_000, 2_500, 3_999]) {
+      expect(FinanceEngine.extendedDueTick(due) - due).toBe(FinanceEngine.BILLING_PERIOD_TICKS);
+      expect(FinanceEngine.ticksUntilDue(payAt, FinanceEngine.extendedDueTick(due))).toBe(
+        due - payAt + FinanceEngine.BILLING_PERIOD_TICKS,
+      );
+    }
+  });
+
+  it('caps how far ahead the clock can be bought', () => {
+    let due = P;
+    for (let i = 0; i < FinanceEngine.MAX_PREPAID_CYCLES; i++) {
+      expect(FinanceEngine.canPrepay(0, due)).toBe(true);
+      due = FinanceEngine.extendedDueTick(due);
+    }
+    // Buying cheap cycles now and running an expensive board on them later is
+    // the arbitrage the cap exists to bound.
+    expect(FinanceEngine.canPrepay(0, due)).toBe(false);
+  });
+});

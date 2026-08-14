@@ -92,13 +92,18 @@ const AXIS_LABEL: Record<keyof import('../types/player').PlayerHardware, string>
 /**
  * What the yard would take next, named — so the threat in the warning notice is
  * specific. A risk you can weigh is not the same as a risk you are dealt.
+ *
+ * `null` once the board is stripped to stock. Callers must branch on it rather
+ * than printing a placeholder: "the yard takes one part per cycle · next to go:
+ * nothing" is technically true and reads as a contradiction, which is the same
+ * defect class as a readout calling a sum overdue that mostly is not.
  */
-export function nextPartLabel(): string {
+export function nextPartLabel(): string | null {
   const axis = FinanceEngine.nextRepossessionAxis(
     usePlayerStore.getState().hardware,
     DEFAULT_HARDWARE,
   );
-  return axis === null ? 'nothing — the board is already stock' : AXIS_LABEL[axis];
+  return axis === null ? null : AXIS_LABEL[axis];
 }
 
 export const useFinanceStore = create<FinanceState>((set, get) => ({
@@ -177,7 +182,7 @@ export const useFinanceStore = create<FinanceState>((set, get) => ({
           kind: 'warning',
           title: grace ? 'PAYMENT MISSED' : 'DEFAULT',
           body: grace
-            ? `¢${owed.toLocaleString()} outstanding. Settle it this cycle or they take ${nextPartLabel()}.`
+            ? `¢${owed.toLocaleString()} outstanding. ${nextPartLabel() ? `Settle it this cycle or they take ${nextPartLabel()}.` : 'Nothing left to take — it just stands.'}`
             : `¢${owed.toLocaleString()} outstanding. The yard is taking parts.`,
           ttl: 7000,
         });
@@ -365,13 +370,24 @@ export const useFinanceStore = create<FinanceState>((set, get) => ({
       return true;
     }
 
+    // Paying ahead EXTENDS the due date rather than restarting it from now.
+    // Resetting to `tick + period` silently burned whatever was left of the
+    // running cycle, so settling at 3,800 of 4,000 threw away 200 ticks you
+    // had already paid for — a straight penalty on the prudence this mechanic
+    // is supposed to reward.
+    if (!FinanceEngine.canPrepay(tick, s.dueTick)) return false;
+
     const owed = FinanceEngine.billFor(usePlayerStore.getState().hardware, s.principal, 0);
     if (!useGameStore.getState().deductCredits(owed)) return false;
-    set({ dueTick: FinanceEngine.nextDueTick(tick), warned: false });
+    const dueTick = FinanceEngine.extendedDueTick(s.dueTick);
+    set({ dueTick, warned: false });
+    const ahead = FinanceEngine.cyclesPrepaid(tick, dueTick);
     useUIStore.getState().pushToast({
       kind: 'success',
       title: 'GATEWAY PAID',
-      body: `¢${owed.toLocaleString()} settled. Next charge in ${FinanceEngine.BILLING_PERIOD_TICKS}t.`,
+      body:
+        `¢${owed.toLocaleString()} settled · next charge in ${FinanceEngine.ticksUntilDue(tick, dueTick)}t` +
+        (ahead > 0 ? ` · ${ahead} cycle${ahead === 1 ? '' : 's'} paid ahead.` : '.'),
       ttl: 4000,
     });
     return true;

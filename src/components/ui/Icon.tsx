@@ -19,6 +19,7 @@ export type IconName =
   | 'hardware'
   | 'log'
   | 'wallet'
+  | 'ledger'
   | 'irc'
   | 'terminal'
   | 'trace'
@@ -112,6 +113,19 @@ const PATHS: Record<IconName, ReactElement> = {
       <path d="M3 6 H19 V20 H3 Z" />
       <path d="M19 10 H21 V16 H19" />
       <circle cx="15" cy="13" r="1" />
+    </>
+  ),
+  // Ledger — a bound book seen flat: spine on the left, ruled entries, and a
+  // struck total rule at the foot. Deliberately not a second wallet: the vault
+  // holds things you took, this holds what you owe.
+  ledger: (
+    <>
+      <path d="M4 3 H20 V21 H4 Z" />
+      <path d="M7 3 V21" />
+      <path d="M10 8 H17" />
+      <path d="M10 12 H17" />
+      <path d="M10 16 H17" />
+      <path d="M9 18.5 H18" />
     </>
   ),
   // IRC — chat bubble with a hard tail.

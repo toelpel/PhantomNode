@@ -71,6 +71,7 @@ const GROUPS: LauncherGroup[] = [
     tint: 'text-[#0e7f96]',
     apps: [
       { app: 'vault', icon: 'wallet', label: 'Vault — stolen assets' },
+      { app: 'finance', icon: 'ledger', label: 'Ledger — rent, debt and credit' },
       { app: 'store', icon: 'store', label: 'Darknet Store — software' },
       { app: 'hardware', icon: 'hardware', label: 'Gateway — hardware' },
       { app: 'stocks', icon: 'trace', label: 'Market Terminal' },
@@ -163,7 +164,7 @@ export function Taskbar() {
   const billDueSoon = dueTick > 0 && FinanceEngine.isInWarnWindow(nowTick, dueTick);
   // Named, not implied: the threat has to be specific to be weighable, and the
   // taskbar is where a player looks before the mail is.
-  const nextPartAtRisk = arrears > 0 ? nextPartLabel() : '';
+  const nextPartAtRisk = arrears > 0 ? nextPartLabel() : null;
   const proximity = LegalEngine.proximityFor({
     stage: legalStage,
     ticksToRaid: raidAtTick === null ? null : Math.max(0, raidAtTick - nowTick),

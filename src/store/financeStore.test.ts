@@ -92,14 +92,20 @@ describe('financeStore — the upkeep clock', () => {
     expect(useFinanceStore.getState().arrears).toBe(0);
   });
 
-  it('settles early on demand and reschedules from that moment', () => {
+  it('settles early on demand and EXTENDS the schedule rather than restarting it', () => {
+    // This assertion used to read `nextDueTick(500)` — the clock restarting
+    // from the moment of payment. That encoded a real fehlanreiz: settling at
+    // 3,800 of a 4,000 cycle burned the 200 ticks already paid for, so paying
+    // early cost you time. The test was right about the old behaviour and
+    // wrong about the design; both are fixed here.
     useFinanceStore.getState().tickFinance(0);
+    const due = useFinanceStore.getState().dueTick;
     const before = useGameStore.getState().credits;
 
     expect(useFinanceStore.getState().payNow(500)).toBe(true);
 
     expect(useGameStore.getState().credits).toBe(before - rate());
-    expect(useFinanceStore.getState().dueTick).toBe(FinanceEngine.nextDueTick(500));
+    expect(useFinanceStore.getState().dueTick).toBe(due + FinanceEngine.BILLING_PERIOD_TICKS);
   });
 
   it('settles arrears alone and leaves the next bill on its own schedule', () => {
@@ -422,5 +428,75 @@ describe('financeStore — borrowing', () => {
     useGameStore.getState().hardReset();
     expect(useFinanceStore.getState().principal).toBe(0);
     expect(useFinanceStore.getState().creditRating).toBe(0);
+  });
+});
+
+describe('financeStore — paying ahead never costs you time', () => {
+  beforeEach(() => {
+    useGameStore.getState().hardReset();
+    useFinanceStore.getState().tickFinance(1);
+  });
+
+  it('keeps the remainder of the running cycle when settling early', () => {
+    const due = useFinanceStore.getState().dueTick;
+    const payAt = due - 200;
+    useGameStore.setState({ credits: 999_999 });
+
+    expect(useFinanceStore.getState().payNow(payAt)).toBe(true);
+
+    // The 200 ticks already paid for survive; a full cycle is added on top.
+    expect(useFinanceStore.getState().dueTick).toBe(due + FinanceEngine.BILLING_PERIOD_TICKS);
+    expect(
+      FinanceEngine.ticksUntilDue(payAt, useFinanceStore.getState().dueTick),
+    ).toBe(200 + FinanceEngine.BILLING_PERIOD_TICKS);
+  });
+
+  it('charges exactly one cycle for one payment, whenever it is made', () => {
+    const rate = FinanceEngine.billFor(usePlayerStore.getState().hardware, 0, 0);
+    useGameStore.setState({ credits: 999_999 });
+    const before = useGameStore.getState().credits;
+    useFinanceStore.getState().payNow(10);
+    expect(useGameStore.getState().credits).toBe(before - rate);
+  });
+
+  it('stacks up to the cap and then refuses', () => {
+    useGameStore.setState({ credits: 999_999 });
+    for (let i = 0; i < FinanceEngine.MAX_PREPAID_CYCLES; i++) {
+      expect(useFinanceStore.getState().payNow(10)).toBe(true);
+    }
+    const banked = useFinanceStore.getState().dueTick;
+    const purse = useGameStore.getState().credits;
+
+    expect(useFinanceStore.getState().payNow(10)).toBe(false);
+    // A refused payment takes nothing and moves nothing.
+    expect(useFinanceStore.getState().dueTick).toBe(banked);
+    expect(useGameStore.getState().credits).toBe(purse);
+  });
+
+  it('lets the clock run down and then allows paying ahead again', () => {
+    useGameStore.setState({ credits: 999_999 });
+    for (let i = 0; i < FinanceEngine.MAX_PREPAID_CYCLES; i++) {
+      useFinanceStore.getState().payNow(10);
+    }
+    expect(useFinanceStore.getState().payNow(10)).toBe(false);
+
+    // Time passes; the banked cycles are consumed and the cap frees up.
+    const later = useFinanceStore.getState().dueTick - FinanceEngine.BILLING_PERIOD_TICKS;
+    expect(useFinanceStore.getState().payNow(later)).toBe(true);
+  });
+
+  it('does not prepay while in arrears — the late money comes first', () => {
+    useGameStore.setState({ credits: 0 });
+    useFinanceStore.getState().tickFinance(useFinanceStore.getState().dueTick);
+    const late = useFinanceStore.getState().arrears;
+    const due = useFinanceStore.getState().dueTick;
+    expect(late).toBeGreaterThan(0);
+
+    useGameStore.setState({ credits: 999_999 });
+    expect(useFinanceStore.getState().payNow(due - 100)).toBe(true);
+
+    // Arrears cleared, the schedule untouched — no cycle was bought.
+    expect(useFinanceStore.getState().arrears).toBe(0);
+    expect(useFinanceStore.getState().dueTick).toBe(due);
   });
 });

@@ -141,6 +141,44 @@ export const FinanceEngine = {
   },
 
   /**
+   * How many WHOLE extra cycles are already covered beyond the one running.
+   * Zero during a normal cycle; one once a payment has been banked ahead.
+   */
+  cyclesPrepaid(tick: number, dueTick: number): number {
+    if (dueTick <= tick) return 0;
+    return Math.max(0, Math.ceil((dueTick - tick) / this.BILLING_PERIOD_TICKS) - 1);
+  },
+
+  /**
+   * Cap on paying ahead.
+   *
+   * Settling early must never COST you the time you already hold — paying at
+   * 3,800 of a 4,000 cycle used to reset the clock to 4,000 and quietly burn
+   * the remaining 200, which punished exactly the prudence the mechanic wants
+   * to reward. A payment now EXTENDS the due date by a full cycle instead.
+   *
+   * That opens a small arbitrage — prepay several cycles at today's cheap rate,
+   * then install an expensive board and run it on pre-bought time — so paying
+   * ahead is bounded. Three cycles is enough to be a real runway decision (a
+   * good run insulates you against a dry spell) and small enough that the
+   * saving is noise beside what the hardware itself costs.
+   */
+  MAX_PREPAID_CYCLES: 3,
+
+  /** Whether another cycle may be banked ahead at `tick`. */
+  canPrepay(tick: number, dueTick: number): boolean {
+    return this.cyclesPrepaid(tick, dueTick) < this.MAX_PREPAID_CYCLES;
+  },
+
+  /**
+   * The due date after paying one cycle. Counted from the EXISTING due date,
+   * not from now — that is the whole fix: time already paid for is kept.
+   */
+  extendedDueTick(dueTick: number): number {
+    return dueTick + this.BILLING_PERIOD_TICKS;
+  },
+
+  /**
    * Whether the bill should be announcing itself at `tick`. Read by the store,
    * which owns the one-shot flag — this only answers "are we inside the window".
    */
@@ -191,6 +229,50 @@ export const FinanceEngine = {
       if (hw[axis] > floor[axis]) return axis;
     }
     return null;
+  },
+
+  /** What the level already installed on this axis contributes to the bill. */
+  upkeepShareFor(hw: PlayerHardware, axis: keyof PlayerHardware): number {
+    return Math.round(Math.max(0, hw[axis]) * AXIS_WEIGHT[axis]);
+  },
+
+  /**
+   * The board after one level is ADDED — the mirror of `downgraded`, and the
+   * same shape: RAM doubles because that is how it is bought, everything else
+   * steps up by one, and neither goes past its cap. Pure.
+   *
+   * Exists so the shop can quote what a purchase does to the RUNNING cost
+   * before the player commits. Buying a part used to show only its price,
+   * which is half the bill.
+   */
+  upgraded(
+    hw: PlayerHardware,
+    axis: keyof PlayerHardware,
+    caps: Record<keyof PlayerHardware, number>,
+  ): PlayerHardware {
+    const next = { ...hw };
+    next[axis] =
+      axis === 'ramGb'
+        ? Math.min(caps.ramGb, hw.ramGb * 2)
+        : Math.min(caps[axis], hw[axis] + 1);
+    return next;
+  },
+
+  /**
+   * How much the recurring bill rises if this axis is upgraded one step. Zero
+   * at the cap, where there is nothing left to buy.
+   *
+   * Derived by differencing the rate rather than reading the weight table
+   * directly: RAM doubles rather than increments, so its weight is not its
+   * delta, and a quote taken from the weight would be wrong for exactly the
+   * axis whose numbers are largest.
+   */
+  upkeepDeltaFor(
+    hw: PlayerHardware,
+    axis: keyof PlayerHardware,
+    caps: Record<keyof PlayerHardware, number>,
+  ): number {
+    return this.upkeepFor(this.upgraded(hw, axis, caps)) - this.upkeepFor(hw);
   },
 
   /**
