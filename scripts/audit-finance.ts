@@ -57,11 +57,23 @@ function missionPayout(securityLevel: number): number {
 }
 
 /**
- * Ticks a contract plausibly occupies end to end — route, breach, deed, scrub.
- * Deliberately a RANGE: the audit's conclusion must not rest on one guess, so
- * every income figure is reported at both ends.
+ * Ticks a contract occupies end to end — route, breach, deed, scrub.
+ *
+ * `brisk` is MEASURED: a real play of the opening [REDACTED] Node contract,
+ * rushed, with no looking around the host, came in at 200 ticks. It replaced
+ * a 150 estimate, and the direction matters — fewer jobs per cycle means less
+ * income, so the bill's share of it is HIGHER than the first draft of this
+ * audit reported, not lower.
+ *
+ * `unhurried` remains a considered estimate rather than a measurement, and it
+ * is the row the findings are judged on. Two things push real play above it,
+ * both making the bill bite harder than modelled here: reading the files a
+ * host actually holds (Phase 5.8's whole point), and the fact that the
+ * measurement above is an EASY, low-security target. A sec-5 bank with a LAN
+ * to traverse is a different order of work. So the shares reported for the mid
+ * and maxed boards should be read as floors.
  */
-const JOB_TICKS = { brisk: 150, unhurried: 500 };
+const JOB_TICKS = { brisk: 200, unhurried: 500 };
 
 // ── Reporting helpers ───────────────────────────────────────────────────────
 
@@ -135,7 +147,7 @@ function reportPressure(): void {
           pad(c(income), 15) + pad(c(up), 10) + pct(share),
       );
       // Judged at the UNHURRIED pace only, and that is a design position
-      // rather than an oversight. A player running 26 contracts a cycle has
+      // rather than an oversight. A player running twenty contracts a cycle has
       // chosen a firehose of income; rent being invisible to them is a
       // consequence of that choice, not a defect in the bill. The player the
       // bill has to reach is the one poking at servers without a contract,
