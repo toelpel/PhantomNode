@@ -136,7 +136,7 @@ export const useFinanceStore = create<FinanceState>((set, get) => ({
       useGameStore.getState().addMail({
         from: 'Off-Shore Hosting (billing)',
         subject: `[INVOICE] ¢${due.toLocaleString()} due on this gateway`,
-        body: `Scheduled charge for the rack your gateway occupies, plus power and transit.\n\nAmount: ¢${due.toLocaleString()}\nDue in: ${FinanceEngine.ticksUntilDue(tick, s.dueTick)} ticks\n\nThe charge scales with what is installed in the board. Settle it from the taskbar, or it will be taken automatically when it falls due.`,
+        body: `Scheduled charge for the rack your gateway occupies, plus power and transit.\n\nAmount: ¢${due.toLocaleString()}\nDue in: ${FinanceEngine.ticksUntilDue(tick, s.dueTick)} ticks\n\nThe charge scales with what is installed in the board. Settle it in ledger.exe, or it will be taken automatically when it falls due.`,
         read: false,
         faction: 'neutral',
       });
