@@ -553,8 +553,14 @@ export function Taskbar() {
         )}
         {/* What the rig costs to run, and how long until it is taken. Sits
             before HEAT because it is a deadline rather than an ambient level,
-            and the cluster is ordered by urgency. Clickable: the invoice mail
-            says it can be settled from here, so it has to be true. */}
+            and the cluster is ordered by urgency.
+
+            Clicking OPENS THE LEDGER; it does not pay. The first version
+            settled the bill outright, which put an irreversible transfer one
+            stray click away from a readout that shows no breakdown and asks
+            nothing first. An instrument may carry you to a decision — it
+            should not make it on your behalf. The invoice mail was changed to
+            point at ledger.exe in the same move, so the claim stays true. */}
         <Stat
           label="RENT"
           value={
@@ -563,7 +569,7 @@ export function Taskbar() {
               : `¢${upkeep.toLocaleString()} · ${ticksToBill}t`
           }
           tone={arrears > 0 ? 'danger' : billDueSoon ? 'warn' : 'idle'}
-          onClick={() => useFinanceStore.getState().payNow(nowTick)}
+          onClick={() => useGameStore.getState().openOrFocusApp('finance')}
           title={
             arrears > 0
               ? `¢${arrears.toLocaleString()} of gateway upkeep is late. Click to settle it — the next charge of ¢${upkeep.toLocaleString()} stays on its own schedule, ${ticksToBill} ticks out.\n\nLeft standing, the yard takes ${nextPartAtRisk} off the board.`
