@@ -361,7 +361,12 @@ interface PlayerState {
   resetAll: () => void;
 }
 
-const DEFAULT_HARDWARE: PlayerHardware = {
+/**
+ * The stock board the previous owner left behind. Exported because it is also
+ * the FLOOR creditors strip you back to on a default (#303) — one authority for
+ * "what a bare gateway is", rather than a second copy in the finance engine.
+ */
+export const DEFAULT_HARDWARE: PlayerHardware = {
   cpuSlots: 2,
   cpuLevel: 1,
   ramGb: 4,

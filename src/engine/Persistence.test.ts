@@ -1085,3 +1085,38 @@ describe('Persistence — the upkeep clock rides the slot', () => {
     expect(useFinanceStore.getState().dueTick).toBeGreaterThan(12_000);
   });
 });
+
+describe('Persistence — the default counter rides the slot', () => {
+  beforeEach(() => {
+    useMemory();
+    useGameStore.getState().hardReset();
+  });
+
+  it('round-trips the missed-cycle counter', () => {
+    useFinanceStore.setState({ dueTick: 8000, arrears: 400, warned: false, missedCycles: 2 });
+    const id = Persistence.createSlot('run');
+    useFinanceStore.getState().reset();
+    Persistence.load(id);
+    expect(useFinanceStore.getState().missedCycles).toBe(2);
+  });
+
+  /**
+   * A slice-1 save has arrears but no counter. Restoring it as 0 hands the
+   * player their grace back rather than seizing a part on the next bill for a
+   * default they were never told they were in.
+   */
+  it('a save from before default existed restores with full grace', () => {
+    const storage = useMemory();
+    useFinanceStore.setState({ dueTick: 8000, arrears: 900, warned: true, missedCycles: 3 });
+    const id = Persistence.createSlot('legacy');
+    const key = `phantomnode_slot_v2_${id}`;
+    const blob = JSON.parse(storage.getItem(key)!);
+    delete blob.finance.missedCycles;
+    storage.setItem(key, JSON.stringify(blob));
+
+    useFinanceStore.getState().reset();
+    expect(Persistence.load(id)).toBe(true);
+    expect(useFinanceStore.getState().arrears).toBe(900);
+    expect(useFinanceStore.getState().missedCycles).toBe(0);
+  });
+});

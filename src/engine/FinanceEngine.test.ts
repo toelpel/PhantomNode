@@ -120,3 +120,78 @@ describe('FinanceEngine — the billing clock', () => {
     expect(FinanceEngine.WARN_LEAD_TICKS).toBeGreaterThan(0);
   });
 });
+
+describe('FinanceEngine — default and repossession', () => {
+  const STOCK: PlayerHardware = { ...BARE, cpuSlots: 2, cpuLevel: 1, ramGb: 4, modemSpeed: 1, encryption: 1, scanner: 1 };
+
+  it('works through the board least load-bearing first', () => {
+    // Everything upgraded: the cosmetic axis goes before the compute that
+    // decides what you can run at all.
+    const loaded: PlayerHardware = {
+      cpuSlots: 6, cpuLevel: 4, ramGb: 64, modemSpeed: 4,
+      encryption: 3, scanner: 3, sensor: 2, gpu: 2, soundcard: 2, motion: 2,
+    };
+    expect(FinanceEngine.nextRepossessionAxis(loaded, STOCK)).toBe('soundcard');
+  });
+
+  it('walks the whole order as each axis is stripped, and stops at the stock board', () => {
+    let hw: PlayerHardware = {
+      cpuSlots: 3, cpuLevel: 2, ramGb: 8, modemSpeed: 2,
+      encryption: 2, scanner: 2, sensor: 1, gpu: 1, soundcard: 1, motion: 1,
+    };
+    const taken: string[] = [];
+    for (let i = 0; i < 40; i++) {
+      const axis = FinanceEngine.nextRepossessionAxis(hw, STOCK);
+      if (axis === null) break;
+      taken.push(axis);
+      hw = FinanceEngine.downgraded(hw, axis, STOCK);
+    }
+    // Order is exactly the declared one, and it terminates on the stock board.
+    expect(taken).toEqual([
+      'soundcard', 'motion', 'sensor', 'scanner', 'encryption',
+      'gpu', 'modemSpeed', 'ramGb', 'cpuLevel', 'cpuSlots',
+    ]);
+    expect(FinanceEngine.nextRepossessionAxis(hw, STOCK)).toBeNull();
+    expect(hw).toEqual(STOCK);
+  });
+
+  it('never strips past the stock board — a machine that cannot hack is a fail state', () => {
+    expect(FinanceEngine.nextRepossessionAxis(STOCK, STOCK)).toBeNull();
+    // And a downgrade asked for anyway clamps rather than going under.
+    expect(FinanceEngine.downgraded(STOCK, 'cpuSlots', STOCK).cpuSlots).toBe(STOCK.cpuSlots);
+    expect(FinanceEngine.downgraded(STOCK, 'ramGb', STOCK).ramGb).toBe(STOCK.ramGb);
+  });
+
+  it('halves memory rather than decrementing it, because that is how it is bought', () => {
+    expect(FinanceEngine.downgraded({ ...STOCK, ramGb: 64 }, 'ramGb', STOCK).ramGb).toBe(32);
+  });
+
+  it('does not mutate the board it is handed', () => {
+    const hw = { ...STOCK, gpu: 3 };
+    const before = JSON.stringify(hw);
+    FinanceEngine.downgraded(hw, 'gpu', STOCK);
+    FinanceEngine.nextRepossessionAxis(hw, STOCK);
+    expect(JSON.stringify(hw)).toBe(before);
+  });
+
+  it('settles less than the part costs to buy back — the yard sells used', () => {
+    const settled = FinanceEngine.settlementFor(10_000);
+    expect(settled).toBeGreaterThan(0);
+    expect(settled).toBeLessThan(10_000);
+  });
+
+  it('is monotone in the value of what was taken, and never negative', () => {
+    expect(FinanceEngine.settlementFor(20_000)).toBeGreaterThan(FinanceEngine.settlementFor(10_000));
+    expect(FinanceEngine.settlementFor(0)).toBe(0);
+    expect(FinanceEngine.settlementFor(-500)).toBe(0);
+  });
+
+  it('gives at least one cycle of grace before anybody attends the rack', () => {
+    expect(FinanceEngine.GRACE_CYCLES).toBeGreaterThanOrEqual(1);
+  });
+
+  it('covers every axis in the repossession order', () => {
+    // A new axis that nobody can repossess would be a permanent safe harbour.
+    expect([...FinanceEngine.REPOSSESSION_ORDER].sort()).toEqual([...HARDWARE_AXES].sort());
+  });
+});

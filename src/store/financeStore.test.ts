@@ -2,6 +2,7 @@ import { beforeEach, describe, it, expect } from 'vitest';
 import { useFinanceStore } from './financeStore';
 import { useGameStore } from './gameStore';
 import { usePlayerStore } from './playerStore';
+import { useLegalStore } from './legalStore';
 import { FinanceEngine } from '../engine/FinanceEngine';
 
 /**
@@ -172,5 +173,140 @@ describe('financeStore — the upkeep clock', () => {
 
     useFinanceStore.getState().reset();
     expect(useFinanceStore.getState()).toMatchObject({ dueTick: 0, arrears: 0, warned: false });
+  });
+});
+
+/**
+ * Default: one cycle of grace, then the yard takes the board apart a part at a
+ * time. Deliberately independent of the legal ladder — debt is not a crime.
+ */
+describe('financeStore — default and repossession', () => {
+  beforeEach(() => {
+    useGameStore.getState().hardReset();
+  });
+
+  /** Miss `n` consecutive bills with an empty account. */
+  const missCycles = (n: number) => {
+    useFinanceStore.getState().tickFinance(0);
+    useGameStore.setState({ credits: 0 });
+    for (let i = 0; i < n; i++) {
+      useFinanceStore.getState().tickFinance(useFinanceStore.getState().dueTick);
+    }
+  };
+
+  it('gives a cycle of grace — the first miss takes nothing off the board', () => {
+    const before = { ...usePlayerStore.getState().hardware };
+    missCycles(1);
+    expect(useFinanceStore.getState().missedCycles).toBe(1);
+    expect(usePlayerStore.getState().hardware).toEqual(before);
+  });
+
+  it('takes a part once the grace is used up', () => {
+    usePlayerStore.setState((s) => ({ hardware: { ...s.hardware, soundcard: 2 } }));
+    missCycles(2);
+    expect(usePlayerStore.getState().hardware.soundcard).toBe(1);
+  });
+
+  it('settles the debt by what the part was worth', () => {
+    usePlayerStore.setState((s) => ({ hardware: { ...s.hardware, soundcard: 2 } }));
+    useFinanceStore.getState().tickFinance(0);
+    useGameStore.setState({ credits: 0 });
+    useFinanceStore.getState().tickFinance(useFinanceStore.getState().dueTick);
+    const owedBefore = useFinanceStore.getState().arrears;
+
+    useFinanceStore.getState().tickFinance(useFinanceStore.getState().dueTick);
+
+    // Two cycles have accrued, then a part came off the total.
+    expect(useFinanceStore.getState().arrears).toBeLessThan(owedBefore * 2);
+  });
+
+  it('stops at the stock board rather than taking the machine itself', () => {
+    // Already bare: repossession has nothing to take and must not loop, throw,
+    // or drive any axis below the board the game boots with.
+    const stock = { ...usePlayerStore.getState().hardware };
+    missCycles(6);
+    expect(usePlayerStore.getState().hardware).toEqual(stock);
+    expect(useFinanceStore.getState().arrears).toBeGreaterThan(0);
+  });
+
+  it('folds a loadout the board can no longer run', () => {
+    usePlayerStore.setState((s) => ({
+      hardware: { ...s.hardware, cpuSlots: 6 },
+      pendingLoadout: s.software.slice(0, 3).map((t) => ({ category: t.category, toolId: t.id })),
+    }));
+    const wide = usePlayerStore.getState().pendingLoadout!.length;
+
+    // Strip everything above the stock board, which ends at cpuSlots.
+    missCycles(30);
+
+    const folded = usePlayerStore.getState().pendingLoadout!;
+    expect(usePlayerStore.getState().hardware.cpuSlots).toBeLessThan(6);
+    expect(folded.length).toBeLessThanOrEqual(wide);
+  });
+
+  it('recovers: clearing the arrears puts the grace back', () => {
+    missCycles(2);
+    expect(useFinanceStore.getState().missedCycles).toBeGreaterThan(0);
+
+    useGameStore.setState({ credits: 999_999 });
+    useFinanceStore.getState().tickFinance(useFinanceStore.getState().dueTick);
+
+    expect(useFinanceStore.getState().arrears).toBe(0);
+    expect(useFinanceStore.getState().missedCycles).toBe(0);
+  });
+
+  it('lets the player buy back what was taken', () => {
+    usePlayerStore.setState((s) => ({ hardware: { ...s.hardware, soundcard: 2 } }));
+    missCycles(2);
+    expect(usePlayerStore.getState().hardware.soundcard).toBe(1);
+
+    useGameStore.setState({ credits: 999_999 });
+    usePlayerStore.getState().upgradeHardware('soundcard');
+    expect(usePlayerStore.getState().hardware.soundcard).toBe(2);
+  });
+
+  it('never opens a legal case — debt is not a crime', () => {
+    missCycles(4);
+    expect(useLegalStore.getState().stage).toBe('clear');
+  });
+
+  it('is wiped for a new identity', () => {
+    missCycles(3);
+    useGameStore.getState().hardReset();
+    expect(useFinanceStore.getState().missedCycles).toBe(0);
+    expect(useFinanceStore.getState().arrears).toBe(0);
+  });
+});
+
+describe('financeStore — a seized part is worth what it is worth', () => {
+  beforeEach(() => {
+    useGameStore.getState().hardReset();
+  });
+
+  it('returns the surplus when the part covers more than the debt', () => {
+    // Found in the browser, not in a test: a ¢1,320 sound card was taken
+    // against a ¢570 debt and the difference simply vanished. The seizure
+    // notice promises a credit and an outstanding figure; swallowing the rest
+    // makes that notice a lie.
+    usePlayerStore.setState((s) => ({ hardware: { ...s.hardware, soundcard: 2 } }));
+    useFinanceStore.getState().tickFinance(0);
+    useGameStore.setState({ credits: 0 });
+    useFinanceStore.getState().tickFinance(useFinanceStore.getState().dueTick);
+    useFinanceStore.getState().tickFinance(useFinanceStore.getState().dueTick);
+
+    expect(useFinanceStore.getState().arrears).toBe(0);
+    expect(useGameStore.getState().credits).toBeGreaterThan(0);
+  });
+
+  it('returns nothing when the part does not cover the debt', () => {
+    usePlayerStore.setState((s) => ({ hardware: { ...s.hardware, soundcard: 2 } }));
+    useFinanceStore.getState().tickFinance(0);
+    useGameStore.setState({ credits: 0 });
+    // Pile up a debt far beyond one cheap card.
+    useFinanceStore.setState({ arrears: 500_000, missedCycles: 2 });
+    useFinanceStore.getState().repossess();
+
+    expect(useGameStore.getState().credits).toBe(0);
+    expect(useFinanceStore.getState().arrears).toBeGreaterThan(0);
   });
 });
