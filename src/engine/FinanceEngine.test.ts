@@ -320,3 +320,61 @@ describe('FinanceEngine — quoting the running cost before the purchase', () =>
     );
   });
 });
+
+describe('FinanceEngine — paying ahead', () => {
+  const P = FinanceEngine.BILLING_PERIOD_TICKS;
+
+  it('counts nothing as prepaid during an ordinary cycle', () => {
+    expect(FinanceEngine.cyclesPrepaid(0, P)).toBe(0);
+    expect(FinanceEngine.cyclesPrepaid(P - 200, P)).toBe(0);
+  });
+
+  it('counts a banked cycle once the due date is more than one period out', () => {
+    expect(FinanceEngine.cyclesPrepaid(0, P + 1)).toBe(1);
+    expect(FinanceEngine.cyclesPrepaid(0, 2 * P)).toBe(1);
+    expect(FinanceEngine.cyclesPrepaid(0, 3 * P)).toBe(2);
+  });
+
+  it('never reports a negative balance of time', () => {
+    expect(FinanceEngine.cyclesPrepaid(9_000, 4_000)).toBe(0);
+    expect(FinanceEngine.cyclesPrepaid(4_000, 4_000)).toBe(0);
+  });
+
+  /**
+   * The bug this whole change exists for: settling at 3,800 of a 4,000 cycle
+   * used to reset the clock to `now + 4,000` and burn the 200 ticks already
+   * paid for. Extending from the DUE DATE keeps them.
+   */
+  it('adds a full cycle to the time already held rather than restarting it', () => {
+    const due = 4_000;
+    const payAt = 3_800;
+    const extended = FinanceEngine.extendedDueTick(due);
+    expect(extended).toBe(8_000);
+    // Strictly better than the old behaviour, by exactly the time not burned.
+    expect(FinanceEngine.ticksUntilDue(payAt, extended)).toBe(
+      FinanceEngine.ticksUntilDue(payAt, FinanceEngine.nextDueTick(payAt)) + (due - payAt),
+    );
+  });
+
+  it('is never worse to pay early than to pay late', () => {
+    // For any moment inside the cycle, the coverage bought is the same length.
+    const due = 4_000;
+    for (const payAt of [0, 1_000, 2_500, 3_999]) {
+      expect(FinanceEngine.extendedDueTick(due) - due).toBe(FinanceEngine.BILLING_PERIOD_TICKS);
+      expect(FinanceEngine.ticksUntilDue(payAt, FinanceEngine.extendedDueTick(due))).toBe(
+        due - payAt + FinanceEngine.BILLING_PERIOD_TICKS,
+      );
+    }
+  });
+
+  it('caps how far ahead the clock can be bought', () => {
+    let due = P;
+    for (let i = 0; i < FinanceEngine.MAX_PREPAID_CYCLES; i++) {
+      expect(FinanceEngine.canPrepay(0, due)).toBe(true);
+      due = FinanceEngine.extendedDueTick(due);
+    }
+    // Buying cheap cycles now and running an expensive board on them later is
+    // the arbitrage the cap exists to bound.
+    expect(FinanceEngine.canPrepay(0, due)).toBe(false);
+  });
+});

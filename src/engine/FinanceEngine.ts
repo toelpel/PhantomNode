@@ -141,6 +141,44 @@ export const FinanceEngine = {
   },
 
   /**
+   * How many WHOLE extra cycles are already covered beyond the one running.
+   * Zero during a normal cycle; one once a payment has been banked ahead.
+   */
+  cyclesPrepaid(tick: number, dueTick: number): number {
+    if (dueTick <= tick) return 0;
+    return Math.max(0, Math.ceil((dueTick - tick) / this.BILLING_PERIOD_TICKS) - 1);
+  },
+
+  /**
+   * Cap on paying ahead.
+   *
+   * Settling early must never COST you the time you already hold — paying at
+   * 3,800 of a 4,000 cycle used to reset the clock to 4,000 and quietly burn
+   * the remaining 200, which punished exactly the prudence the mechanic wants
+   * to reward. A payment now EXTENDS the due date by a full cycle instead.
+   *
+   * That opens a small arbitrage — prepay several cycles at today's cheap rate,
+   * then install an expensive board and run it on pre-bought time — so paying
+   * ahead is bounded. Three cycles is enough to be a real runway decision (a
+   * good run insulates you against a dry spell) and small enough that the
+   * saving is noise beside what the hardware itself costs.
+   */
+  MAX_PREPAID_CYCLES: 3,
+
+  /** Whether another cycle may be banked ahead at `tick`. */
+  canPrepay(tick: number, dueTick: number): boolean {
+    return this.cyclesPrepaid(tick, dueTick) < this.MAX_PREPAID_CYCLES;
+  },
+
+  /**
+   * The due date after paying one cycle. Counted from the EXISTING due date,
+   * not from now — that is the whole fix: time already paid for is kept.
+   */
+  extendedDueTick(dueTick: number): number {
+    return dueTick + this.BILLING_PERIOD_TICKS;
+  },
+
+  /**
    * Whether the bill should be announcing itself at `tick`. Read by the store,
    * which owns the one-shot flag — this only answers "are we inside the window".
    */

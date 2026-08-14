@@ -67,6 +67,8 @@ export function Finance() {
   const ticksToBill = FinanceEngine.ticksUntilDue(tick, dueTick);
   const limit = FinanceEngine.creditLimit(creditRating);
   const borrowable = FinanceEngine.borrowableNow(creditRating, principal);
+  const prepaid = FinanceEngine.cyclesPrepaid(tick, dueTick);
+  const canPrepay = dueTick !== 0 && FinanceEngine.canPrepay(tick, dueTick);
   const inGrace = arrears > 0 && missedCycles <= FinanceEngine.GRACE_CYCLES;
   const inDefault = arrears > 0 && missedCycles > FinanceEngine.GRACE_CYCLES;
 
@@ -108,15 +110,28 @@ export function Finance() {
               value={`¢${nextBill.toLocaleString()}`}
               tone={arrears > 0 ? 'danger' : 'idle'}
             />
+            {prepaid > 0 && (
+              <Line
+                label="Paid ahead"
+                value={`${prepaid} cycle${prepaid === 1 ? '' : 's'}`}
+                tone="money"
+                title="Cycles already bought. Paying early adds to the time you hold rather than replacing it."
+              />
+            )}
           </div>
           <div className="flex justify-end gap-1 pt-1">
             <button
               type="button"
-              disabled={dueTick === 0 || credits < (arrears > 0 ? arrears : FinanceEngine.billFor(hardware, principal, 0))}
+              disabled={
+                dueTick === 0 ||
+                (arrears === 0 && !canPrepay) ||
+                credits < (arrears > 0 ? arrears : FinanceEngine.billFor(hardware, principal, 0))
+              }
               onClick={() => useFinanceStore.getState().payNow(tick)}
               className={[
                 'px-2 py-0.5 border text-[10px] tracking-widest',
                 dueTick !== 0 &&
+                (arrears > 0 || canPrepay) &&
                 credits >= (arrears > 0 ? arrears : FinanceEngine.billFor(hardware, principal, 0))
                   ? 'border-primary text-primary hover:bg-primary hover:text-background'
                   : 'border-border text-border-hot cursor-not-allowed',
@@ -124,10 +139,12 @@ export function Finance() {
               title={
                 arrears > 0
                   ? `Settle the ¢${arrears.toLocaleString()} that is late. The next charge stays on its own schedule.`
-                  : `Pay this cycle now instead of waiting for it to be taken.`
+                  : canPrepay
+                    ? `Buy another cycle. It is ADDED to the ${ticksToBill}t you already hold — paying early never costs you time.`
+                    : `Already ${FinanceEngine.MAX_PREPAID_CYCLES} cycles paid ahead. Spend it on the rig instead.`
               }
             >
-              {arrears > 0 ? 'CLEAR ARREARS' : 'PAY NOW'}
+              {arrears > 0 ? 'CLEAR ARREARS' : prepaid > 0 ? 'PAY AHEAD' : 'PAY NOW'}
             </button>
           </div>
         </section>

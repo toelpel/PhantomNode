@@ -370,13 +370,24 @@ export const useFinanceStore = create<FinanceState>((set, get) => ({
       return true;
     }
 
+    // Paying ahead EXTENDS the due date rather than restarting it from now.
+    // Resetting to `tick + period` silently burned whatever was left of the
+    // running cycle, so settling at 3,800 of 4,000 threw away 200 ticks you
+    // had already paid for — a straight penalty on the prudence this mechanic
+    // is supposed to reward.
+    if (!FinanceEngine.canPrepay(tick, s.dueTick)) return false;
+
     const owed = FinanceEngine.billFor(usePlayerStore.getState().hardware, s.principal, 0);
     if (!useGameStore.getState().deductCredits(owed)) return false;
-    set({ dueTick: FinanceEngine.nextDueTick(tick), warned: false });
+    const dueTick = FinanceEngine.extendedDueTick(s.dueTick);
+    set({ dueTick, warned: false });
+    const ahead = FinanceEngine.cyclesPrepaid(tick, dueTick);
     useUIStore.getState().pushToast({
       kind: 'success',
       title: 'GATEWAY PAID',
-      body: `¢${owed.toLocaleString()} settled. Next charge in ${FinanceEngine.BILLING_PERIOD_TICKS}t.`,
+      body:
+        `¢${owed.toLocaleString()} settled · next charge in ${FinanceEngine.ticksUntilDue(tick, dueTick)}t` +
+        (ahead > 0 ? ` · ${ahead} cycle${ahead === 1 ? '' : 's'} paid ahead.` : '.'),
       ttl: 4000,
     });
     return true;
