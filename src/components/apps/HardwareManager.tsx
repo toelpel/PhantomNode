@@ -1,7 +1,6 @@
 import { useGameStore } from '../../store/gameStore';
 import { AppHeader, HeaderPill } from '../ui/AppHeader';
 import { FinanceEngine } from '../../engine/FinanceEngine';
-import { useFinanceStore } from '../../store/financeStore';
 import { SegmentMeter } from '../ui/Meter';
 import { usePlayerStore } from '../../store/playerStore';
 import { SoundEngine } from '../../engine/SoundEngine';
@@ -105,18 +104,23 @@ const SENSOR_DETAIL_LABEL: Record<SensorEngine.SensorDetail, string> = {
 // tinted accent-cyan, which the colour roles reserve for money. Replaced by the
 // shared <SegmentMeter> so every level in the game is drawn the same way.
 
-/** Draw sizes. Round numbers a player can reason about, not a slider. */
-const BORROW_STEPS = [5000, 15000, 40000];
-
 export function HardwareManager() {
   const hardware = usePlayerStore((s) => s.hardware);
   const upgradeHardware = usePlayerStore((s) => s.upgradeHardware);
   const hardwareUpgradeCost = usePlayerStore((s) => s.hardwareUpgradeCost);
   const credits = useGameStore((s) => s.credits);
   const deductCredits = useGameStore((s) => s.deductCredits);
-  const principal = useFinanceStore((s) => s.principal);
-  const creditRating = useFinanceStore((s) => s.creditRating);
-  const borrowable = FinanceEngine.borrowableNow(creditRating, principal);
+  // A part has two prices: what it costs and what it costs to RUN. The second
+  // used to appear only on the next invoice, which made every upgrade a
+  // decision taken with half the information. Credit management itself lives
+  // in the finance surface now — this screen quotes consequences, it does not
+  // hand out money.
+  const ownedUpkeep = Object.fromEntries(
+    ROWS.map(({ slot }) => [slot, FinanceEngine.upkeepShareFor(hardware, slot)]),
+  ) as Record<Slot, number>;
+  const rentDelta = Object.fromEntries(
+    ROWS.map(({ slot }) => [slot, FinanceEngine.upkeepDeltaFor(hardware, slot, CAPS)]),
+  ) as Record<Slot, number>;
 
   const handleUpgrade = (slot: Slot) => {
     const cost = hardwareUpgradeCost(slot as Exclude<Slot, never>);
@@ -226,6 +230,11 @@ export function HardwareManager() {
                 </div>
                 <div className="type-micro text-border-hot tabular-nums mt-0.5">
                   TIER {value}/{max}
+                  {/* The running cost of what is already installed. A part has
+                      two prices and this row used to show only one of them. */}
+                  {ownedUpkeep[slot] > 0 && (
+                    <span className="text-muted"> · ¢{ownedUpkeep[slot].toLocaleString()}/cycle</span>
+                  )}
                 </div>
               </div>
 
@@ -234,93 +243,38 @@ export function HardwareManager() {
                   ▪ MAX TIER
                 </span>
               ) : (
-                <button
-                  type="button"
-                  onClick={() => handleUpgrade(slot)}
-                  disabled={!canAfford}
-                  title={
-                    canAfford
-                      ? `Upgrade to tier ${value + 1} for ¢${cost.toLocaleString()}`
-                      : `Needs ¢${cost.toLocaleString()} — you have ¢${credits.toLocaleString()}`
-                  }
-                  className={[
-                    'h-[24px] px-2 border text-[10px] tracking-widest tabular-nums transition-colors',
-                    canAfford
-                      ? 'border-primary text-primary hover:bg-primary hover:text-background'
-                      : 'border-border text-border-hot cursor-not-allowed',
-                  ].join(' ')}
-                >
-                  UP ¢{cost.toLocaleString()}
-                </button>
+                <div className="flex flex-col items-end gap-0.5">
+                  <button
+                    type="button"
+                    onClick={() => handleUpgrade(slot)}
+                    disabled={!canAfford}
+                    title={
+                      canAfford
+                        ? `Upgrade to tier ${value + 1} for ¢${cost.toLocaleString()} — and ¢${rentDelta[slot].toLocaleString()} more on every bill from then on.`
+                        : `Needs ¢${cost.toLocaleString()} — you have ¢${credits.toLocaleString()}. It would also add ¢${rentDelta[slot].toLocaleString()} to every bill.`
+                    }
+                    className={[
+                      'h-[24px] px-2 border text-[10px] tracking-widest tabular-nums transition-colors w-full',
+                      canAfford
+                        ? 'border-primary text-primary hover:bg-primary hover:text-background'
+                        : 'border-border text-border-hot cursor-not-allowed',
+                    ].join(' ')}
+                  >
+                    UP ¢{cost.toLocaleString()}
+                  </button>
+                  {/* The second price, stated before the click rather than
+                      discovered on the next invoice. */}
+                  <span
+                    className="type-micro text-trace-warm tabular-nums"
+                    title="Added to every future bill once installed — the part's running cost, not its purchase price."
+                  >
+                    +¢{rentDelta[slot].toLocaleString()}/cycle
+                  </span>
+                </div>
               )}
             </div>
           );
         })}
-      </div>
-
-      {/* Credit sits HERE rather than in its own window: this is the screen
-          where a player discovers they cannot afford the part they want, which
-          is the only moment a loan is an interesting offer rather than an
-          abstraction. */}
-      <div className="border-t border-border pt-2 text-[10px] text-muted shrink-0">
-        <div className="flex items-baseline justify-between mb-1">
-          <span className="text-primary tracking-widest">CREDIT LINE</span>
-          <span className="text-muted">
-            standing {creditRating} · limit ¢{FinanceEngine.creditLimit(creditRating).toLocaleString()}
-          </span>
-        </div>
-        <div className="flex justify-between">
-          <span>Outstanding</span>
-          <span className={principal > 0 ? 'text-trace-warm' : 'text-muted'}>
-            {principal > 0
-              ? `¢${principal.toLocaleString()} · ${(FinanceEngine.rateFor(principal) * 100).toFixed(1)}%/cycle · +¢${FinanceEngine.interestFor(principal).toLocaleString()} per bill`
-              : 'nothing borrowed'}
-          </span>
-        </div>
-        <div className="flex justify-between items-center mt-1 gap-2">
-          <span>Available ¢{borrowable.toLocaleString()}</span>
-          <span className="flex gap-1">
-            {BORROW_STEPS.map((amount) => (
-              <button
-                key={amount}
-                type="button"
-                disabled={amount > borrowable}
-                onClick={() => useFinanceStore.getState().borrow(amount)}
-                className={[
-                  'px-2 py-0.5 border text-[10px] tracking-widest',
-                  amount <= borrowable
-                    ? 'border-accent text-accent hover:bg-accent hover:text-background'
-                    : 'border-border text-border-hot cursor-not-allowed',
-                ].join(' ')}
-                title={
-                  amount > borrowable
-                    ? `Beyond your credit line. Raise your reputation, or repay what you carry.`
-                    : `Draw ¢${amount.toLocaleString()}. Rate on the whole balance becomes ${(FinanceEngine.rateFor(principal + amount) * 100).toFixed(1)}% per cycle — ¢${FinanceEngine.interestFor(principal + amount).toLocaleString()} added to every bill until it is repaid.`
-                }
-              >
-                BORROW ¢{(amount / 1000).toFixed(0)}k
-              </button>
-            ))}
-            <button
-              type="button"
-              disabled={principal <= 0 || credits <= 0}
-              onClick={() => useFinanceStore.getState().repay(Math.min(principal, credits))}
-              className={[
-                'px-2 py-0.5 border text-[10px] tracking-widest',
-                principal > 0 && credits > 0
-                  ? 'border-primary text-primary hover:bg-primary hover:text-background'
-                  : 'border-border text-border-hot cursor-not-allowed',
-              ].join(' ')}
-              title={
-                principal <= 0
-                  ? 'Nothing outstanding.'
-                  : `Repay ¢${Math.min(principal, credits).toLocaleString()} — everything the balance covers. Settling early costs nothing extra.`
-              }
-            >
-              REPAY
-            </button>
-          </span>
-        </div>
       </div>
 
       <div className="border-t border-border pt-2 text-[10px] text-muted shrink-0">

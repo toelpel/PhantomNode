@@ -10,9 +10,10 @@ import { LogViewer } from '../../apps/LogViewer';
 import { Achievements } from '../../apps/Achievements';
 import { Investigation } from '../../apps/Investigation';
 import { MusicPlayer } from '../../apps/MusicPlayer';
+import { Finance } from '../../apps/Finance';
 import { MobileView } from '../MobileView';
 
-type Sub = 'irc' | 'terminal' | 'logs' | 'achievements' | 'investigation' | 'music';
+type Sub = 'irc' | 'terminal' | 'logs' | 'achievements' | 'investigation' | 'music' | 'finance';
 const SUB_TITLE: Record<Sub, string> = {
   irc: 'IRC RELAY',
   terminal: 'CONSOLE',
@@ -20,6 +21,7 @@ const SUB_TITLE: Record<Sub, string> = {
   achievements: 'TROPHY CASE',
   investigation: 'INVESTIGATION',
   music: 'TRACKER',
+  finance: 'LEDGER',
 };
 
 /**
@@ -57,6 +59,7 @@ export function MoreView() {
           {sub === 'irc' && <IRC />}
           {sub === 'terminal' && <Terminal />}
           {sub === 'logs' && <LogViewer />}
+          {sub === 'finance' && <Finance />}
           {sub === 'achievements' && <Achievements />}
           {sub === 'investigation' && <Investigation />}
           {sub === 'music' && <MusicPlayer />}
@@ -89,6 +92,7 @@ export function MoreView() {
         <Row icon="connection" label="INVESTIGATION" hint="leads & threads" onClick={() => open(setSub, 'investigation')} />
         <Row icon="irc" label="IRC RELAY" hint="underground chat" onClick={() => open(setSub, 'irc')} />
         <Row icon="terminal" label="CONSOLE" hint="power-user shell" onClick={() => open(setSub, 'terminal')} />
+        <Row icon="ledger" label="LEDGER" hint="rent, debt and credit" onClick={() => open(setSub, 'finance')} />
         <Row icon="log" label="LOG VIEWER" hint="scrub host footprints" onClick={() => open(setSub, 'logs')} />
         <Row icon="music" label="TRACKER" hint="soundtrack + collection" onClick={() => open(setSub, 'music')} />
         <Row icon="trophy" label="TROPHY CASE" hint="achievements earned" onClick={() => open(setSub, 'achievements')} />

@@ -25,6 +25,7 @@ import { NetMap } from '../apps/NetMap';
 import { SoftwareStore } from '../apps/SoftwareStore';
 import { HardwareManager } from '../apps/HardwareManager';
 import { StockMarket } from '../apps/StockMarket';
+import { Finance } from '../apps/Finance';
 import { Vault } from '../apps/Vault';
 import { LogViewer } from '../apps/LogViewer';
 import { IRC } from '../apps/IRC';
@@ -48,6 +49,7 @@ const APP_REGISTRY: Record<AppType, () => ReactElement> = {
   hardware: () => <HardwareManager />,
   stocks: () => <StockMarket />,
   vault: () => <Vault />,
+  finance: () => <Finance />,
   logs: () => <LogViewer />,
   irc: () => <IRC />,
   achievements: () => <Achievements />,

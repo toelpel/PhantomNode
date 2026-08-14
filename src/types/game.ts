@@ -29,6 +29,7 @@ export type AppType =
   | 'hardware'
   | 'stocks'
   | 'vault'
+  | 'finance'
   | 'logs'
   | 'irc'
   | 'achievements'

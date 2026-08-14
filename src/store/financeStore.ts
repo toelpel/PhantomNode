@@ -92,13 +92,18 @@ const AXIS_LABEL: Record<keyof import('../types/player').PlayerHardware, string>
 /**
  * What the yard would take next, named — so the threat in the warning notice is
  * specific. A risk you can weigh is not the same as a risk you are dealt.
+ *
+ * `null` once the board is stripped to stock. Callers must branch on it rather
+ * than printing a placeholder: "the yard takes one part per cycle · next to go:
+ * nothing" is technically true and reads as a contradiction, which is the same
+ * defect class as a readout calling a sum overdue that mostly is not.
  */
-export function nextPartLabel(): string {
+export function nextPartLabel(): string | null {
   const axis = FinanceEngine.nextRepossessionAxis(
     usePlayerStore.getState().hardware,
     DEFAULT_HARDWARE,
   );
-  return axis === null ? 'nothing — the board is already stock' : AXIS_LABEL[axis];
+  return axis === null ? null : AXIS_LABEL[axis];
 }
 
 export const useFinanceStore = create<FinanceState>((set, get) => ({
@@ -177,7 +182,7 @@ export const useFinanceStore = create<FinanceState>((set, get) => ({
           kind: 'warning',
           title: grace ? 'PAYMENT MISSED' : 'DEFAULT',
           body: grace
-            ? `¢${owed.toLocaleString()} outstanding. Settle it this cycle or they take ${nextPartLabel()}.`
+            ? `¢${owed.toLocaleString()} outstanding. ${nextPartLabel() ? `Settle it this cycle or they take ${nextPartLabel()}.` : 'Nothing left to take — it just stands.'}`
             : `¢${owed.toLocaleString()} outstanding. The yard is taking parts.`,
           ttl: 7000,
         });

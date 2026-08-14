@@ -193,6 +193,50 @@ export const FinanceEngine = {
     return null;
   },
 
+  /** What the level already installed on this axis contributes to the bill. */
+  upkeepShareFor(hw: PlayerHardware, axis: keyof PlayerHardware): number {
+    return Math.round(Math.max(0, hw[axis]) * AXIS_WEIGHT[axis]);
+  },
+
+  /**
+   * The board after one level is ADDED — the mirror of `downgraded`, and the
+   * same shape: RAM doubles because that is how it is bought, everything else
+   * steps up by one, and neither goes past its cap. Pure.
+   *
+   * Exists so the shop can quote what a purchase does to the RUNNING cost
+   * before the player commits. Buying a part used to show only its price,
+   * which is half the bill.
+   */
+  upgraded(
+    hw: PlayerHardware,
+    axis: keyof PlayerHardware,
+    caps: Record<keyof PlayerHardware, number>,
+  ): PlayerHardware {
+    const next = { ...hw };
+    next[axis] =
+      axis === 'ramGb'
+        ? Math.min(caps.ramGb, hw.ramGb * 2)
+        : Math.min(caps[axis], hw[axis] + 1);
+    return next;
+  },
+
+  /**
+   * How much the recurring bill rises if this axis is upgraded one step. Zero
+   * at the cap, where there is nothing left to buy.
+   *
+   * Derived by differencing the rate rather than reading the weight table
+   * directly: RAM doubles rather than increments, so its weight is not its
+   * delta, and a quote taken from the weight would be wrong for exactly the
+   * axis whose numbers are largest.
+   */
+  upkeepDeltaFor(
+    hw: PlayerHardware,
+    axis: keyof PlayerHardware,
+    caps: Record<keyof PlayerHardware, number>,
+  ): number {
+    return this.upkeepFor(this.upgraded(hw, axis, caps)) - this.upkeepFor(hw);
+  },
+
   /**
    * The board after one level is taken. RAM halves because that is how it is
    * bought (the cost curve counts doublings), everything else steps down by

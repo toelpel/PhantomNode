@@ -250,3 +250,73 @@ describe('FinanceEngine — borrowing', () => {
     expect(Number.isInteger(FinanceEngine.interestFor(7_777))).toBe(true);
   });
 });
+
+describe('FinanceEngine — quoting the running cost before the purchase', () => {
+  const CAPS: Record<keyof PlayerHardware, number> = {
+    cpuSlots: 12, cpuLevel: 8, ramGb: 256, modemSpeed: 8, encryption: 8,
+    scanner: 5, sensor: 4, gpu: 6, soundcard: 4, motion: 3,
+  };
+
+  it('mirrors the downgrade: one step up, capped, without mutating the board', () => {
+    const hw = { ...BARE, gpu: 2 };
+    const before = JSON.stringify(hw);
+    expect(FinanceEngine.upgraded(hw, 'gpu', CAPS).gpu).toBe(3);
+    expect(JSON.stringify(hw)).toBe(before);
+  });
+
+  it('doubles memory rather than incrementing it, because that is how it is bought', () => {
+    expect(FinanceEngine.upgraded({ ...BARE, ramGb: 8 }, 'ramGb', CAPS).ramGb).toBe(16);
+  });
+
+  it('never quotes past the cap', () => {
+    const maxed = { ...BARE, gpu: CAPS.gpu, ramGb: CAPS.ramGb };
+    expect(FinanceEngine.upgraded(maxed, 'gpu', CAPS).gpu).toBe(CAPS.gpu);
+    expect(FinanceEngine.upgraded(maxed, 'ramGb', CAPS).ramGb).toBe(CAPS.ramGb);
+    // Nothing left to buy means nothing more to pay.
+    expect(FinanceEngine.upkeepDeltaFor(maxed, 'gpu', CAPS)).toBe(0);
+  });
+
+  it('quotes a positive rise for every axis that still has room', () => {
+    // Quoted against a STOCK board rather than an empty one: memory doubles,
+    // and doubling from zero is zero. The engine mirrors that deliberately —
+    // `upgradeHardware` doubles too, so "fixing" it here would make the quote
+    // disagree with what the purchase actually does, which is worse than an
+    // unreachable edge case. The game never ships a 0 GB board.
+    const stock = { ...BARE, cpuSlots: 2, cpuLevel: 1, ramGb: 4, modemSpeed: 1, encryption: 1, scanner: 1 };
+    for (const axis of HARDWARE_AXES) {
+      expect(FinanceEngine.upkeepDeltaFor(stock, axis, CAPS)).toBeGreaterThan(0);
+    }
+  });
+
+  /**
+   * The reason the delta is DIFFERENCED rather than read off the weight table:
+   * memory doubles, so buying a level adds `current × weight`, not `weight`.
+   * A quote taken from the weight would be wrong for exactly the axis whose
+   * numbers are biggest — and wrong in the player's favour, which is worse.
+   */
+  it('is right for memory, where the weight is not the delta', () => {
+    const hw = { ...BARE, ramGb: 32 };
+    const naive = FinanceEngine.AXIS_WEIGHT.ramGb;
+    const real = FinanceEngine.upkeepDeltaFor(hw, 'ramGb', CAPS);
+    expect(real).toBeGreaterThan(naive);
+    // 32 → 64 GB adds 32 GB of weight.
+    expect(real).toBe(
+      FinanceEngine.upkeepFor({ ...hw, ramGb: 64 }) - FinanceEngine.upkeepFor(hw),
+    );
+  });
+
+  it('what the quote promises is what the bill charges', () => {
+    // The whole point: buy the part, and the bill rises by exactly the quote.
+    const hw = { ...BARE, cpuLevel: 2 };
+    const quoted = FinanceEngine.upkeepDeltaFor(hw, 'cpuLevel', CAPS);
+    const after = FinanceEngine.upgraded(hw, 'cpuLevel', CAPS);
+    expect(FinanceEngine.upkeepFor(after)).toBe(FinanceEngine.upkeepFor(hw) + quoted);
+  });
+
+  it('attributes each axis a share of the bill that grows with its level', () => {
+    expect(FinanceEngine.upkeepShareFor(BARE, 'gpu')).toBe(0);
+    expect(FinanceEngine.upkeepShareFor({ ...BARE, gpu: 3 }, 'gpu')).toBeGreaterThan(
+      FinanceEngine.upkeepShareFor({ ...BARE, gpu: 1 }, 'gpu'),
+    );
+  });
+});
