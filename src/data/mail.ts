@@ -24,6 +24,10 @@ Stay independent for as long as you can afford to. Take the small jobs. Build ha
 
 I left a starter wallet on the gateway. ¢5,000. It is not much. Make it last.
 
+One thing nobody tells you until it is too late: the box is not free to keep. The people who rent me the rack take their money on a cycle, automatically, and the charge grows with whatever you bolt onto the board — so a fat rig is a standing debt, not a trophy. Watch the RENT figure in the taskbar; ledger.exe has the whole picture and lets you settle early. Pay ahead when you are flush. It never costs you the time you already hold.
+
+Miss it and they will not chase you. They send a recovery agent and take a part off the board — the sound card first, the things you actually hack with last. You get one cycle of grace, and they tell you exactly what goes next. I let it happen once. Do not.
+
 — [previous_owner]
 ps. if you ever see the handle GHOST_7 in the network, do not trace them. trust me.`,
     timestamp: 0,
