@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { ShellEngine, GATEWAY_COMMANDS } from './ShellEngine';
+import { ShellEngine, GATEWAY_COMMANDS, APP_ALIASES } from './ShellEngine';
 import { FileSystemEngine } from './FileSystemEngine';
 import { CheatEngine } from './CheatEngine';
 import { CHEATS } from '../data/cheats';
@@ -7,6 +7,9 @@ import { useNetworkStore } from '../store/networkStore';
 import { usePlayerStore } from '../store/playerStore';
 import { getPopulation } from './IdentityEngine';
 import type { WorldServer } from '../types/network';
+import type { AppType } from '../types/game';
+
+const gateway = (l: string) => ShellEngine.run(l, { mode: 'gateway' });
 
 function makeServer(over: Partial<WorldServer> = {}): WorldServer {
   return {
@@ -518,5 +521,62 @@ describe('ShellEngine — Tier 2b: aliases + run (#208)', () => {
     expect(ShellEngine.candidates('run ', { mode: 'gateway' }).matches).toContain('disrupt');
     expect(ShellEngine.candidates('unalias ', { mode: 'gateway' }).matches).toContain('hit');
     clearAliases();
+  });
+});
+
+/**
+ * §7 promises the Terminal mirrors every UI action. An app that ships without
+ * an `open` alias quietly breaks that promise and nothing notices — `finance`
+ * and `notifications` both shipped that way and were found by hand.
+ */
+describe('ShellEngine — every app is reachable from the shell', () => {
+  // Every member of AppType, listed rather than derived: a union cannot be
+  // enumerated at runtime, so this is the exhaustive-Record discipline in the
+  // only form TypeScript allows. Adding an app without adding it here is a
+  // type error on the Record below.
+  const EVERY_APP: Record<AppType, true> = {
+    terminal: true,
+    mail: true,
+    missions: true,
+    netmap: true,
+    store: true,
+    hardware: true,
+    stocks: true,
+    vault: true,
+    finance: true,
+    logs: true,
+    irc: true,
+    achievements: true,
+    investigation: true,
+    intel: true,
+    notifications: true,
+    music: true,
+  };
+
+  it('has an alias for every app', () => {
+    const reachable = new Set(Object.values(APP_ALIASES));
+    for (const app of Object.keys(EVERY_APP) as AppType[]) {
+      expect(reachable).toContain(app);
+    }
+  });
+
+  it('offers the ledger by name, and opens it', () => {
+    const r = gateway('open ledger');
+    expect(r.action).toEqual({ kind: 'openApp', app: 'finance' });
+  });
+
+  it('accepts the plain-language names a player would actually type', () => {
+    for (const word of ['finance', 'ledger', 'money', 'rent']) {
+      expect(gateway(`open ${word}`).action).toEqual({ kind: 'openApp', app: 'finance' });
+    }
+  });
+
+  it('lists only names it can actually resolve', () => {
+    // The help line is a promise too: every name it prints must open something.
+    const help = gateway('open').lines.map((l) => l.text).join(' ');
+    for (const name of help.split('·').map((x) => x.trim()).filter(Boolean)) {
+      if (!/^[a-z]+$/.test(name)) continue;
+      expect(APP_ALIASES[name]).toBeDefined();
+    }
   });
 });

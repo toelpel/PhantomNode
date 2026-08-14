@@ -321,13 +321,20 @@ function processTable(): ShellLine[] {
  * store opens. The keys double as the Tab-completion candidates for `open`, so
  * every completion is a name the command actually resolves.
  */
-const APP_ALIASES: Record<string, AppType> = {
+/**
+ * Exported so a test can assert that EVERY app is reachable from the shell.
+ * §7 promises the Terminal mirrors every UI action, and an app that ships
+ * without an alias here quietly breaks that promise — `finance` and
+ * `notifications` both did until the gap was noticed by hand.
+ */
+export const APP_ALIASES: Record<string, AppType> = {
   netmap: 'netmap', net: 'netmap', map: 'netmap',
   missions: 'missions', mission: 'missions', contracts: 'missions', contract: 'missions',
   store: 'store', darkmarket: 'store', darknet: 'store', software: 'store', shop: 'store',
   hardware: 'hardware', gateway: 'hardware', rig: 'hardware',
   market: 'stocks', stocks: 'stocks',
   vault: 'vault',
+  finance: 'finance', ledger: 'finance', money: 'finance', rent: 'finance',
   logs: 'logs', logviewer: 'logs', logscrub: 'logs',
   irc: 'irc', chat: 'irc',
   mail: 'mail', inbox: 'mail',
@@ -336,12 +343,13 @@ const APP_ALIASES: Record<string, AppType> = {
   achievements: 'achievements', trophies: 'achievements',
   music: 'music', tracker: 'music',
   terminal: 'terminal', console: 'terminal',
+  notifications: 'notifications', notices: 'notifications',
 };
 
 /** The canonical app names offered by `open` help + Tab completion. */
 const OPEN_APP_NAMES = [
-  'netmap', 'missions', 'store', 'hardware', 'market', 'vault',
-  'intel', 'logs', 'irc', 'mail', 'music',
+  'netmap', 'missions', 'store', 'hardware', 'market', 'vault', 'ledger',
+  'intel', 'logs', 'irc', 'mail', 'music', 'notices',
 ];
 
 /** Commands whose first argument is an app name (completed against APP_ALIASES). */
