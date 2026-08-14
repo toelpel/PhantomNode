@@ -195,3 +195,58 @@ describe('FinanceEngine — default and repossession', () => {
     expect([...FinanceEngine.REPOSSESSION_ORDER].sort()).toEqual([...HARDWARE_AXES].sort());
   });
 });
+
+describe('FinanceEngine — borrowing', () => {
+  it('ratchets the credit rating and never lets it fall', () => {
+    // Reputation rises AND falls; the bank remembers the best year.
+    let cr = 0;
+    for (const rating of [4, 11, 30, 12, 47, 5, 22]) {
+      const next = FinanceEngine.ratchetCreditRating(cr, rating);
+      expect(next).toBeGreaterThanOrEqual(cr);
+      cr = next;
+    }
+    expect(cr).toBe(47);
+  });
+
+  it('gives a new agent a floor to borrow against', () => {
+    expect(FinanceEngine.creditLimit(0)).toBeGreaterThan(0);
+  });
+
+  it('raises the limit with standing', () => {
+    expect(FinanceEngine.creditLimit(40)).toBeGreaterThan(FinanceEngine.creditLimit(10));
+  });
+
+  it('counts an outstanding loan against the headroom rather than ignoring it', () => {
+    const limit = FinanceEngine.creditLimit(20);
+    expect(FinanceEngine.borrowableNow(20, 0)).toBe(limit);
+    expect(FinanceEngine.borrowableNow(20, 1000)).toBe(limit - 1000);
+    // Never negative, even carrying more than the limit allows.
+    expect(FinanceEngine.borrowableNow(20, limit + 99_999)).toBe(0);
+  });
+
+  it('never gives a larger loan a better rate', () => {
+    let previous = 0;
+    for (const principal of [1, 5_000, 10_000, 10_001, 40_000, 40_001, 250_000]) {
+      const rate = FinanceEngine.rateFor(principal);
+      expect(rate).toBeGreaterThanOrEqual(previous);
+      previous = rate;
+    }
+  });
+
+  it('steps the rate up at each tier boundary, on both sides', () => {
+    for (const tier of FinanceEngine.RATE_TIERS) {
+      if (!Number.isFinite(tier.upTo)) continue;
+      expect(FinanceEngine.rateFor(tier.upTo)).toBeLessThan(FinanceEngine.rateFor(tier.upTo + 1));
+    }
+  });
+
+  it('charges interest that grows with what is carried, and nothing on nothing', () => {
+    expect(FinanceEngine.interestFor(0)).toBe(0);
+    expect(FinanceEngine.interestFor(-500)).toBe(0);
+    expect(FinanceEngine.interestFor(20_000)).toBeGreaterThan(FinanceEngine.interestFor(5_000));
+  });
+
+  it('returns whole credits of interest', () => {
+    expect(Number.isInteger(FinanceEngine.interestFor(7_777))).toBe(true);
+  });
+});

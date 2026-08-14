@@ -151,7 +151,12 @@ export function Taskbar() {
   // Upkeep is derived from live hardware rather than stored, so buying a card
   // moves the readout on the same frame the purchase lands.
   const hardware = usePlayerStore((s) => s.hardware);
-  const upkeep = FinanceEngine.upkeepFor(hardware);
+  const principal = useFinanceStore((s) => s.principal);
+  // The whole charge, not just the rack: carrying a loan raises the bill, and a
+  // readout that quoted only the upkeep would understate what is about to be
+  // taken. One authority for the sum (`billFor`), same as the mail and the
+  // charge itself.
+  const upkeep = FinanceEngine.billFor(hardware, principal, 0);
   const arrears = useFinanceStore((s) => s.arrears);
   const dueTick = useFinanceStore((s) => s.dueTick);
   const ticksToBill = FinanceEngine.ticksUntilDue(nowTick, dueTick);
@@ -561,7 +566,7 @@ export function Taskbar() {
           title={
             arrears > 0
               ? `¢${arrears.toLocaleString()} of gateway upkeep is late. Click to settle it — the next charge of ¢${upkeep.toLocaleString()} stays on its own schedule, ${ticksToBill} ticks out.\n\nLeft standing, the yard takes ${nextPartAtRisk} off the board.`
-              : `Gateway upkeep — ¢${upkeep.toLocaleString()} per cycle, scaled to the hardware installed. Next charge in ${ticksToBill} ticks. Click to settle early.`
+              : `Gateway charge — ¢${upkeep.toLocaleString()} per cycle: the rack, scaled to what is installed${principal > 0 ? `, plus ¢${FinanceEngine.interestFor(principal).toLocaleString()} interest on ¢${principal.toLocaleString()} borrowed` : ''}. Next charge in ${ticksToBill} ticks. Click to settle early.`
           }
         />
         <Stat

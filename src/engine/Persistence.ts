@@ -186,6 +186,9 @@ interface SaveBlob {
     warned: boolean;
     /** Absent on slice-1 saves → reads as zero, i.e. full grace restored. */
     missedCycles?: number;
+    /** Absent before borrowing existed → no loan, and the ratchet re-seeds. */
+    principal?: number;
+    creditRating?: number;
   };
   /** Season-1 plot state. Absent on pre-plot saves → the arc starts fresh. */
   plot?: {
@@ -335,7 +338,14 @@ function snapshot(): SaveBlob {
     })(),
     finance: (() => {
       const f = useFinanceStore.getState();
-      return { dueTick: f.dueTick, arrears: f.arrears, warned: f.warned, missedCycles: f.missedCycles };
+      return {
+        dueTick: f.dueTick,
+        arrears: f.arrears,
+        warned: f.warned,
+        missedCycles: f.missedCycles,
+        principal: f.principal,
+        creditRating: f.creditRating,
+      };
     })(),
     plot: (() => {
       const p = usePlotStore.getState();
@@ -543,10 +553,14 @@ function restore(blob: AnyBlob): void {
           // A slice-1 save has no counter; restoring it as 0 hands the player
           // their grace back rather than seizing a part on the next bill.
           missedCycles: fin.missedCycles ?? 0,
+          principal: fin.principal ?? 0,
+          // Absent on a pre-borrowing save: 0 re-seeds from live reputation on
+          // the next tick, so nobody loses standing they had already earned.
+          creditRating: fin.creditRating ?? 0,
         }
       : // Pre-finance save: unscheduled, so the next tick schedules the first
         // bill forward rather than backdating one onto a player who never owed it.
-        { dueTick: 0, arrears: 0, warned: false, missedCycles: 0 },
+        { dueTick: 0, arrears: 0, warned: false, missedCycles: 0, principal: 0, creditRating: 0 },
   );
 
   // The Phantom Node arc resumes where it left off. A pre-plot save starts the

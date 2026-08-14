@@ -40,7 +40,22 @@ export interface FinanceState {
    * `GRACE_CYCLES` — one bad job is survivable, a pattern is not.
    */
   missedCycles: number;
+  /**
+   * Outstanding borrowed principal. Separate from `arrears` on purpose:
+   * arrears are OVERDUE and drive repossession, principal is merely CARRIED.
+   * Taking a loan must not read as a missed payment.
+   */
+  principal: number;
+  /**
+   * The bank's view of you — the high-water mark of your reputation, which
+   * never falls. Ratcheted on every tick from playerStore.rating.
+   */
+  creditRating: number;
 
+  /** Draw against the credit limit. Returns success. */
+  borrow: (amount: number) => boolean;
+  /** Repay principal, in part or in full. Returns the amount actually repaid. */
+  repay: (amount: number) => number;
   /** Advance the clock to `tick`: schedule, warn, or charge. */
   tickFinance: (tick: number) => void;
   /** Settle the current bill early, plus anything outstanding. Returns success. */
@@ -56,6 +71,8 @@ const CLEAR = {
   arrears: 0,
   warned: false,
   missedCycles: 0,
+  principal: 0,
+  creditRating: 0,
 };
 
 /** Player-facing names for the board's parts, used in the seizure notices. */
@@ -90,6 +107,15 @@ export const useFinanceStore = create<FinanceState>((set, get) => ({
   tickFinance: (tick) => {
     const s = get();
 
+    // The bank's memory, ratcheted. Done here rather than by hooking every
+    // call site that moves reputation: one place, and it cannot be forgotten
+    // by a future caller that raises rating some new way.
+    const ratcheted = FinanceEngine.ratchetCreditRating(
+      s.creditRating,
+      usePlayerStore.getState().rating,
+    );
+    if (ratcheted !== s.creditRating) set({ creditRating: ratcheted });
+
     // Unscheduled: a new identity, or a save written before this feature
     // existed. Schedule forward from now rather than backdating, so nobody is
     // charged for the time before the meter was installed.
@@ -99,7 +125,7 @@ export const useFinanceStore = create<FinanceState>((set, get) => ({
     }
 
     if (!s.warned && FinanceEngine.isInWarnWindow(tick, s.dueTick)) {
-      const due = FinanceEngine.upkeepFor(usePlayerStore.getState().hardware) + s.arrears;
+      const due = FinanceEngine.billFor(usePlayerStore.getState().hardware, s.principal, s.arrears);
       set({ warned: true });
       SoundEngine.auditPulse();
       useGameStore.getState().addMail({
@@ -119,7 +145,7 @@ export const useFinanceStore = create<FinanceState>((set, get) => ({
     }
 
     if (tick >= s.dueTick) {
-      const owed = FinanceEngine.upkeepFor(usePlayerStore.getState().hardware) + s.arrears;
+      const owed = FinanceEngine.billFor(usePlayerStore.getState().hardware, s.principal, s.arrears);
       const paid = useGameStore.getState().deductCredits(owed);
 
       // All-or-nothing rather than taking what is there. Draining a player to
@@ -162,6 +188,76 @@ export const useFinanceStore = create<FinanceState>((set, get) => ({
         if (!grace) get().repossess();
       }
     }
+  },
+
+  /**
+   * Draw against the limit. The money lands on the balance immediately; what
+   * it costs shows up as interest folded into every subsequent bill, so a loan
+   * is felt as a raised running cost rather than as a second deadline.
+   *
+   * Refused rather than clamped when it exceeds the headroom: silently handing
+   * over less than was asked for is the kind of thing a player discovers three
+   * cycles later, from the interest.
+   */
+  borrow: (amount) => {
+    const s = get();
+    const want = Math.floor(amount);
+    if (want <= 0) return false;
+    if (want > FinanceEngine.borrowableNow(s.creditRating, s.principal)) return false;
+
+    const nextPrincipal = s.principal + want;
+    const wasRate = FinanceEngine.rateFor(s.principal);
+    const nowRate = FinanceEngine.rateFor(nextPrincipal);
+
+    set({ principal: nextPrincipal });
+    useGameStore.getState().addCredits(want);
+    useGameStore.getState().addMail({
+      from: 'Off-Shore Hosting (credit)',
+      subject: `[CREDIT] ¢${want.toLocaleString()} advanced`,
+      body:
+        `Drawn against your standing. The principal is not on a deadline — the interest is, and it rides the same cycle as your rack charge.\n\n` +
+        `Advanced: ¢${want.toLocaleString()}\n` +
+        `Principal now: ¢${nextPrincipal.toLocaleString()}\n` +
+        `Rate: ${(nowRate * 100).toFixed(1)}% per cycle (¢${FinanceEngine.interestFor(nextPrincipal).toLocaleString()} added to each bill)\n` +
+        (nowRate > wasRate
+          ? `\nNote: this draw moved the WHOLE balance into a worse tier. The rate applies to everything you carry, not only to the new money.\n`
+          : '') +
+        `\nRepay whenever you like. We do not charge for settling early.`,
+      read: false,
+      faction: 'neutral',
+    });
+    useUIStore.getState().pushToast({
+      kind: 'success',
+      title: 'CREDIT ADVANCED',
+      body: `¢${want.toLocaleString()} · ${(nowRate * 100).toFixed(1)}%/cycle · bill +¢${FinanceEngine.interestFor(nextPrincipal).toLocaleString()}.`,
+      ttl: 6000,
+    });
+    return true;
+  },
+
+  /**
+   * Repay principal. Takes what the balance can actually cover rather than
+   * refusing outright — unlike borrowing, a partial repayment is exactly what
+   * the player asked for and leaves them no worse informed.
+   */
+  repay: (amount) => {
+    const s = get();
+    const want = Math.min(Math.floor(amount), s.principal, useGameStore.getState().credits);
+    if (want <= 0) return 0;
+    if (!useGameStore.getState().deductCredits(want)) return 0;
+
+    const left = s.principal - want;
+    set({ principal: left });
+    useUIStore.getState().pushToast({
+      kind: 'success',
+      title: left === 0 ? 'LOAN CLEARED' : 'PRINCIPAL REDUCED',
+      body:
+        left === 0
+          ? `¢${want.toLocaleString()} repaid. Nothing outstanding.`
+          : `¢${want.toLocaleString()} repaid · ¢${left.toLocaleString()} left · bill now +¢${FinanceEngine.interestFor(left).toLocaleString()}/cycle.`,
+      ttl: 5000,
+    });
+    return want;
   },
 
   /**
@@ -269,7 +365,7 @@ export const useFinanceStore = create<FinanceState>((set, get) => ({
       return true;
     }
 
-    const owed = FinanceEngine.upkeepFor(usePlayerStore.getState().hardware);
+    const owed = FinanceEngine.billFor(usePlayerStore.getState().hardware, s.principal, 0);
     if (!useGameStore.getState().deductCredits(owed)) return false;
     set({ dueTick: FinanceEngine.nextDueTick(tick), warned: false });
     useUIStore.getState().pushToast({

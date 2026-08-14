@@ -310,3 +310,117 @@ describe('financeStore — a seized part is worth what it is worth', () => {
     expect(useFinanceStore.getState().arrears).toBeGreaterThan(0);
   });
 });
+
+/**
+ * Borrowing. The whole point of the slice is that a loan reuses the machinery
+ * already built: it raises the recurring bill, misses the same deadline, and
+ * defaults into the same repossession. No second ladder.
+ */
+describe('financeStore — borrowing', () => {
+  beforeEach(() => {
+    useGameStore.getState().hardReset();
+    useFinanceStore.getState().tickFinance(1); // seed the ratchet + schedule
+  });
+
+  it('puts the money on the balance and the debt on the books', () => {
+    const before = useGameStore.getState().credits;
+    expect(useFinanceStore.getState().borrow(5000)).toBe(true);
+    expect(useGameStore.getState().credits).toBe(before + 5000);
+    expect(useFinanceStore.getState().principal).toBe(5000);
+  });
+
+  it('refuses a draw beyond the limit rather than quietly shrinking it', () => {
+    const room = FinanceEngine.borrowableNow(
+      useFinanceStore.getState().creditRating,
+      useFinanceStore.getState().principal,
+    );
+    const before = useGameStore.getState().credits;
+    expect(useFinanceStore.getState().borrow(room + 1)).toBe(false);
+    expect(useGameStore.getState().credits).toBe(before);
+    expect(useFinanceStore.getState().principal).toBe(0);
+  });
+
+  it('refuses nonsense amounts', () => {
+    expect(useFinanceStore.getState().borrow(0)).toBe(false);
+    expect(useFinanceStore.getState().borrow(-5000)).toBe(false);
+  });
+
+  it('raises the recurring bill by the interest — a loan is a running cost', () => {
+    const plain = FinanceEngine.billFor(usePlayerStore.getState().hardware, 0, 0);
+    useFinanceStore.getState().borrow(5000);
+    expect(FinanceEngine.billFor(usePlayerStore.getState().hardware, useFinanceStore.getState().principal, 0)).toBeGreaterThan(plain);
+  });
+
+  it('charges that interest on the next bill, and carries the principal', () => {
+    useFinanceStore.getState().borrow(5000);
+    useGameStore.setState({ credits: 999_999 });
+    const before = useGameStore.getState().credits;
+    const owed = FinanceEngine.billFor(usePlayerStore.getState().hardware, useFinanceStore.getState().principal, 0);
+
+    useFinanceStore.getState().tickFinance(useFinanceStore.getState().dueTick);
+
+    expect(useGameStore.getState().credits).toBe(before - owed);
+    // The principal is CARRIED, not repaid by the bill.
+    expect(useFinanceStore.getState().principal).toBe(5000);
+  });
+
+  it('takes what the balance covers on repayment, and reduces the bill', () => {
+    useFinanceStore.getState().borrow(5000);
+    const withLoan = FinanceEngine.billFor(usePlayerStore.getState().hardware, useFinanceStore.getState().principal, 0);
+    useGameStore.setState({ credits: 2000 });
+
+    expect(useFinanceStore.getState().repay(5000)).toBe(2000);
+    expect(useFinanceStore.getState().principal).toBe(3000);
+    expect(FinanceEngine.billFor(usePlayerStore.getState().hardware, useFinanceStore.getState().principal, 0)).toBeLessThan(withLoan);
+  });
+
+  it('clears the loan on full repayment and stops charging interest', () => {
+    useFinanceStore.getState().borrow(5000);
+    useGameStore.setState({ credits: 999_999 });
+    useFinanceStore.getState().repay(5000);
+    expect(useFinanceStore.getState().principal).toBe(0);
+    expect(FinanceEngine.billFor(usePlayerStore.getState().hardware, 0, 0)).toBe(FinanceEngine.billFor(usePlayerStore.getState().hardware, useFinanceStore.getState().principal, 0));
+  });
+
+  it('repays nothing when there is nothing to repay or nothing to pay with', () => {
+    expect(useFinanceStore.getState().repay(1000)).toBe(0);
+    useFinanceStore.getState().borrow(5000);
+    useGameStore.setState({ credits: 0 });
+    expect(useFinanceStore.getState().repay(1000)).toBe(0);
+  });
+
+  it('lets standing earned later raise the limit, and never lowers it again', () => {
+    const early = FinanceEngine.borrowableNow(useFinanceStore.getState().creditRating, 0);
+    usePlayerStore.setState({ rating: 60 });
+    useFinanceStore.getState().tickFinance(2);
+    const rich = FinanceEngine.borrowableNow(useFinanceStore.getState().creditRating, 0);
+    expect(rich).toBeGreaterThan(early);
+
+    // Fall from grace: the bank still remembers.
+    usePlayerStore.setState({ rating: 1 });
+    useFinanceStore.getState().tickFinance(3);
+    expect(useFinanceStore.getState().creditRating).toBe(60);
+  });
+
+  it('defaults through the SAME repossession path — no second ladder', () => {
+    usePlayerStore.setState((s) => ({ hardware: { ...s.hardware, soundcard: 2 } }));
+    useFinanceStore.getState().borrow(5000);
+    useGameStore.setState({ credits: 0 });
+
+    // Two missed bills: the interest is what goes unpaid, and the yard comes.
+    useFinanceStore.getState().tickFinance(useFinanceStore.getState().dueTick);
+    useFinanceStore.getState().tickFinance(useFinanceStore.getState().dueTick);
+
+    expect(usePlayerStore.getState().hardware.soundcard).toBe(1);
+    expect(useLegalStore.getState().stage).toBe('clear');
+    // Repossession settles ARREARS; the principal itself is untouched.
+    expect(useFinanceStore.getState().principal).toBe(5000);
+  });
+
+  it('is wiped for a new identity', () => {
+    useFinanceStore.getState().borrow(5000);
+    useGameStore.getState().hardReset();
+    expect(useFinanceStore.getState().principal).toBe(0);
+    expect(useFinanceStore.getState().creditRating).toBe(0);
+  });
+});
