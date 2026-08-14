@@ -215,5 +215,86 @@ export const FinanceEngine = {
   settlementFor(rebuyCost: number): number {
     return Math.max(0, Math.round(rebuyCost * this.RESALE_FRACTION));
   },
+
+  // ── Borrowing (#304) ────────────────────────────────────────────────────
+
+  /**
+   * Credits of headroom per point of credit rating. Uplink priced its loans
+   * off exactly this shape (`maxcredit = currentLoan + creditrating × 100`).
+   */
+  CREDIT_PER_RATING: 900,
+
+  /** Floor, so a brand-new agent can borrow something rather than nothing. */
+  BASE_CREDIT_LIMIT: 3000,
+
+  /**
+   * Per-cycle interest by size of the outstanding principal. Bigger is worse,
+   * always — borrowing large has to be a trade rather than obviously correct.
+   * Boundaries are the principal at which the next tier starts.
+   */
+  RATE_TIERS: [
+    { upTo: 10_000, rate: 0.03 },
+    { upTo: 40_000, rate: 0.05 },
+    { upTo: Infinity, rate: 0.08 },
+  ] as { upTo: number; rate: number }[],
+
+  /**
+   * The bank's view of you, and deliberately more forgiving than everyone
+   * else's: it is the HIGH-WATER MARK of your reputation and never falls.
+   *
+   * That single rule is what makes this a genuinely third axis — reputation
+   * falls, heat decays, ethics swings, and the bank remembers your best year.
+   * Mechanically it means an agent who has fallen from grace still has one
+   * institution that will deal with them, which is exactly the situation where
+   * a loan is an interesting offer rather than a formality.
+   */
+  ratchetCreditRating(previous: number, currentRating: number): number {
+    return Math.max(previous, currentRating);
+  },
+
+  /** Total principal this standing supports, before existing debt. */
+  creditLimit(creditRating: number): number {
+    return this.BASE_CREDIT_LIMIT + Math.max(0, creditRating) * this.CREDIT_PER_RATING;
+  },
+
+  /**
+   * What can still be drawn. An outstanding loan eats headroom rather than
+   * being ignored, so the limit is on total exposure and not per-draw.
+   */
+  borrowableNow(creditRating: number, principal: number): number {
+    return Math.max(0, this.creditLimit(creditRating) - Math.max(0, principal));
+  },
+
+  /**
+   * Per-cycle rate for a given outstanding principal. Derived from the total
+   * rather than stored per draw: borrowing more can push the WHOLE balance
+   * into a worse tier, which is a real consequence and one sentence to explain.
+   */
+  rateFor(principal: number): number {
+    const p = Math.max(0, principal);
+    for (const tier of this.RATE_TIERS) {
+      if (p <= tier.upTo) return tier.rate;
+    }
+    return this.RATE_TIERS[this.RATE_TIERS.length - 1]!.rate;
+  },
+
+  /** Interest added to the coming bill for carrying `principal`. */
+  interestFor(principal: number): number {
+    return Math.round(Math.max(0, principal) * this.rateFor(principal));
+  },
+
+  /**
+   * What one cycle costs: the rack, plus interest on anything borrowed, plus
+   * whatever is already late.
+   *
+   * Defined once because it is read in five places — the warning, the charge,
+   * early settlement, the taskbar and the tests — and five independent sums are
+   * how a label ends up disagreeing with the click beneath it. Takes the
+   * hardware rather than reading a store, so a component that subscribes to
+   * hardware re-renders when the figure moves.
+   */
+  billFor(hw: PlayerHardware, principal: number, arrears: number): number {
+    return this.upkeepFor(hw) + this.interestFor(principal) + Math.max(0, arrears);
+  },
 };
 

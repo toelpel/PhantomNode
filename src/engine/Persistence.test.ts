@@ -1120,3 +1120,44 @@ describe('Persistence — the default counter rides the slot', () => {
     expect(useFinanceStore.getState().missedCycles).toBe(0);
   });
 });
+
+describe('Persistence — the loan rides the slot', () => {
+  beforeEach(() => {
+    useMemory();
+    useGameStore.getState().hardReset();
+  });
+
+  it('round-trips the principal and the credit rating', () => {
+    useFinanceStore.setState({ dueTick: 8000, principal: 12_500, creditRating: 41 });
+    const id = Persistence.createSlot('run');
+    useFinanceStore.getState().reset();
+    Persistence.load(id);
+    expect(useFinanceStore.getState().principal).toBe(12_500);
+    expect(useFinanceStore.getState().creditRating).toBe(41);
+  });
+
+  /**
+   * A save from before borrowing existed has neither field. It must load with
+   * no loan — and with the ratchet re-seeding from live reputation on the next
+   * tick, so nobody loses standing they had already earned.
+   */
+  it('a save from before borrowing loads debt-free and re-seeds the ratchet', () => {
+    const storage = useMemory();
+    useFinanceStore.setState({ dueTick: 8000, principal: 9_000, creditRating: 55 });
+    const id = Persistence.createSlot('legacy');
+    const key = `phantomnode_slot_v2_${id}`;
+    const blob = JSON.parse(storage.getItem(key)!);
+    delete blob.finance.principal;
+    delete blob.finance.creditRating;
+    storage.setItem(key, JSON.stringify(blob));
+
+    useFinanceStore.getState().reset();
+    expect(Persistence.load(id)).toBe(true);
+    expect(useFinanceStore.getState().principal).toBe(0);
+    expect(useFinanceStore.getState().creditRating).toBe(0);
+
+    usePlayerStore.setState({ rating: 33 });
+    useFinanceStore.getState().tickFinance(10);
+    expect(useFinanceStore.getState().creditRating).toBe(33);
+  });
+});
