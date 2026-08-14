@@ -15,7 +15,8 @@
     "gen:manual-shots": "tsx scripts/gen-manual-screenshots.ts",
     "audit:music": "tsx scripts/audit-music.ts",
     "worker:dev": "wrangler dev --config worker/wrangler.toml",
-    "worker:deploy": "wrangler deploy --config worker/wrangler.toml"
+    "worker:deploy": "wrangler deploy --config worker/wrangler.toml",
+    "audit:finance": "tsx scripts/audit-finance.ts"
   },
   "dependencies": {
     "framer-motion": "^13.0.0",
