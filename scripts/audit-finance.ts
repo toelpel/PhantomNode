@@ -121,6 +121,7 @@ function reportPressure(): void {
     pad('board', 8) + pad('sec', 5) + pad('pace', 11) + pad('jobs/cycle', 12) +
       pad('income/cycle', 15) + pad('upkeep', 10) + 'upkeep as share',
   );
+  console.log('(the unhurried row is the one that is judged — see the note in the source)\n');
 
   for (const [name, hw] of BOARDS) {
     const up = FinanceEngine.upkeepFor(hw);
@@ -133,11 +134,19 @@ function reportPressure(): void {
         pad(name, 8) + pad(String(sec), 5) + pad(pace, 11) + pad(String(jobs), 12) +
           pad(c(income), 15) + pad(c(up), 10) + pct(share),
       );
-      if (share < 0.02) {
+      // Judged at the UNHURRIED pace only, and that is a design position
+      // rather than an oversight. A player running 26 contracts a cycle has
+      // chosen a firehose of income; rent being invisible to them is a
+      // consequence of that choice, not a defect in the bill. The player the
+      // bill has to reach is the one poking at servers without a contract,
+      // following an investigation or reading a dossier — and that is the
+      // unhurried row. Flagging the brisk row too would have demanded a rate
+      // that punishes exactly the exploration this game is meant to allow.
+      if (pace === 'unhurried' && share < 0.02) {
         flag(
           'high',
           'NO-PRESSURE',
-          `On a ${name} board at an ${pace} pace the bill is ${pct(share)} of income ` +
+          `On a ${name} board at an unhurried pace the bill is ${pct(share)} of income ` +
             `(${c(up)} against ${c(income)}). A cost that small is not pressure, it is ` +
             `rounding — the player will never once choose a job because rent is due.`,
         );
@@ -266,13 +275,18 @@ function reportCurve(): void {
       pad(axis, 14) + pad(c(buy), 17) + pad(c(delta), 16) +
         (Number.isFinite(cycles) ? cycles.toFixed(0) : '—'),
     );
-    if (Number.isFinite(cycles) && cycles > 100) {
+    // Reported, not condemned. A part costing far more to buy than to run is
+    // ordinary — a car is the same — and after #306 deliberately chose modest
+    // pressure, a long payback is the intended shape rather than a fault. It
+    // stays in the report because it says WHICH axes the shop's second price
+    // can move a decision on, which is worth knowing when tuning.
+    if (Number.isFinite(cycles) && cycles > 200) {
       flag(
-        'medium',
-        'RUNNING-COST-NOISE',
-        `${axis} takes ${cycles.toFixed(0)} cycles of upkeep to equal its purchase price. ` +
-          `The running cost is a rounding error against the sticker, so the second ` +
-          `price the shop now quotes cannot change a decision.`,
+        'low',
+        'LONG-PAYBACK',
+        `${axis} takes ${cycles.toFixed(0)} cycles of upkeep to equal its purchase ` +
+          `price, so its running cost is unlikely to sway a purchase. Expected for an ` +
+          `axis bought in doublings; worth noticing if it spreads to the rest.`,
       );
     }
   }

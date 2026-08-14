@@ -24,9 +24,13 @@ import type { PlayerHardware } from '../types/player';
  *
  * Weighted rather than summed, because the axes are on wildly different scales:
  * `ramGb` runs to 256 while `gpu` runs to a handful, so a naive sum would make
- * the bill a RAM readout with rounding noise attached. The weights are a first
- * pass and are expected to move in the balance slice (#306) — which is why the
- * test suite asserts monotonicity and bounds rather than pinning any of them.
+ * the bill a RAM readout with rounding noise attached.
+ *
+ * Tuned fivefold in the balance pass (#306), where `npm run audit:finance`
+ * measured the original set at 0.4–2.0% of income — rounding, not pressure.
+ * The base charge deliberately did NOT move with them; see BASE_UPKEEP. The
+ * test suite asserts monotonicity and bounds rather than pinning any figure,
+ * which is what let this change land without editing a single assertion.
  *
  * An exhaustive Record, so adding an eleventh axis is a type error here rather
  * than a silently free upgrade. Phase 5.24's AssetKind maps are the precedent.
@@ -42,20 +46,20 @@ import type { PlayerHardware } from '../types/player';
 export const MIN_AXIS_WEIGHT = 1;
 
 export const AXIS_WEIGHT: Record<keyof PlayerHardware, number> = {
-  cpuSlots: 26,
-  cpuLevel: 22,
+  cpuSlots: 130,
+  cpuLevel: 110,
   // Lowest weight on the board because it has by far the most units (RAM runs
   // to 256 where gpu runs to a handful) — but still above the rounding floor.
-  ramGb: 1.2,
-  modemSpeed: 14,
-  encryption: 18,
-  scanner: 12,
-  sensor: 16,
-  gpu: 30,
+  ramGb: 6,
+  modemSpeed: 70,
+  encryption: 90,
+  scanner: 60,
+  sensor: 80,
+  gpu: 150,
   // Cosmetic by design (ADR-0001) — it gates nothing, so it costs the least to
   // run. It is not free, because a card in the board still draws power.
-  soundcard: 6,
-  motion: 10,
+  soundcard: 30,
+  motion: 50,
 };
 
 /** Every axis name, for exhaustive iteration by callers and tests. */
@@ -107,15 +111,36 @@ export const FinanceEngine = {
   /** How far ahead of the due tick the bill announces itself. */
   WARN_LEAD_TICKS: 600,
 
-  /** The standing charge, owed before a single upgrade is bought. */
+  /**
+   * The standing charge, owed before a single upgrade is bought — and
+   * deliberately NOT scaled with the weights above.
+   *
+   * The balance pass (#306) raised the hardware weights fivefold and left this
+   * where it was, on purpose. The two halves of the bill answer different
+   * questions: the base is what a bare stolen box costs to keep on a rack, and
+   * it must stay small enough that a player with no rig can wander the map,
+   * follow an investigation, read a dossier or hunt an easter egg without the
+   * meter chasing them. The weights are what a CHOICE costs to run, and those
+   * are supposed to be felt.
+   *
+   * Scaling both would have put a stock board at ¢1,215 and four cycles of
+   * runway, which buys pressure at the exact moment the game should be
+   * teaching rather than charging.
+   */
   BASE_UPKEEP: 120,
 
   /**
    * Ceiling on the rate, so a maxed rig is expensive rather than unpayable. A
    * running cost that can outrun every income source stops being pressure and
    * becomes a fail state with extra steps.
+   *
+   * Raised with the weights in #306. A ceiling that does not move with the
+   * rate stops being a safety rail and becomes a CLAMP — it would flatten the
+   * top of the hardware curve, removing the running-cost gradient exactly
+   * where a big rig is supposed to read as a commitment. A maxed board bills
+   * ~¢7,166, so this sits above it with room rather than on top of it.
    */
-  MAX_UPKEEP: 5000,
+  MAX_UPKEEP: 12_000,
 
   /**
    * What running this hardware costs per billing cycle.

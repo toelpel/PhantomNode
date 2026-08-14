@@ -294,11 +294,19 @@ describe('financeStore — a seized part is worth what it is worth', () => {
     // against a ¢570 debt and the difference simply vanished. The seizure
     // notice promises a credit and an outstanding figure; swallowing the rest
     // makes that notice a lie.
+    //
+    // The debt is set DIRECTLY rather than accrued by missing bills. An earlier
+    // version let two missed cycles produce it, which quietly tied the test to
+    // the upkeep rate — the #306 balance pass raised the weights fivefold and
+    // this stopped being a surplus case at all. A test for "what happens when
+    // the part is worth more than the debt" must construct that condition, not
+    // inherit it from tuning.
     usePlayerStore.setState((s) => ({ hardware: { ...s.hardware, soundcard: 2 } }));
     useFinanceStore.getState().tickFinance(0);
     useGameStore.setState({ credits: 0 });
-    useFinanceStore.getState().tickFinance(useFinanceStore.getState().dueTick);
-    useFinanceStore.getState().tickFinance(useFinanceStore.getState().dueTick);
+    useFinanceStore.setState({ arrears: 100, missedCycles: 2 });
+
+    useFinanceStore.getState().repossess();
 
     expect(useFinanceStore.getState().arrears).toBe(0);
     expect(useGameStore.getState().credits).toBeGreaterThan(0);
