@@ -3,6 +3,8 @@ import { usePlotStore } from './plotStore';
 import { useGameStore } from './gameStore';
 import { useNemesisStore } from './nemesisStore';
 import { S1_SCENES, type PlotApi } from '../data/s1plot';
+import { EthicsEngine, ETHICS_MIN, ETHICS_MAX } from '../engine/EthicsEngine';
+import { declineTheUgliest, takeEverything } from '../engine/EthicsCareer';
 
 /**
  * The plot scheduler-chain: startArc enqueues the opening; tickPlot fires due
@@ -157,18 +159,40 @@ describe('plotStore — the number-race finale', () => {
     expect(usePlotStore.getState().raceVars.purgeProgress).toBe(4);
   });
 
-  it('resolves to the leading side, coloured by ethics', () => {
+  it('resolves to the leading side, coloured by the standing', () => {
     usePlotStore.getState().alignLoyalty('vance');
     usePlotStore.getState().nudgeRace(10); // control 10 > purge 0
-    expect(usePlotStore.getState().resolveFinale(5)).toEqual({ outcome: 'control', clean: true });
-    expect(usePlotStore.getState().resolveFinale(-5)).toEqual({
+    // Values come from the ladder, never typed in: the threshold is stated once
+    // in EthicsEngine and this suite must not become a second place it lives.
+    expect(usePlotStore.getState().resolveFinale(ETHICS_MAX)).toEqual({
+      outcome: 'control',
+      clean: true,
+    });
+    expect(usePlotStore.getState().resolveFinale(ETHICS_MIN)).toEqual({
       outcome: 'control',
       clean: false,
     });
   });
 
-  it('a tied race is a draw', () => {
-    expect(usePlotStore.getState().resolveFinale(0)).toEqual({ outcome: 'draw', clean: true });
+  it('reads the same rung the player is shown', () => {
+    for (const v of [ETHICS_MIN, -40, 0, 40, ETHICS_MAX]) {
+      expect(usePlotStore.getState().resolveFinale(v).clean).toBe(
+        EthicsEngine.isCleanStanding(v),
+      );
+    }
+  });
+
+  it('can end either way from a career somebody might actually play', () => {
+    expect(usePlotStore.getState().resolveFinale(declineTheUgliest(3, 'independent')).clean)
+      .toBe(true);
+    expect(usePlotStore.getState().resolveFinale(takeEverything(3, 'independent')).clean)
+      .toBe(false);
+  });
+
+  it('a tied race is a draw, whatever the standing', () => {
+    // The outcome fork is untouched by #322 — only the clean flag moved.
+    expect(usePlotStore.getState().resolveFinale(0).outcome).toBe('draw');
+    expect(usePlotStore.getState().resolveFinale(ETHICS_MAX).outcome).toBe('draw');
   });
 });
 

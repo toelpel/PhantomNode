@@ -18,11 +18,24 @@
  * Dev-only. Never bundled.
  */
 
-import { EthicsEngine, ETHICS_DELTA, ETHICS_MIN, ETHICS_MAX } from '../src/engine/EthicsEngine';
-import { weightFor } from '../src/data/missionCurriculum';
+import {
+  EthicsEngine,
+  ETHICS_DELTA,
+  ETHICS_MIN,
+  ETHICS_MAX,
+  CLEAN_FINALE_RUNG,
+} from '../src/engine/EthicsEngine';
+import {
+  ALL_VERBS,
+  ADMIRED_VERBS,
+  HARMFUL_VERBS,
+  SELECTIVE_VERBS,
+  career,
+  careerFrom,
+} from '../src/engine/EthicsCareer';
 import type { Faction, MissionType } from '../src/types/game';
 
-const VERBS = Object.keys(ETHICS_DELTA) as MissionType[];
+const VERBS = ALL_VERBS;
 const pad = (s: string, n: number) => s.padEnd(n);
 const pct = (n: number) => (n * 100).toFixed(0) + '%';
 
@@ -40,58 +53,12 @@ function rule(t: string): void {
   console.log('─'.repeat(Math.max(62, t.length)));
 }
 
-/** Walk a career of `jobs` contracts drawn from `pool`, under `faction`. */
-function career(pool: MissionType[], faction: Faction, jobs: number): number {
-  let e = 0;
-  for (let i = 0; i < jobs; i++) {
-    e = EthicsEngine.clamp(e + EthicsEngine.deltaFor(pool[i % pool.length]!, faction));
-  }
-  return e;
-}
-
 /**
- * A career drawn from the distribution the game ACTUALLY deals, interleaved.
- *
- * Two corrections live in this function, both found by disbelieving its own
- * output:
- *
- * 1. The first version drew every verb equally often, which over-represents
- *    `frame_user` and `mark_deceased` — rare, late contracts — and measured a
- *    career nobody plays. It now draws from `weightFor`, the same table
- *    `MissionEngine.pickWeightedType` deals from.
- *
- * 2. The second version walked that distribution in PROPORTION, which plays
- *    the verbs in blocks: every steal_file, then every phish. With a clamped
- *    axis the order matters — a block of negatives hits the floor and throws
- *    away the surplus that the positives would have offset. Contracts arrive
- *    mixed, so the walk interleaves by largest remaining quota.
- *
- * Deterministic either way, so the report cannot flatter itself by luck.
+ * The walk itself lives in `engine/EthicsCareer` — pure, never bundled, and
+ * shared with the test suite, so the suite asserts reachability against the
+ * same instrument this report prints rather than against a second hand-rolled
+ * copy that would have to relearn the three corrections recorded there.
  */
-function careerFrom(
-  pool: MissionType[],
-  tier: number,
-  faction: Faction,
-  jobs: number,
-): number {
-  const weights = pool.map((v) => Math.max(0, weightFor(v, tier)));
-  const total = weights.reduce((a, b) => a + b, 0);
-  if (total <= 0) return 0;
-  const quota = weights.map((w) => (w / total) * jobs);
-  const taken = pool.map(() => 0);
-  let e = 0;
-  for (let i = 0; i < jobs; i++) {
-    // Largest remaining quota wins the slot — a deterministic interleave.
-    let best = 0;
-    for (let k = 1; k < pool.length; k++) {
-      if (quota[k]! - taken[k]! > quota[best]! - taken[best]!) best = k;
-    }
-    taken[best]!++;
-    e = EthicsEngine.clamp(e + EthicsEngine.deltaFor(pool[best]!, faction));
-  }
-  return e;
-}
-
 const realisticCareer = (tier: number, faction: Faction, jobs: number) =>
   careerFrom(VERBS, tier, faction, jobs);
 const selectiveCareer = (
@@ -130,11 +97,9 @@ function reportTable(): void {
 
 function reportReach(): void {
   rule('2 · WHERE A CAREER LANDS');
-  const ADMIRED = VERBS.filter((v) => ETHICS_DELTA[v] > 0);
-  const NASTY = VERBS.filter((v) => ETHICS_DELTA[v] < 0);
   const profiles: [string, MissionType[]][] = [
-    ['corporate-facing work only', ADMIRED],
-    ['work against people only', NASTY],
+    ['corporate-facing work only', ADMIRED_VERBS],
+    ['work against people only', HARMFUL_VERBS],
     ['everything, mixed', VERBS],
     ['the opening verb only (steal_file)', ['steal_file']],
   ];
@@ -147,8 +112,8 @@ function reportReach(): void {
     }
   }
 
-  const top = career(ADMIRED, 'independent', 100);
-  const bottom = career(NASTY, 'independent', 100);
+  const top = career(ADMIRED_VERBS, 'independent', 100);
+  const bottom = career(HARMFUL_VERBS, 'independent', 100);
   if (top < ETHICS_MAX) {
     flag('high', 'TOP-UNREACHABLE', `A hundred contracts of nothing but corporate-facing work reaches ${top}, short of ${ETHICS_MAX}. The top of the ladder is decoration.`);
   }
@@ -173,19 +138,16 @@ function reportReach(): void {
   // is one-sided no matter how the table reads. (This is the third threshold in
   // this audit that had to be corrected rather than obeyed — each time because
   // the metric was asking a question the design had not agreed to.)
-  const SELECTIVE = VERBS.filter(
-    (v) => ETHICS_DELTA[v] > 0 || ETHICS_DELTA[v] >= -6,
-  );
   console.log('\nA player who declines the ugliest work:\n');
   console.log(pad('tier', 8) + pad('independent', 14) + 'for VANCE');
   for (const tier of [1, 3, 5]) {
     console.log(
       pad(String(tier), 8) +
-        pad(String(selectiveCareer(tier, 'independent', 100, SELECTIVE)), 14) +
-        String(selectiveCareer(tier, 'vance', 100, SELECTIVE)),
+        pad(String(selectiveCareer(tier, 'independent', 100, SELECTIVE_VERBS)), 14) +
+        String(selectiveCareer(tier, 'vance', 100, SELECTIVE_VERBS)),
     );
   }
-  const chooser = selectiveCareer(3, 'independent', 100, SELECTIVE);
+  const chooser = selectiveCareer(3, 'independent', 100, SELECTIVE_VERBS);
   if (chooser <= 0) {
     flag(
       'high',
@@ -199,14 +161,13 @@ function reportReach(): void {
 
 function reportEmployer(): void {
   rule('3 · WHAT TAKING CORPORATE WORK COSTS');
-  const ADMIRED = VERBS.filter((v) => ETHICS_DELTA[v] > 0);
   // Measured BELOW the clamp on purpose. At forty contracts both careers are
   // pinned to +100 and read as identical, which had this audit reporting the
   // multiplier as inert when it was working perfectly — a saturating sample
   // measures the ceiling, not the effect.
   const jobs = 8;
-  const free = career(ADMIRED, 'independent', jobs);
-  const corp = career(ADMIRED, 'vance', jobs);
+  const free = career(ADMIRED_VERBS, 'independent', jobs);
+  const corp = career(ADMIRED_VERBS, 'vance', jobs);
   console.log(
     `${jobs} corporate-facing contracts, run independently: ${free}\n` +
       `The same ${jobs}, run for VANCE:                        ${corp}\n` +
@@ -223,6 +184,44 @@ function reportEmployer(): void {
   }
 }
 
+// ── 4. Can the season end either way? ───────────────────────────────────────
+
+/**
+ * The finale's clean branch was dead content before #320 — `ethics >= 0` under
+ * a table where nothing went up. It is a rung now (#322), and a threshold
+ * nobody can pass is exactly as useless as one nobody can fail, so both sides
+ * are measured against careers rather than against constructed values.
+ */
+function reportFinale(): void {
+  rule('4 · HOW THE SEASON CAN END');
+  console.log(`the clean branch asks for: ${CLEAN_FINALE_RUNG}\n`);
+  console.log(pad('career', 36) + pad('tier', 8) + pad('lands on', 22) + 'ending');
+  const rows: [string, MissionType[], number, Faction][] = [
+    ['declines the ugliest work', SELECTIVE_VERBS, 3, 'independent'],
+    ['declines the ugliest, for VANCE', SELECTIVE_VERBS, 3, 'vance'],
+    ['takes everything on the board', VERBS, 3, 'independent'],
+    ['corporate-facing work only', ADMIRED_VERBS, 3, 'independent'],
+  ];
+  let clean = 0;
+  let compromised = 0;
+  for (const [name, pool, tier, faction] of rows) {
+    const landed = careerFrom(pool, tier, faction, 100);
+    const isClean = EthicsEngine.isCleanStanding(landed);
+    if (isClean) clean++;
+    else compromised++;
+    console.log(
+      pad(name, 36) + pad(String(tier), 8) + pad(EthicsEngine.rungFor(landed), 22) +
+        (isClean ? 'clean' : 'compromised'),
+    );
+  }
+  if (clean === 0) {
+    flag('high', 'FINALE-CLEAN-DEAD', `No measured career reaches ${CLEAN_FINALE_RUNG}. Half the season's ending is unreachable — the defect this threshold was rewritten to fix.`);
+  }
+  if (compromised === 0) {
+    flag('high', 'FINALE-COMPROMISED-DEAD', 'Every measured career ends clean. A threshold nobody fails says nothing.');
+  }
+}
+
 // ── Report ──────────────────────────────────────────────────────────────────
 
 console.log('PHANTOM NODE — UNDERGROUND STANDING AUDIT');
@@ -232,6 +231,7 @@ console.log(
 reportTable();
 reportReach();
 reportEmployer();
+reportFinale();
 
 rule('FINDINGS');
 const order = { high: 0, medium: 1, low: 2 } as const;
