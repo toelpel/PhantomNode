@@ -8,6 +8,8 @@ import {
   type RequirementCheck,
 } from '../../engine/RequirementsEngine';
 import { ToolResolution } from '../../engine/ToolResolution';
+import { VendorEngine } from '../../engine/VendorEngine';
+import { EthicsEngine } from '../../engine/EthicsEngine';
 import { SoundEngine } from '../../engine/SoundEngine';
 import type { Software, SoftwareCategory, VersionRole } from '../../types/player';
 
@@ -94,6 +96,7 @@ function ReqChips({ check }: { check: RequirementCheck }) {
 export function SoftwareStore() {
   const credits = useGameStore((s) => s.credits);
   const deductCredits = useGameStore((s) => s.deductCredits);
+  const addCredits = useGameStore((s) => s.addCredits);
   const owned = usePlayerStore((s) => s.software);
   const hardware = usePlayerStore((s) => s.hardware);
   const buySoftware = usePlayerStore((s) => s.buySoftware);
@@ -104,6 +107,10 @@ export function SoftwareStore() {
   // Set when the player clicks BUY on a tool the gateway can't run yet — a
   // confirm gate, not a hard block (buy-ahead-of-hardware is allowed).
   const [confirm, setConfirm] = useState<Software | null>(null);
+
+  const ethics = usePlayerStore((s) => s.ethics);
+  const standing = EthicsEngine.rungFor(ethics);
+  const standingIdx = EthicsEngine.rungIndexFor(ethics);
 
   const cap = RequirementsEngine.capacity(hardware);
   const ownedIds = new Set(owned.map((s) => s.id));
@@ -125,13 +132,24 @@ export function SoftwareStore() {
       setTimeout(() => setFlashId(null), 350);
       return;
     }
-    buySoftware(id);
+    // The gate is enforced in the store, not here — this is one of three
+    // purchase surfaces and the refusal has to mean the same thing on all of
+    // them. A refused sale must not silently eat the credits.
+    const r = buySoftware(id);
+    if (!r.ok) {
+      addCredits(price);
+      setFlashId(id);
+      setTimeout(() => setFlashId(null), 350);
+      return;
+    }
     SoundEngine.creditGain();
   };
 
   const handleBuy = (s: Software) => {
+    const offer = VendorEngine.offerFor(s, ethics);
+    if (!offer.sellable) return; // the row shows why; nothing to spend
     // Runnable? Buy straight away. Otherwise route through the confirm gate.
-    if (RequirementsEngine.canRun(s, hardware)) performBuy(s.id, s.price);
+    if (RequirementsEngine.canRun(s, hardware)) performBuy(s.id, offer.price);
     else setConfirm(s);
   };
 
@@ -168,6 +186,26 @@ export function SoftwareStore() {
               </span>
             ))}
           </span>
+        </div>
+        {/* What the market thinks of you. A name and a direction — never the
+            figure behind it (#321) — sitting next to the capacity strip because
+            both of them are reasons a row is red. */}
+        <div className="flex items-center gap-2 mt-1.5 type-micro tracking-wider">
+          <span className="text-primary-dim tracking-[0.2em]">THE WIRE CALLS YOU</span>
+          <span
+            className={[
+              'px-1.5 py-0.5 border tracking-widest',
+              standingIdx < EthicsEngine.NEUTRAL_RUNG_INDEX
+                ? 'border-danger/60 text-danger'
+                : standingIdx > EthicsEngine.NEUTRAL_RUNG_INDEX
+                  ? 'border-primary-dim text-primary'
+                  : 'border-border-hot text-text',
+            ].join(' ')}
+            title="Standing with the underground. It decides what the fence will sell you and what they charge — never what a tool does once you own it."
+          >
+            {standing.toUpperCase()}
+          </span>
+          <span className="text-muted">{VendorEngine.priceNoteFor(ethics)}</span>
         </div>
         <div className="flex items-center gap-1 mt-2 text-[10px] flex-wrap">
           <FilterChip
@@ -237,9 +275,11 @@ export function SoftwareStore() {
         )}
         {list.map((s) => {
           const isOwned = ownedIds.has(s.id);
-          const canAfford = credits >= s.price;
+          const offer = VendorEngine.offerFor(s, ethics);
+          const canAfford = credits >= offer.price;
           const flashing = flashId === s.id;
           const check = RequirementsEngine.check(s, hardware);
+          const refused = !isOwned && !offer.sellable;
           return (
             // Two lines instead of three, and the category rail carries the
             // version — the old row printed it twice ("[PROXY v1] Proxy-Bypass
@@ -252,9 +292,11 @@ export function SoftwareStore() {
                   ? 'border-primary/30 opacity-70'
                   : flashing
                     ? 'border-danger bg-danger/10'
-                    : !check.met
-                      ? 'border-danger/30 hover:border-danger/60'
-                      : 'border-border hover:border-accent hover:bg-surface-raised/40',
+                    : refused
+                      ? 'border-trace-warm/40'
+                      : !check.met
+                        ? 'border-danger/30 hover:border-danger/60'
+                        : 'border-border hover:border-accent hover:bg-surface-raised/40',
               ].join(' ')}
             >
               {/* Category rail — turns the flat list into scannable bands. */}
@@ -282,6 +324,19 @@ export function SoftwareStore() {
                     {s.name}
                   </span>
                   <RoleTag tool={s} />
+                  {offer.requiresRung && !refused && !isOwned && (
+                    <span
+                      className="type-micro px-1 border tracking-widest text-primary-dim border-primary-dim/50"
+                      title={`The fence only moves this to people the scene calls ${offer.requiresRung} or better.`}
+                    >
+                      ✓ {offer.requiresRung.toUpperCase()}
+                    </span>
+                  )}
+                  {refused && (
+                    <span className="type-micro px-1 border tracking-widest text-trace-warm border-trace-warm/50">
+                      ⌀ WON'T DEAL
+                    </span>
+                  )}
                   {!check.met && (
                     <span className="type-micro text-danger tracking-widest">
                       ⚠ {isOwned ? "CAN'T RUN" : 'NEEDS UPGRADE'}
@@ -292,29 +347,52 @@ export function SoftwareStore() {
                   <span className="type-micro text-muted">{s.description}</span>
                   <ReqChips check={check} />
                 </div>
+                {/* A refusal states its reason in the fence's voice. A greyed
+                    row with no explanation is indistinguishable from a bug. */}
+                {refused && (
+                  <div className="type-micro text-trace-warm mt-1 leading-snug">
+                    {offer.refusal}
+                  </div>
+                )}
               </div>
 
               <div className="flex items-center gap-2 shrink-0">
                 <span
                   className={[
                     'text-[11px] tabular-nums w-[62px] text-right',
-                    isOwned
+                    isOwned || refused
                       ? 'text-border-hot'
                       : canAfford
                         ? 'text-accent'
                         : 'text-danger/70',
                   ].join(' ')}
                   title={
-                    canAfford || isOwned
+                    isOwned
                       ? undefined
-                      : `You have ¢${credits.toLocaleString()}`
+                      : [
+                          offer.multiplier === 1
+                            ? `List price. ${VendorEngine.priceNoteFor(ethics)}.`
+                            : `List ¢${s.price.toLocaleString()} — ${VendorEngine.priceNoteFor(ethics)}.`,
+                          canAfford ? '' : `You have ¢${credits.toLocaleString()}.`,
+                        ]
+                          .filter(Boolean)
+                          .join(' ')
                   }
                 >
-                  ¢{s.price.toLocaleString()}
+                  ¢{offer.price.toLocaleString()}
                 </span>
                 {isOwned ? (
                   <span className="type-micro text-primary-dim tracking-widest w-[68px] text-right">
                     ✓ OWNED
+                  </span>
+                ) : refused ? (
+                  <span
+                    className="type-micro text-trace-warm tracking-widest w-[68px] text-right"
+                    title={offer.refusal}
+                  >
+                    NOT FOR
+                    <br />
+                    YOU
                   </span>
                 ) : (
                   <button
@@ -354,7 +432,7 @@ export function SoftwareStore() {
           check={RequirementsEngine.check(confirm, hardware)}
           onCancel={() => setConfirm(null)}
           onConfirm={() => {
-            performBuy(confirm.id, confirm.price);
+            performBuy(confirm.id, VendorEngine.offerFor(confirm, ethics).price);
             setConfirm(null);
           }}
         />

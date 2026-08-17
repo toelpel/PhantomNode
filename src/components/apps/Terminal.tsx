@@ -47,9 +47,12 @@ function dispatchShellAction(action: ShellAction) {
       return;
     case 'buySoftware': {
       const def = SOFTWARE_CATALOG.find((s) => s.id === action.id);
-      if (!def || !game.deductCredits(def.price)) return;
+      if (!def) return;
+      // The fence's price, from the same derivation the shop uses (#323).
+      const price = player.vendorOffer(def.id)?.price ?? def.price;
+      if (!game.deductCredits(price)) return;
       const r = player.buySoftware(action.id);
-      if (!r.ok) game.addCredits(def.price); // refund on a lost race
+      if (!r.ok) game.addCredits(price); // refund on a lost race, or a refusal
       return;
     }
     case 'upgradeHardware': {

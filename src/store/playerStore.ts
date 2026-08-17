@@ -7,6 +7,7 @@ import type {
   Software,
 } from '../types/player';
 import { EthicsEngine, type RungCrossing } from '../engine/EthicsEngine';
+import { VendorEngine, type VendorOffer } from '../engine/VendorEngine';
 import { LoadoutEngine } from '../engine/LoadoutEngine';
 import { setPlayerRapSheet, FileSystemEngine } from '../engine/FileSystemEngine';
 import type { Faction, MissionType, StockTicker } from '../types/game';
@@ -170,7 +171,24 @@ interface PlayerState {
   hardwareUpgradeCost: (
     slot: 'cpuSlots' | 'cpuLevel' | 'ramGb' | 'modemSpeed' | 'encryption' | 'scanner' | 'sensor' | 'gpu' | 'soundcard' | 'motion',
   ) => number;
-  buySoftware: (id: string) => { ok: boolean; cost: number };
+  /**
+   * Install a tool from the darknet market.
+   *
+   * The single enforcement point for the standing gate (#323) — every purchase
+   * surface (shop, terminal, mobile) routes through here, so none of them can
+   * disagree about who may buy what, the same reasoning that put the ethics
+   * clamp at the single mutation site. `cost` is the VENDOR's price (what the
+   * standing does to the list price), which is what the caller must deduct.
+   *
+   * `bypassStanding` is for grants the fence has no say over — a debug hook is
+   * the previous owner's door, not their goodwill.
+   */
+  buySoftware: (
+    id: string,
+    opts?: { bypassStanding?: boolean },
+  ) => { ok: boolean; cost: number; refusal?: string };
+  /** What the market will do about this tool right now. Read-only. */
+  vendorOffer: (id: string) => VendorOffer | null;
   /** Queue a free software gift for the player to claim (skips owned/dupes). */
   grantGift: (id: string) => boolean;
   /** Claim a queued gift into the owned toolset. Returns the added Software. */
@@ -590,13 +608,22 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
     return { ok: true, cost };
   },
 
-  buySoftware: (id) => {
+  buySoftware: (id, opts) => {
     const def = SOFTWARE_CATALOG.find((s) => s.id === id);
     if (!def) return { ok: false, cost: 0 };
     const owned = get().software.find((s) => s.id === id);
     if (owned) return { ok: false, cost: 0 };
+    const offer = VendorEngine.offerFor(def, get().ethics);
+    if (!offer.sellable && !opts?.bypassStanding) {
+      return { ok: false, cost: 0, refusal: offer.refusal };
+    }
     set({ software: [...get().software, def] });
-    return { ok: true, cost: def.price };
+    return { ok: true, cost: offer.price };
+  },
+
+  vendorOffer: (id) => {
+    const def = SOFTWARE_CATALOG.find((s) => s.id === id);
+    return def ? VendorEngine.offerFor(def, get().ethics) : null;
   },
 
   grantGift: (id) => {
