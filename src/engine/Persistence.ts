@@ -12,6 +12,7 @@ import { useEggStore } from '../store/eggStore';
 import type { SaveMark } from '../types/cheat';
 import { defaultStorage, type StorageLike } from './storage';
 import { ObituaryEngine, type Obituary } from './ObituaryEngine';
+import { EthicsEngine } from './EthicsEngine';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Storage layout (v2, multi-slot)
@@ -89,6 +90,14 @@ interface SaveBlob {
     rating: number;
     /** Hidden ethics axis. Absent on pre-ethics saves → loads as 0. */
     ethics?: number;
+    /**
+     * The rung the scene has already remarked on (#327). Absent on saves from
+     * before the telegraph → derived from the standing on load, so an existing
+     * identity is never told about a crossing it has already lived through.
+     */
+    announcedRung?: number;
+    /** How many times the scene has spoken up — rotates the voice. */
+    standingRemarks?: number;
     /** Your own rap sheet. Absent on pre-rap-sheet saves → clean record. */
     convictions?: ReturnType<typeof usePlayerStore.getState>['convictions'];
     faction: ReturnType<typeof usePlayerStore.getState>['faction'];
@@ -271,6 +280,8 @@ function snapshot(): SaveBlob {
       software: player.software,
       rating: player.rating,
       ethics: player.ethics,
+      announcedRung: player.announcedRung,
+      standingRemarks: player.standingRemarks,
       convictions: player.convictions,
       faction: player.faction,
       completedMissions: player.completedMissions,
@@ -416,6 +427,11 @@ function restore(blob: AnyBlob): void {
     software: blob.player.software,
     rating: blob.player.rating,
     ethics: blob.player.ethics ?? 0,
+    // A pre-telegraph save is caught up rather than caught out: the scene has
+    // implicitly already remarked on wherever this identity stands.
+    announcedRung:
+      blob.player.announcedRung ?? EthicsEngine.rungIndexFor(blob.player.ethics ?? 0),
+    standingRemarks: blob.player.standingRemarks ?? 0,
     convictions: blob.player.convictions ?? [],
     faction: blob.player.faction,
     completedMissions: blob.player.completedMissions,

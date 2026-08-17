@@ -133,6 +133,23 @@ export const ETHICS_RUNGS = [
 
 export type EthicsRung = (typeof ETHICS_RUNGS)[number];
 
+/**
+ * A move from one rung to another — the event the scene remarks on (#327).
+ *
+ * Standing was the one consequence system in the game with no forewarning at
+ * all: the Sentinel telegraphs a countermeasure a tick ahead, the legal ladder
+ * announces every stage before it bites, the trace warns at 75%, and a player
+ * could sink to where a vendor refuses to deal without a word being said. The
+ * crossing carries the names on both sides, never the figure.
+ */
+export interface RungCrossing {
+  direction: 'up' | 'down';
+  from: EthicsRung;
+  to: EthicsRung;
+  /** Where the player now stands — the index into `ETHICS_RUNGS`. */
+  toIndex: number;
+}
+
 /** The rung a fresh identity starts on — the middle of the ladder. */
 export const NEUTRAL_RUNG_INDEX = 5;
 
@@ -203,6 +220,28 @@ export const EthicsEngine = {
   /** What the scene calls you. The only thing any surface may display. */
   rungFor(value: number): EthicsRung {
     return ETHICS_RUNGS[EthicsEngine.rungIndexFor(value)]!;
+  },
+
+  /**
+   * Has the standing left the rung the scene last remarked on?
+   *
+   * Compares an ALREADY-ANNOUNCED rung with a live value rather than a before
+   * and an after, which is what makes the telegraph reload-proof by
+   * construction: the announced rung is persisted, so a save reloaded inside
+   * the same rung has nothing to report, and one that somehow slipped a rung
+   * while unobserved still gets exactly one message. A jump of several rungs is
+   * one event naming where you have landed, not a burst of one per band.
+   */
+  crossingFrom(announcedRungIndex: number, value: number): RungCrossing | null {
+    const last = Math.max(0, Math.min(ETHICS_RUNGS.length - 1, announcedRungIndex));
+    const toIndex = EthicsEngine.rungIndexFor(value);
+    if (toIndex === last) return null;
+    return {
+      direction: toIndex > last ? 'up' : 'down',
+      from: ETHICS_RUNGS[last]!,
+      to: ETHICS_RUNGS[toIndex]!,
+      toIndex,
+    };
   },
 
   /** Is the standing at or above this rung? The comparison every gate uses. */

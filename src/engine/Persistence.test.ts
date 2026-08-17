@@ -877,6 +877,34 @@ describe('the ethics axis', () => {
     expect(usePlayerStore.getState().ethics).toBe(0);
   });
 
+  it('the announced rung round-trips, so a reload re-fires nothing (#327)', () => {
+    usePlayerStore.getState().shiftEthics(-100);
+    // Consume the crossing, exactly as the tick drain does — the scene has now
+    // said its piece about where this identity stands.
+    usePlayerStore.getState().consumeStandingCrossing();
+    const announced = usePlayerStore.getState().announcedRung;
+    const id = Persistence.createSlot('Announced');
+
+    usePlayerStore.getState().resetAll(); // wander off
+    expect(Persistence.load(id)).toBe(true);
+    expect(usePlayerStore.getState().announcedRung).toBe(announced);
+    // The guarantee this whole field exists for.
+    expect(usePlayerStore.getState().consumeStandingCrossing()).toBeNull();
+  });
+
+  it('a pre-telegraph save is caught up rather than caught out', () => {
+    usePlayerStore.getState().shiftEthics(-100);
+    const id = Persistence.createSlot('OldNoTelegraph');
+    const raw = JSON.parse(Persistence.exportSlot(id));
+    delete raw.player.announcedRung;
+    delete raw.player.standingRemarks;
+    const imported = Persistence.importSlot(JSON.stringify(raw), 'no telegraph');
+    Persistence.load(imported);
+    // An existing identity is never told about a crossing it already lived
+    // through — the announced rung is derived from where it already stands.
+    expect(usePlayerStore.getState().consumeStandingCrossing()).toBeNull();
+  });
+
   it('the rap sheet round-trips (your record survives a reload)', () => {
     usePlayerStore.getState().resetAll();
     usePlayerStore.getState().addConviction('Unauthorised systems access', 5);
