@@ -61,18 +61,48 @@ export function career(pool: MissionType[], faction: Faction, jobs: number): num
 }
 
 /**
+ * A career, contract by contract.
+ *
+ * The endpoint alone cannot answer where a career LIVES — and "where it ends"
+ * and "where it spends its time" are different questions with different
+ * failure modes. A ladder whose every plausible career finishes pinned to a
+ * bound has reachable rungs and unoccupied ones, and an axis sitting on a bound
+ * stops responding to what you do, which is the specific way a reputation stops
+ * reading as a reputation.
+ *
+ * `intended` is what each contract would have shifted; `applied` is what it
+ * actually shifted after the clamp. The gap between them is work the axis threw
+ * away.
+ */
+export interface CareerTrace {
+  /** The verb taken for each contract, in order. */
+  verbs: MissionType[];
+  /** The standing after each contract. */
+  values: number[];
+  /** What each contract would have shifted, before the clamp. */
+  intended: number[];
+  /** What each contract actually shifted, after the clamp. */
+  applied: number[];
+}
+
+/**
  * Walk `jobs` contracts drawn from `pool` at the frequencies `MissionEngine`
  * actually deals them at `tier`, interleaved by largest remaining quota.
+ *
+ * The single walk in this file — `careerFrom` reads its last value rather than
+ * repeating the loop, so the endpoint report and the occupancy report can never
+ * be measuring two subtly different careers.
  */
-export function careerFrom(
+export function careerTrace(
   pool: MissionType[],
   tier: number,
   faction: Faction,
   jobs: number,
-): number {
+): CareerTrace {
+  const trace: CareerTrace = { verbs: [], values: [], intended: [], applied: [] };
   const weights = pool.map((v) => Math.max(0, weightFor(v, tier)));
   const total = weights.reduce((a, b) => a + b, 0);
-  if (total <= 0) return 0;
+  if (total <= 0) return trace;
   const quota = weights.map((w) => (w / total) * jobs);
   const taken = pool.map(() => 0);
   let e = 0;
@@ -82,9 +112,26 @@ export function careerFrom(
       if (quota[k]! - taken[k]! > quota[best]! - taken[best]!) best = k;
     }
     taken[best]!++;
-    e = EthicsEngine.clamp(e + EthicsEngine.deltaFor(pool[best]!, faction));
+    const verb = pool[best]!;
+    const delta = EthicsEngine.deltaFor(verb, faction);
+    const next = EthicsEngine.clamp(e + delta);
+    trace.verbs.push(verb);
+    trace.intended.push(delta);
+    trace.applied.push(next - e);
+    trace.values.push(next);
+    e = next;
   }
-  return e;
+  return trace;
+}
+
+export function careerFrom(
+  pool: MissionType[],
+  tier: number,
+  faction: Faction,
+  jobs: number,
+): number {
+  const values = careerTrace(pool, tier, faction, jobs).values;
+  return values.length > 0 ? values[values.length - 1]! : 0;
 }
 
 /** A career that takes every contract the board offers. */
