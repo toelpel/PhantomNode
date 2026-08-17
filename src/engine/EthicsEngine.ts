@@ -102,6 +102,40 @@ const CORPORATE_FACTIONS: Faction[] = ['helix', 'vance'];
 export const CORPORATE_CREDIT_SCALE = 0.5;
 export const CORPORATE_DAMAGE_SCALE = 1.5;
 
+/**
+ * The eleven rungs, worst first, with the neutral middle a fresh identity
+ * starts on.
+ *
+ * Uplink's ladder topped out at "Revolutionary" rather than "Elite", and that
+ * single word is why its rating meant something: the names state a worldview
+ * instead of grading performance. These are ours — the scene respects somebody
+ * who works for themselves and strikes upward, and has a vocabulary of
+ * contempt for somebody who does a corporation's harm to individuals.
+ *
+ * **The number is never shown.** #153 hid this axis deliberately so it would be
+ * a felt thing rather than a slider to optimise; naming it keeps that intent
+ * only if the figure stays behind the curtain. Every display path takes a name
+ * from here and nothing else.
+ */
+export const ETHICS_RUNGS = [
+  'Beneath contempt',
+  'Corporate asset',
+  'Bought and paid for',
+  'Untrustworthy',
+  'Watched',
+  'Unknown quantity',
+  'Reliable',
+  'Respected',
+  'Independent',
+  'Uncompromised',
+  'Untouchable',
+] as const;
+
+export type EthicsRung = (typeof ETHICS_RUNGS)[number];
+
+/** The rung a fresh identity starts on — the middle of the ladder. */
+export const NEUTRAL_RUNG_INDEX = 5;
+
 export const EthicsEngine = {
   ETHICS_DELTA,
   ETHICS_MIN,
@@ -128,6 +162,27 @@ export const EthicsEngine = {
     return base > 0 ? Math.ceil(scaled) : Math.floor(scaled);
   },
 
+
+  ETHICS_RUNGS,
+  NEUTRAL_RUNG_INDEX,
+
+  /**
+   * The rung index for a standing. Monotone by construction: the value is
+   * mapped across the clamped range in equal bands, so a higher standing can
+   * never yield a lower rung.
+   */
+  rungIndexFor(value: number): number {
+    const v = EthicsEngine.clamp(value);
+    const span = ETHICS_MAX - ETHICS_MIN;
+    const band = Math.floor(((v - ETHICS_MIN) / span) * ETHICS_RUNGS.length);
+    return Math.max(0, Math.min(ETHICS_RUNGS.length - 1, band));
+  },
+
+  /** What the scene calls you. The only thing any surface may display. */
+  rungFor(value: number): EthicsRung {
+    return ETHICS_RUNGS[EthicsEngine.rungIndexFor(value)]!;
+  },
+
   /**
    * Apply a shift within the bounds. The clamp lives here AND at the store's
    * single mutation site: a value that can run to −1,600 has no scale to put
@@ -137,3 +192,5 @@ export const EthicsEngine = {
     return Math.max(ETHICS_MIN, Math.min(ETHICS_MAX, value));
   },
 };
+
+

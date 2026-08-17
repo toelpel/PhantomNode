@@ -2,6 +2,8 @@ import { useMemo, useState } from 'react';
 import { useUIStore } from '../../store/uiStore';
 import { useCheatStore } from '../../store/cheatStore';
 import { ACHIEVEMENTS } from '../../engine/Achievements';
+import { EthicsEngine } from '../../engine/EthicsEngine';
+import { usePlayerStore } from '../../store/playerStore';
 import { CHEATS } from '../../data/cheats';
 import { DebugHooks } from './DebugHooks';
 import { ShellEggs } from './ShellEggs';
@@ -38,6 +40,7 @@ const TAB_TITLE: Record<Tab, string> = {
 };
 
 export function Achievements() {
+  const ethics = usePlayerStore((s) => s.ethics);
   const unlocked = useUIStore((s) => s.achievements);
   const mark = useCheatStore((s) => s.mark);
   const boardInstalled = useCheatStore((s) => s.boardInstalled);
@@ -72,7 +75,14 @@ export function Achievements() {
 
   return (
     <div className="font-mono text-xs h-full flex flex-col">
+      {/* The scene's opinion, on the identity screen where it belongs — and
+          only ever as a name. The number behind it is never rendered anywhere
+          (#321): naming the axis was supposed to make it legible, not turn it
+          into a slider to optimise. */}
       <AppHeader title={TAB_TITLE[showing]}>
+        <HeaderPill tone="muted" title="What the underground calls you. It follows from the work you take and who you take it from.">
+          {EthicsEngine.rungFor(ethics)}
+        </HeaderPill>
         {showing === 'graveyard' ? (
           <HeaderPill tone={graveyard.length > 0 ? 'danger' : 'muted'}>
             {graveyard.length} BURNED
