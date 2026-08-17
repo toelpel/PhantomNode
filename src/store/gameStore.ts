@@ -50,6 +50,7 @@ import {
   cancelPending,
   crossed as crossedPeriod,
   ircReact,
+  standingReact,
   tickIrc,
   trainerOnAccept,
   trainerOnComplete,
@@ -687,6 +688,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       heat: player.heat,
       hacks: player.totalHacks,
       ghostContacted: useNemesisStore.getState().contacted,
+      ethics: player.ethics,
     });
 
     // Achievement checks every 10 ticks.
@@ -1593,6 +1595,9 @@ export const useGameStore = create<GameState>((set, get) => ({
     const crossing = usePlayerStore.getState().consumeStandingCrossing();
     if (!crossing) return;
     const beat = standingBeatFor(crossing.direction, crossing.remark);
+    // The room hears about it too, and so does the previous owner (#324). Same
+    // crossing, so it is one shot per transition rather than a second detector.
+    standingReact(crossing, get().clock.tick);
     const body = beat.body
       .replaceAll('{rung}', crossing.to)
       .replaceAll('{was}', crossing.from);

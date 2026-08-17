@@ -1,3 +1,4 @@
+import type { EthicsRung } from '../engine/EthicsEngine';
 import { NPC_COLORS } from './npc';
 
 /**
@@ -168,6 +169,17 @@ export interface IrcCondition {
   minHacks?: number;
   /** Requires GHOST_7 to have made contact. */
   ghost?: boolean;
+  /**
+   * Underground standing floor and ceiling (#324) — the room talks differently
+   * to somebody it respects than to somebody known for turning operators in.
+   *
+   * A CEILING is not a mirror of the floor and both are needed: a line about
+   * how nobody will vouch for you stops being true the moment somebody does.
+   * These gate CONTENT, never a channel — the relay is always readable, it just
+   * says different things about you.
+   */
+  minRung?: EthicsRung;
+  maxRung?: EthicsRung;
 }
 
 export interface IrcExchangeLine {
@@ -486,7 +498,117 @@ export const EXCHANGES: IrcExchange[] = [
       { who: 0, text: 'that is the plan. sixty-four kilobytes and nothing anyone can sell.' },
     ],
   },
+
+  // --- the room reads your standing (#324) ---------------------------------
+  // Gated on the RUNG, never on a number, and never gating a channel: the relay
+  // is always readable, it just talks about you differently. The ceiling gates
+  // matter as much as the floors — a line about nobody vouching for you stops
+  // being true the moment somebody does.
+  {
+    id: 's-low-vouch',
+    channel: 'uplink',
+    cast: ['NOVAKAIN', 'KALI_X'],
+    when: { maxRung: 'Untrustworthy' },
+    lines: [
+      { who: 0, text: 'somebody asked me to vouch for a handle on this relay today. i said i would think about it.' },
+      { who: 1, text: 'that is a no', at: true },
+      { who: 0, text: 'that is a no.' },
+    ],
+  },
+  {
+    id: 's-low-paymaster',
+    channel: 'underground',
+    cast: ['SABLE', 'TZAR'],
+    when: { maxRung: 'Watched' },
+    lines: [
+      { who: 0, text: 'you can tell when somebody has started taking corporate work. the jobs get tidier.' },
+      { who: 1, text: 'tidier how', at: true },
+      { who: 0, text: 'nothing gets broken. only people.' },
+    ],
+  },
+  {
+    id: 's-low-market',
+    channel: 'market',
+    cast: ['SHARD', 'CORVID'],
+    when: { maxRung: 'Bought and paid for' },
+    lines: [
+      { who: 0, text: 'i had to ask upstream about a handle before i would move their material this week.' },
+      { who: 1, text: 'and?', at: true },
+      { who: 0, text: 'they knew the name. that is never the good outcome.' },
+    ],
+  },
+  {
+    id: 's-high-name',
+    channel: 'uplink',
+    cast: ['RIPTIDE', 'VOLT_9'],
+    when: { minRung: 'Respected' },
+    lines: [
+      { who: 0, text: 'there is a handle on this relay right now that half the board would work under.' },
+      { who: 1, text: 'who', at: true },
+      { who: 0, text: 'if you have to ask you are not on that half of the board yet.' },
+    ],
+  },
+  {
+    id: 's-high-independent',
+    channel: 'underground',
+    cast: ['TZAR', 'MIRE'],
+    when: { minRung: 'Independent' },
+    lines: [
+      { who: 0, text: 'somebody turned down a VANCE retainer this month. an actual retainer. numbers i will not repeat.' },
+      { who: 1, text: 'good.', at: true },
+      { who: 0, text: 'i keep waiting to hear they took it anyway. i keep not hearing it.' },
+    ],
+  },
+  {
+    id: 's-high-market',
+    channel: 'market',
+    cast: ['SHARD', 'OBLIVIA'],
+    when: { minRung: 'Respected' },
+    lines: [
+      { who: 0, text: 'i moved a dump this week without asking a single question about who pulled it.' },
+      { who: 1, text: 'you always ask', at: true },
+      { who: 0, text: 'i always ask. this time i already knew, and that was enough.' },
+    ],
+  },
 ];
+
+/**
+ * GHOST_7 on what her gateway's new owner has become (#324).
+ *
+ * She has the strongest claim to an opinion of anyone in the fiction: the box
+ * was hers, you are the previous owner's successor, and she has been watching
+ * you use it. These are her ONLY reaction to standing and they are speech and
+ * nothing else — they never touch `observedHacks`, so her story ladder stays on
+ * its own clock, the precedent set when the debug hooks provoked her.
+ *
+ * `{rung}` is what the scene calls you now; `{was}` what it called you before.
+ */
+export const GHOST_STANDING_LINES: Record<'up' | 'down', string[]> = {
+  up: [
+    'they are calling you {rung} now. i had a word like that once. it is heavier than it looks.',
+    '{was} to {rung}. you are becoming somebody. that is the dangerous part — a name is a thing they can hunt.',
+    'i watched you turn down the easy version of a job today. that is not the machine. that is you.',
+    'careful. the wire liked me too, right up until it did not.',
+  ],
+  down: [
+    'they used to call you {was}. i have heard what they call you now, and i am not going to repeat it in my own channel.',
+    '{rung}. on my box. i built doors into half this network and none of them were for that.',
+    'you are doing somebody else’s work now, and you have not noticed that it is somebody else’s.',
+    'i am not disappointed. i did not expect anything. i am telling you what you sound like from out here.',
+  ],
+};
+
+/** What the room says out loud when your standing moves. One per crossing. */
+export const ROOM_STANDING_LINES: Record<'up' | 'down', string[][]> = {
+  up: [
+    ['the wire moved somebody up a peg tonight. it does not do that often.', 'it takes it back faster than it gives it'],
+    ['heard a handle described as {rung} today and had to check it was the same one.'],
+  ],
+  down: [
+    ['somebody on this relay is being described as {rung} now.', 'i know. i stopped answering them last week.'],
+    ['there is a name going round and none of the sentences it is in are good ones.'],
+  ],
+};
 
 /**
  * Single-line ambient noise. Still used — a channel where somebody just mutters
