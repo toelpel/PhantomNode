@@ -1,7 +1,9 @@
 import { describe, it, expect } from 'vitest';
 import {
   EthicsEngine, ETHICS_DELTA, ETHICS_MIN, ETHICS_MAX, ETHICS_RUNGS, NEUTRAL_RUNG_INDEX,
+  CLEAN_FINALE_RUNG,
 } from './EthicsEngine';
+import { declineTheUgliest, takeEverything } from './EthicsCareer';
 import type { Faction, MissionType } from '../types/game';
 
 /**
@@ -198,5 +200,56 @@ describe('EthicsEngine — the ladder has names', () => {
     for (const v of [ETHICS_MIN, -37, 0, 42, ETHICS_MAX]) {
       expect(EthicsEngine.rungFor(v)).not.toMatch(/\d/);
     }
+  });
+});
+
+describe('EthicsEngine — the season reads the ladder (#322)', () => {
+  it('asks for a named rung rather than a raw number', () => {
+    expect(ETHICS_RUNGS).toContain(CLEAN_FINALE_RUNG);
+  });
+
+  it('asks for more than merely not having sunk', () => {
+    // The old test was `ethics >= 0`, which a fresh identity passes by doing
+    // nothing at all. The clean branch should ask for a name you earned.
+    expect(EthicsEngine.isCleanStanding(0)).toBe(false);
+    expect(ETHICS_RUNGS.indexOf(CLEAN_FINALE_RUNG)).toBeGreaterThan(NEUTRAL_RUNG_INDEX);
+  });
+
+  it('is monotone — climbing never turns a clean standing compromised', () => {
+    let seenClean = false;
+    for (let v = ETHICS_MIN; v <= ETHICS_MAX; v++) {
+      const clean = EthicsEngine.isCleanStanding(v);
+      if (clean) seenClean = true;
+      else expect(seenClean).toBe(false);
+    }
+    expect(seenClean).toBe(true);
+  });
+
+  it('lets a career that declines the ugliest work end clean', () => {
+    // Reachability, measured against the same walk `npm run audit:ethics`
+    // prints — a plausible career, not a constructed value. Half of Season 1's
+    // ending was dead content before #320 and this is what stops it recurring.
+    const chooser = declineTheUgliest(3, 'independent');
+    expect(EthicsEngine.isCleanStanding(chooser)).toBe(true);
+  });
+
+  it('lets a career that takes everything end compromised', () => {
+    // A threshold nobody fails is as useless as one nobody passes.
+    const everything = takeEverything(3, 'independent');
+    expect(EthicsEngine.isCleanStanding(everything)).toBe(false);
+  });
+
+  it('makes the paymaster decide the ending for the same choices', () => {
+    // The same selective career, one difference: who signed the contracts.
+    expect(EthicsEngine.isCleanStanding(declineTheUgliest(3, 'independent'))).toBe(true);
+    expect(EthicsEngine.isCleanStanding(declineTheUgliest(3, 'vance'))).toBe(false);
+  });
+
+  it('compares rungs generally, not just the finale one', () => {
+    expect(EthicsEngine.atLeastRung(ETHICS_MAX, ETHICS_RUNGS[0]!)).toBe(true);
+    expect(EthicsEngine.atLeastRung(ETHICS_MIN, ETHICS_RUNGS[0]!)).toBe(true);
+    expect(
+      EthicsEngine.atLeastRung(ETHICS_MIN, ETHICS_RUNGS[ETHICS_RUNGS.length - 1]!),
+    ).toBe(false);
   });
 });

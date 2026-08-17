@@ -136,6 +136,27 @@ export type EthicsRung = (typeof ETHICS_RUNGS)[number];
 /** The rung a fresh identity starts on — the middle of the ladder. */
 export const NEUTRAL_RUNG_INDEX = 5;
 
+/**
+ * The rung the season's clean ending asks for (#322).
+ *
+ * `plotStore.resolveFinale` used to test `ethics >= 0`, and both halves of that
+ * were wrong. It read a raw number nobody is ever shown, so the ending was
+ * something you found out about afterwards rather than something you could have
+ * played toward — and against the pre-#320 verb table it was **unreachable**:
+ * 13 of 14 verbs negative, a career landing near −1,625. Half of Season 1's
+ * ending was dead content.
+ *
+ * It is a rung now, and deliberately one ABOVE the neutral middle. `>= 0` asked
+ * only that you had not sunk; the season's clean branch should ask that the
+ * scene actually counts you as somebody, which is a thing you do rather than a
+ * thing you avoid. A player carrying "Unknown quantity" can read that they are
+ * not there yet, and knows what would take them there.
+ *
+ * Stated here and nowhere else — the store reads this, and the audit and the
+ * suite measure reachability against it rather than against a copy.
+ */
+export const CLEAN_FINALE_RUNG: EthicsRung = 'Reliable';
+
 export const EthicsEngine = {
   ETHICS_DELTA,
   ETHICS_MIN,
@@ -165,6 +186,7 @@ export const EthicsEngine = {
 
   ETHICS_RUNGS,
   NEUTRAL_RUNG_INDEX,
+  CLEAN_FINALE_RUNG,
 
   /**
    * The rung index for a standing. Monotone by construction: the value is
@@ -181,6 +203,20 @@ export const EthicsEngine = {
   /** What the scene calls you. The only thing any surface may display. */
   rungFor(value: number): EthicsRung {
     return ETHICS_RUNGS[EthicsEngine.rungIndexFor(value)]!;
+  },
+
+  /** Is the standing at or above this rung? The comparison every gate uses. */
+  atLeastRung(value: number, rung: EthicsRung): boolean {
+    return EthicsEngine.rungIndexFor(value) >= ETHICS_RUNGS.indexOf(rung);
+  },
+
+  /**
+   * Does the scene count this standing as clean, for the purpose of the season
+   * finale? A rung comparison, so the story judges you by the name you have
+   * been carrying rather than by a figure you were never shown.
+   */
+  isCleanStanding(value: number): boolean {
+    return EthicsEngine.atLeastRung(value, CLEAN_FINALE_RUNG);
   },
 
   /**

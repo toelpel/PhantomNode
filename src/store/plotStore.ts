@@ -5,6 +5,7 @@ import { useGameStore } from './gameStore';
 import { useNetworkStore } from './networkStore';
 import { useNemesisStore } from './nemesisStore';
 import { usePlayerStore } from './playerStore';
+import { EthicsEngine } from '../engine/EthicsEngine';
 
 /** Hostility GHOST_7 gains when you defect from a side you'd committed to. */
 const DEFECTION_HOSTILITY = 25;
@@ -57,8 +58,10 @@ export interface PlotState {
    */
   nudgeRace: (amount: number) => void;
   /**
-   * Resolve the season by comparing the race vars; the ethics axis colours the
-   * ending (clean vs compromised). Pure read — the caller posts the ending.
+   * Resolve the season by comparing the race vars; the underground standing
+   * colours the ending (clean vs compromised). Pure read — the caller posts the
+   * ending. The clean split is a RUNG comparison (`EthicsEngine`), so the story
+   * reads the same ladder the player does.
    */
   resolveFinale: (ethics: number) => { outcome: 'control' | 'purge' | 'draw'; clean: boolean };
   /**
@@ -182,7 +185,8 @@ export const usePlotStore = create<PlotState>((set, get) => ({
         : purgeProgress > backdoorControl
           ? 'purge'
           : 'draw';
-    return { outcome, clean: ethics >= 0 };
+    // The threshold is stated once, in EthicsEngine — never duplicated here.
+    return { outcome, clean: EthicsEngine.isCleanStanding(ethics) };
   },
 
   alignLoyalty: (faction) => {
