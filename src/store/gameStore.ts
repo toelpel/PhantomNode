@@ -1141,7 +1141,7 @@ export const useGameStore = create<GameState>((set, get) => ({
         credits: s.credits + reward,
       }));
       usePlayerStore.getState().gainRating(m.reputationGain);
-      usePlayerStore.getState().shiftEthics(EthicsEngine.deltaFor(m.type));
+      usePlayerStore.getState().shiftEthics(EthicsEngine.deltaFor(m.type, m.faction));
       usePlayerStore.getState().markMissionCompleted(m.id);
       usePlayerStore.getState().recordDeed(m.type);
       usePlayerStore.getState().recordBreach(m.securityLevel);
@@ -1281,7 +1281,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       credits: s.credits + reward,
     }));
     usePlayerStore.getState().gainRating(mission.reputationGain);
-    usePlayerStore.getState().shiftEthics(EthicsEngine.deltaFor(mission.type));
+    usePlayerStore.getState().shiftEthics(EthicsEngine.deltaFor(mission.type, mission.faction));
     usePlayerStore.getState().markMissionCompleted(id);
     usePlayerStore.getState().recordHack();
     // Obituary counters — what this life did to the world, beside what it scored.

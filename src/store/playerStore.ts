@@ -6,6 +6,7 @@ import type {
   PlayerHardware,
   Software,
 } from '../types/player';
+import { EthicsEngine } from '../engine/EthicsEngine';
 import { LoadoutEngine } from '../engine/LoadoutEngine';
 import { setPlayerRapSheet, FileSystemEngine } from '../engine/FileSystemEngine';
 import type { Faction, MissionType, StockTicker } from '../types/game';
@@ -706,7 +707,12 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
 
   gainRating: (n) => set((s) => ({ rating: Math.min(100, s.rating + n) })),
 
-  shiftEthics: (n) => set((s) => ({ ethics: s.ethics + n })),
+  // Clamped HERE, at the one place the axis moves, rather than at each caller
+  // — the same reasoning that put the credit-rating ratchet inside the tick.
+  // Unbounded it ran to −1,600 over a career, which leaves no scale to put
+  // names on and no reachable top rung (#320).
+  shiftEthics: (n) =>
+    set((s) => ({ ethics: EthicsEngine.clamp(s.ethics + n) })),
 
   setFaction: (f) => set({ faction: f }),
 
