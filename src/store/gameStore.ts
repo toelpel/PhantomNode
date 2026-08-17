@@ -58,6 +58,7 @@ import { beatFor as musicMailBeatFor } from '../engine/MusicMail';
 import { trackById } from '../engine/MusicLibrary';
 import { CHEAT_BOARD_MAIL } from '../engine/CheatBoardMail';
 import { useCheatStore } from './cheatStore';
+import { standingBeatFor } from '../data/standingMail';
 
 interface GameState {
   clock: GameClock;
@@ -254,6 +255,17 @@ interface GameState {
   deliverSudoReport: () => void;
   /** The third `sudo`. Root does not answer; somebody else does. */
   deliverSudoEscalation: () => void;
+
+  /**
+   * The scene remarks on a change in your standing — once per crossing (#327).
+   *
+   * Drained from `tick` rather than fired from `shiftEthics`, because standing
+   * lives in `playerStore` and mail lives here; the store reaching back would
+   * close a ring. Mail is the carrier because it can hold a voice and it keeps:
+   * a toast alone is too easy to miss and cannot say who is speaking, so the
+   * toast is a pointer at the inbox rather than the message itself.
+   */
+  deliverStandingCrossing: () => void;
 
   /** internal — bridges networkStore completion into mission system */
   completeMissionFromHack: (c: {
@@ -475,6 +487,10 @@ export const useGameStore = create<GameState>((set, get) => ({
     // goes quietly: the whole point of the cold approach is that nothing is
     // hurrying you, so this is a shelf life rather than a deadline.
     // Banked cold-approach doors rotate on the same clock as credentials.
+    // The scene remarks on a change in standing — one message per crossing, and
+    // silence while it holds. Cheap comparison, so it runs every tick rather
+    // than on a schedule: a warning that arrives late is not a warning.
+    get().deliverStandingCrossing();
     player.pruneStaleColdPayouts(nextTick);
     const aged = player.pruneStaleColdImages(nextTick);
     if (aged.length > 0) {
@@ -1571,6 +1587,34 @@ export const useGameStore = create<GameState>((set, get) => ({
       faction: 'neutral',
     });
     useNemesisStore.getState().provoke(4);
+  },
+
+  deliverStandingCrossing: () => {
+    const crossing = usePlayerStore.getState().consumeStandingCrossing();
+    if (!crossing) return;
+    const beat = standingBeatFor(crossing.direction, crossing.remark);
+    const body = beat.body
+      .replaceAll('{rung}', crossing.to)
+      .replaceAll('{was}', crossing.from);
+    get().addMail({
+      from: beat.from,
+      subject: beat.subject,
+      body,
+      read: false,
+      faction: 'neutral',
+    });
+    // The toast says which way and points at the inbox; the message itself is
+    // in the mail, in somebody's voice. Never a figure — the rung is the whole
+    // vocabulary this axis has (#321).
+    useUIStore.getState().pushToast({
+      kind: crossing.direction === 'up' ? 'success' : 'warning',
+      title: crossing.direction === 'up' ? 'THE SCENE NOTICED' : 'THE SCENE IS TALKING',
+      body:
+        crossing.direction === 'up'
+          ? `The wire has started calling you ${crossing.to}. ${beat.from} wrote to you about it.`
+          : `You are being described as ${crossing.to} now. ${beat.from} wrote to you about it.`,
+      ttl: 7000,
+    });
   },
 
   markMailRead: (id) => {

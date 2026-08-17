@@ -6,7 +6,7 @@ import type {
   PlayerHardware,
   Software,
 } from '../types/player';
-import { EthicsEngine } from '../engine/EthicsEngine';
+import { EthicsEngine, type RungCrossing } from '../engine/EthicsEngine';
 import { LoadoutEngine } from '../engine/LoadoutEngine';
 import { setPlayerRapSheet, FileSystemEngine } from '../engine/FileSystemEngine';
 import type { Faction, MissionType, StockTicker } from '../types/game';
@@ -85,6 +85,21 @@ interface PlayerState {
    * identity.
    */
   ethics: number;
+  /**
+   * The rung the scene has already remarked on (#327).
+   *
+   * Persisted, which is what makes the telegraph reload-proof BY CONSTRUCTION
+   * rather than by a guard somebody has to remember: a crossing is "the live
+   * standing has left the rung we last spoke about", so a reload inside the
+   * same rung has nothing to say and cannot re-fire a message already sent.
+   */
+  announcedRung: number;
+  /**
+   * How many times the scene has spoken up about your standing. Rotates the
+   * voice, so bouncing back and forth over one boundary never replays the same
+   * words — a channel that repeats itself is a channel players learn to skip.
+   */
+  standingRemarks: number;
   /**
    * Credentials obtained by phishing a server's staff. Each pre-solves part (or
    * all) of that server's auth phase and is consumed on use. Persisted.
@@ -172,8 +187,15 @@ interface PlayerState {
   shockStock: (companyId: string, dropPercent: number) => void;
   portfolioValue: () => number;
   gainRating: (n: number) => void;
-  /** Shift the hidden ethics axis (never gates content). */
+  /** Shift the underground standing (clamped; never gates a mechanic). */
   shiftEthics: (n: number) => void;
+  /**
+   * Has the standing left the rung the scene last remarked on? Returns the
+   * crossing and marks it spoken-for, so the caller can say it exactly once.
+   * Drained from `gameStore.tick`, which owns mail and toasts — the standing
+   * cannot reach those from here without closing a store ring.
+   */
+  consumeStandingCrossing: () => (RungCrossing & { remark: number }) | null;
   setFaction: (f: Faction) => void;
   markMissionCompleted: (id: string) => void;
   recordHack: () => void;
@@ -460,6 +482,8 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
   software: [...STARTER_SOFTWARE],
   rating: 4,
   ethics: 0,
+  announcedRung: EthicsEngine.NEUTRAL_RUNG_INDEX,
+  standingRemarks: 0,
   faction: 'neutral',
   convictions: [],
   completedMissions: [],
@@ -713,6 +737,15 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
   // names on and no reachable top rung (#320).
   shiftEthics: (n) =>
     set((s) => ({ ethics: EthicsEngine.clamp(s.ethics + n) })),
+
+  consumeStandingCrossing: () => {
+    const s = get();
+    const crossing = EthicsEngine.crossingFrom(s.announcedRung, s.ethics);
+    if (!crossing) return null;
+    const remark = s.standingRemarks;
+    set({ announcedRung: crossing.toIndex, standingRemarks: remark + 1 });
+    return { ...crossing, remark };
+  },
 
   setFaction: (f) => set({ faction: f }),
 
@@ -1148,6 +1181,8 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
       software: [...STARTER_SOFTWARE],
       rating: 4,
       ethics: 0,
+      announcedRung: EthicsEngine.NEUTRAL_RUNG_INDEX,
+      standingRemarks: 0,
       faction: 'neutral',
       convictions: [],
       completedMissions: [],
