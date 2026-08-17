@@ -10,8 +10,17 @@
  * 200-contract career at −1,625, unbounded. Every rung above the bottom was
  * unreachable. This exists so that cannot happen again unnoticed.
  *
- * What it CANNOT answer is whether the table reads as a politics rather than a
- * score with adjectives. That is #325, and it is HITL for that reason.
+ * Sections 5 and 6 were added ahead of the judgement pass (#325), because two
+ * of its four questions turned out to be measurable after all. REACHABILITY is
+ * not OCCUPANCY: a rung a career flies over in one contract is reachable and
+ * unworn, and a career that settles on one name for most of its length has a
+ * ladder that has stopped telling it anything. And a table's dynamic range can
+ * miss a ladder's resolution from BOTH sides at once — a verb that moves you
+ * more than a whole rung makes the standing twitch, one that needs a dozen
+ * contracts to register makes the work invisible.
+ *
+ * What it still CANNOT answer is whether the table reads as a politics rather
+ * than a score with adjectives. That is #325, and it is HITL for that reason.
  *
  *   npm run audit:ethics
  *
@@ -32,6 +41,8 @@ import {
   SELECTIVE_VERBS,
   career,
   careerFrom,
+  careerTrace,
+  type CareerTrace,
 } from '../src/engine/EthicsCareer';
 import type { Faction, MissionType } from '../src/types/game';
 
@@ -222,6 +233,234 @@ function reportFinale(): void {
   }
 }
 
+// ── 5. Where does a career LIVE? ────────────────────────────────────────────
+
+/**
+ * Reachability and occupancy are different questions.
+ *
+ * Section 2 asks whether a career can REACH each end, and the answer has been
+ * yes since the rebuild. This asks where a career SITS — and it is allowed to
+ * saturate, unlike the employer comparison in section 3, because saturation is
+ * precisely what it is measuring.
+ *
+ * A rung that every career flies over is a name nobody wears. And a career that
+ * finishes pinned to a bound is on an axis that has stopped responding to what
+ * the player does, which is the specific way a reputation stops reading as a
+ * reputation and starts reading as a score that has finished counting.
+ */
+function reportOccupancy(): void {
+  rule('5 · WHERE A CAREER LIVES');
+  const jobs = 100;
+
+  // The distinction that makes this section honest, and the FOURTH time this
+  // audit has had to draw it. A pure pool — a hundred contracts of nothing but
+  // corporate-facing work — is a REACHABILITY PROBE (section 2), not a career
+  // anybody plays, and it saturates by construction: with no negative verb in
+  // the pool the value can only climb. Flagging on it reports the probe's
+  // design as the ladder's defect. Only the weighted mixes are careers, and
+  // only careers are judged.
+  const CAREERS: [string, MissionType[], Faction][] = [
+    ['declines the ugliest', SELECTIVE_VERBS, 'independent'],
+    ['declines the ugliest · VANCE', SELECTIVE_VERBS, 'vance'],
+    ['takes everything', VERBS, 'independent'],
+    ['takes everything · VANCE', VERBS, 'vance'],
+  ];
+  const PROBES: [string, MissionType[], Faction][] = [
+    ['(probe) corporate-facing only', ADMIRED_VERBS, 'independent'],
+    ['(probe) against people only', HARMFUL_VERBS, 'independent'],
+  ];
+
+  interface Row {
+    label: string;
+    trace: CareerTrace;
+    pinned: number;
+    firstPin: number;
+    lost: number;
+    longestOnOneRung: number;
+    rungs: Set<number>;
+    judged: boolean;
+  }
+
+  const measure = (label: string, t: CareerTrace, judged: boolean): Row => {
+    const atBound = (v: number) => v === ETHICS_MIN || v === ETHICS_MAX;
+    const intended = t.intended.reduce((a, b) => a + Math.abs(b), 0);
+    const applied = t.applied.reduce((a, b) => a + Math.abs(b), 0);
+    // The identity question, measured: how long does the NAME hold? A value
+    // that moves inside one band is still responsive — the player just never
+    // hears about it, because the rung is all the game ever says out loud.
+    let longest = 0;
+    let run = 0;
+    let prev = -1;
+    for (const v of t.values) {
+      const r = EthicsEngine.rungIndexFor(v);
+      run = r === prev ? run + 1 : 1;
+      prev = r;
+      if (run > longest) longest = run;
+    }
+    return {
+      label,
+      trace: t,
+      pinned: t.values.filter(atBound).length / Math.max(1, t.values.length),
+      firstPin: t.values.findIndex(atBound),
+      lost: intended === 0 ? 0 : 1 - applied / intended,
+      longestOnOneRung: longest / Math.max(1, t.values.length),
+      rungs: new Set(t.values.map((v) => EthicsEngine.rungIndexFor(v))),
+      judged,
+    };
+  };
+
+  const rows: Row[] = [];
+  for (const [name, pool, faction] of CAREERS) {
+    for (const tier of [1, 3, 5]) {
+      rows.push(measure(`${name} · t${tier}`, careerTrace(pool, tier, faction, jobs), true));
+    }
+  }
+  for (const [name, pool, faction] of PROBES) {
+    rows.push(measure(`${name}`, careerTrace(pool, 3, faction, jobs), false));
+  }
+
+  console.log(
+    pad('career', 34) + pad('pinned', 9) + pad('1st pin', 9) + pad('lost', 8) +
+      pad('one name for', 14) + 'rungs sat on',
+  );
+  for (const r of rows) {
+    console.log(
+      pad(r.label, 34) +
+        pad(pct(r.pinned), 9) +
+        pad(r.firstPin < 0 ? '—' : `#${r.firstPin + 1}`, 9) +
+        pad(pct(r.lost), 8) +
+        pad(pct(r.longestOnOneRung), 14) +
+        `${r.rungs.size}/${EthicsEngine.ETHICS_RUNGS.length}`,
+    );
+  }
+
+  // Dwell per rung for the two careers a real player is most likely to have.
+  const shown = rows.filter((r) => r.judged && r.label.endsWith('t3'));
+  console.log('\nContracts spent on each rung (— = never sat there):\n');
+  console.log(pad('rung', 22) + shown.map((r) => pad(r.label.slice(0, 17), 19)).join(''));
+  for (let i = EthicsEngine.ETHICS_RUNGS.length - 1; i >= 0; i--) {
+    const cells = shown.map((r) => {
+      const n = r.trace.values.filter((v) => EthicsEngine.rungIndexFor(v) === i).length;
+      const bar = n > jobs * 0.3 ? ' ████' : n > 4 ? ' ██' : n > 0 ? ' ▪' : '';
+      return pad(n === 0 ? '—' : `${n}${bar}`, 19);
+    });
+    console.log(pad(EthicsEngine.ETHICS_RUNGS[i]!, 22) + cells.join(''));
+  }
+
+  console.log(
+    '\npinned       = contracts spent AT a bound, where more of the same registers nothing' +
+      '\nlost         = share of what the career did that the clamp absorbed' +
+      '\none name for = longest unbroken stretch under a single rung — the value can still' +
+      '\n               be moving inside the band, but the NAME is all the game says out loud',
+  );
+
+  const judged = rows.filter((r) => r.judged);
+  const occupied = new Set<number>();
+  judged.forEach((r) => r.rungs.forEach((i) => occupied.add(i)));
+  const never = EthicsEngine.ETHICS_RUNGS.map((_, i) => i).filter((i) => !occupied.has(i));
+  if (never.length > 0) {
+    flag(
+      'low',
+      'RUNG-NEVER-WORN',
+      `No career sits on: ${never.map((i) => EthicsEngine.ETHICS_RUNGS[i]).join(', ')}. A name nobody wears is decoration.`,
+    );
+  }
+
+  const worstPin = Math.max(...judged.map((r) => r.pinned));
+  if (worstPin > 0.5) {
+    flag(
+      'high',
+      'AXIS-INERT',
+      `A career spends ${pct(worstPin)} of its contracts pinned to a bound. An axis that has stopped responding is a score that has finished counting.`,
+    );
+  }
+  const worstLost = Math.max(...judged.map((r) => r.lost));
+  if (worstLost > 0.25) {
+    flag(
+      'medium',
+      'WORK-UNREGISTERED',
+      `${pct(worstLost)} of what a career does never registers — the clamp absorbs it. The player is still choosing; the axis has stopped hearing them.`,
+    );
+  }
+  const stuck = judged.filter((r) => r.longestOnOneRung > 0.7);
+  if (stuck.length > 0) {
+    flag(
+      'low',
+      'ONE-NAME-CAREER',
+      `${stuck.map((r) => r.label).join('; ')} — carries a single name for over 70% of the run. The value still moves inside the band, but the rung is all the game says out loud, so for that playthrough the ladder stops being information.`,
+    );
+  }
+}
+
+// ── 6. What does ONE contract move? ─────────────────────────────────────────
+
+/**
+ * The ladder's resolution against the table's dynamic range.
+ *
+ * Two failures live here and they are opposites, so a single "is it stable?"
+ * question cannot find both: a verb that moves you more than a whole rung makes
+ * the standing a readout that twitches, and a verb that needs a dozen contracts
+ * to move you at all makes most of the work invisible. With eleven rungs over a
+ * fixed clamp, both can be true of the same table at once.
+ */
+function reportResolution(): void {
+  rule('6 · WHAT ONE CONTRACT MOVES');
+  const band = (ETHICS_MAX - ETHICS_MIN) / EthicsEngine.ETHICS_RUNGS.length;
+  console.log(`one rung is ${band.toFixed(1)} wide\n`);
+  console.log(
+    pad('verb', 20) + pad('independent', 26) + 'for HELIX/VANCE',
+  );
+  const describe = (d: number) => {
+    const r = Math.abs(d) / band;
+    return r >= 1
+      ? `${r.toFixed(2)} rungs in one job`
+      : `${Math.ceil(band / Math.abs(d))} jobs per rung`;
+  };
+  const sorted = [...VERBS].sort((a, b) => ETHICS_DELTA[b] - ETHICS_DELTA[a]);
+  for (const v of sorted) {
+    console.log(
+      pad(v, 20) +
+        pad(describe(EthicsEngine.deltaFor(v, 'independent')), 26) +
+        describe(EthicsEngine.deltaFor(v, 'vance')),
+    );
+  }
+
+  // Responsiveness at the ends: at a bound, how much of an act is absorbed?
+  console.log('\nAt the ends, what still registers:\n');
+  for (const [where, at] of [
+    ['pinned at the top', ETHICS_MAX],
+    ['pinned at the bottom', ETHICS_MIN],
+  ] as const) {
+    const dead = VERBS.filter(
+      (v) => EthicsEngine.clamp(at + EthicsEngine.deltaFor(v, 'independent')) === at,
+    );
+    console.log(
+      pad(where, 22) + `${VERBS.length - dead.length}/${VERBS.length} verbs still move you`,
+    );
+  }
+
+  const violent = VERBS.filter(
+    (v) => Math.abs(EthicsEngine.deltaFor(v, 'vance')) >= band * 2,
+  );
+  if (violent.length > 0) {
+    flag(
+      'low',
+      'TWO-RUNG-SWING',
+      `${violent.join(', ')} moves you two full rungs in a single contract. Deliberate for the worst verbs in the catalogue — but it is the ceiling on how stable the ladder can feel.`,
+    );
+  }
+  const invisible = VERBS.filter(
+    (v) => Math.abs(EthicsEngine.deltaFor(v, 'independent')) * 8 < band,
+  );
+  if (invisible.length > 0) {
+    flag(
+      'low',
+      'BELOW-RESOLUTION',
+      `${invisible.join(', ')} needs more than eight contracts to move you one rung. Work the player is choosing to do that the ladder barely hears.`,
+    );
+  }
+}
+
 // ── Report ──────────────────────────────────────────────────────────────────
 
 console.log('PHANTOM NODE — UNDERGROUND STANDING AUDIT');
@@ -232,6 +471,8 @@ reportTable();
 reportReach();
 reportEmployer();
 reportFinale();
+reportOccupancy();
+reportResolution();
 
 rule('FINDINGS');
 const order = { high: 0, medium: 1, low: 2 } as const;

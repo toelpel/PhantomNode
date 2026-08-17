@@ -3,7 +3,9 @@ import {
   EthicsEngine, ETHICS_DELTA, ETHICS_MIN, ETHICS_MAX, ETHICS_RUNGS, NEUTRAL_RUNG_INDEX,
   CLEAN_FINALE_RUNG,
 } from './EthicsEngine';
-import { declineTheUgliest, takeEverything } from './EthicsCareer';
+import {
+  declineTheUgliest, takeEverything, careerTrace, ALL_VERBS, ADMIRED_VERBS, SELECTIVE_VERBS,
+} from './EthicsCareer';
 import type { Faction, MissionType } from '../types/game';
 
 /**
@@ -251,5 +253,40 @@ describe('EthicsEngine — the season reads the ladder (#322)', () => {
     expect(
       EthicsEngine.atLeastRung(ETHICS_MIN, ETHICS_RUNGS[ETHICS_RUNGS.length - 1]!),
     ).toBe(false);
+  });
+});
+
+describe('EthicsCareer — the walk is one walk (#325 measurement)', () => {
+  it('reports the same endpoint whether you read the trace or the total', () => {
+    // The endpoint report and the occupancy report must not be able to measure
+    // two subtly different careers — the reason this walk lives in one place.
+    for (const tier of [1, 3, 5]) {
+      const t = careerTrace(ALL_VERBS, tier, 'independent', 60);
+      expect(t.values[t.values.length - 1]).toBe(takeEverything(tier, 'independent', 60));
+    }
+  });
+
+  it('accounts for what the clamp threw away', () => {
+    // `intended` is what a contract said, `applied` is what the axis heard.
+    // They agree exactly while the career is off the bounds, and the gap IS
+    // the work that never registered.
+    const t = careerTrace(ADMIRED_VERBS, 3, 'independent', 80);
+    let running = 0;
+    for (let i = 0; i < t.values.length; i++) {
+      running += t.applied[i]!;
+      expect(running).toBe(t.values[i]);
+      expect(Math.abs(t.applied[i]!)).toBeLessThanOrEqual(Math.abs(t.intended[i]!));
+    }
+    expect(t.values.every((v) => v >= ETHICS_MIN && v <= ETHICS_MAX)).toBe(true);
+    // A pool of nothing but positives must eventually be absorbed — that is
+    // the saturation the occupancy report exists to measure.
+    expect(t.applied.some((a, i) => a !== t.intended[i])).toBe(true);
+  });
+
+  it('deals one contract per step, from the pool it was given', () => {
+    const t = careerTrace(SELECTIVE_VERBS, 3, 'vance', 40);
+    expect(t.verbs).toHaveLength(40);
+    expect(t.values).toHaveLength(40);
+    for (const v of t.verbs) expect(SELECTIVE_VERBS).toContain(v);
   });
 });
