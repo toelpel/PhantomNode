@@ -36,6 +36,7 @@ const CTX_ZERO: IrcWorldContext = {
   heat: 0,
   hacks: 0,
   ghostContacted: false,
+  ethics: 0,
 };
 
 describe('pickAmbient', () => {
@@ -316,7 +317,7 @@ describe('conditionMet', () => {
     expect(conditionMet({ minHeat: 35 }, { ...CTX_ZERO, heat: 40 })).toBe(true);
     expect(conditionMet({ minHacks: 3 }, { ...CTX_ZERO, hacks: 2 })).toBe(false);
     expect(conditionMet({ ghost: true }, CTX_ZERO)).toBe(false);
-    expect(conditionMet({ ghost: true }, { ...CTX_ZERO, ghostContacted: true })).toBe(true);
+    expect(conditionMet({ ghost: true }, { ...CTX_ZERO, ghostContacted: true, ethics: 0 })).toBe(true);
   });
 });
 
@@ -329,6 +330,7 @@ describe('eligibleExchanges', () => {
       heat: 99,
       hacks: 99,
       ghostContacted: true,
+      ethics: 0,
     });
     // A seasoned player unlocks strictly more to talk about.
     expect(veteran.length).toBeGreaterThan(early.length);

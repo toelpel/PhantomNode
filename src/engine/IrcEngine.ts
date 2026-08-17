@@ -3,6 +3,7 @@ import {
   CHATTER_HANDLES,
   EXCHANGES,
   GHOST_CHANNEL_ID,
+  GHOST_STANDING_LINES,
   GHOST_TAUNTS,
   INTENT_KEYWORDS,
   INTENT_REPLIES,
@@ -11,6 +12,7 @@ import {
   PRESENCE_PART,
   REACTIONS,
   REPLY_LINES,
+  ROOM_STANDING_LINES,
   TRAINER_ACCEPT_BEAT,
   TRAINER_COMPLETE_BEATS,
   TRAINER_HANDLE,
@@ -31,6 +33,7 @@ import { BrokerMarket } from './BrokerMarket';
 import { SoundEngine } from './SoundEngine';
 import { CHEATS } from '../data/cheats';
 import { getUndiscoveredHooks } from './CheatEngine';
+import { EthicsEngine, ETHICS_RUNGS, type RungCrossing } from './EthicsEngine';
 
 type Rand = () => number;
 
@@ -188,6 +191,12 @@ export interface IrcWorldContext {
   heat: number;
   hacks: number;
   ghostContacted: boolean;
+  /**
+   * The underground standing, as a value (#324). The engine turns it into a
+   * rung immediately and every gate compares rungs — the number never reaches a
+   * line, and two standings on the same rung must be indistinguishable in here.
+   */
+  ethics: number;
 }
 
 const NEUTRAL_CONTEXT: IrcWorldContext = {
@@ -195,6 +204,7 @@ const NEUTRAL_CONTEXT: IrcWorldContext = {
   heat: 0,
   hacks: 0,
   ghostContacted: false,
+  ethics: 0,
 };
 
 /** Pure: does the world currently satisfy a content gate? Exported for tests. */
@@ -207,6 +217,15 @@ export function conditionMet(
   if (when.minHeat !== undefined && ctx.heat < when.minHeat) return false;
   if (when.minHacks !== undefined && ctx.hacks < when.minHacks) return false;
   if (when.ghost && !ctx.ghostContacted) return false;
+  // Standing gates CONTENT, never a channel: the relay stays readable at every
+  // rung, it just says different things about you.
+  if (when.minRung && !EthicsEngine.atLeastRung(ctx.ethics, when.minRung)) return false;
+  if (
+    when.maxRung &&
+    EthicsEngine.rungIndexFor(ctx.ethics) > ETHICS_RUNGS.indexOf(when.maxRung)
+  ) {
+    return false;
+  }
   return true;
 }
 
@@ -492,6 +511,74 @@ export function ircReact(
   );
 }
 
+/**
+ * Your standing crossed a rung — the room says so, and GHOST_7 has an opinion
+ * (#324). Fired from the same crossing the telegraph mail uses (#327), so it is
+ * ONE SHOT PER TRANSITION by construction rather than by a rate limiter: there
+ * is no per-tick path into this at all.
+ *
+ * Deliberately atmosphere. It gates nothing, unlocks nothing, and — the rule
+ * that matters most — it never touches GHOST_7's `observedHacks`, so no beat of
+ * her story ladder is skipped or brought forward by what the scene thinks of
+ * you. The precedent is the debug hooks, which provoke her without counting as
+ * a hack.
+ */
+export function standingReact(crossing: RungCrossing, tick: number): void {
+  const sub = (s: string) =>
+    s.replaceAll('{rung}', crossing.to).replaceAll('{was}', crossing.from);
+
+  // The room, out loud. Rate-limited only by the crossing itself.
+  const beat = draw(
+    `standing:${crossing.direction}`,
+    ROOM_STANDING_LINES[crossing.direction],
+    (lines) => lines.join('|'),
+  );
+  if (beat && !channelBusy('underground')) {
+    const handles = personasIn('underground').map((p) => p.handle);
+    const speakers: string[] = [];
+    for (let i = 0; i < beat.length; i++) {
+      const free = handles.filter((h) => !speakers.includes(h));
+      const who = pick(free.length > 0 ? free : handles);
+      if (!who) break;
+      speakers.push(who);
+    }
+    if (speakers.length === beat.length) {
+      runConversation(
+        'underground',
+        beat.map((text, i) => ({ from: speakers[i]!, text: sub(text), at: i > 0 })),
+        tick,
+      );
+    }
+  }
+
+  // …and the previous owner, in her own channel, if she has opened it.
+  ghostOnStanding(crossing, tick);
+}
+
+/**
+ * GHOST_7 on where you now stand. She was here first; what you made of her box
+ * is the most earned reaction in the fiction, and it is SPEECH AND NOTHING
+ * ELSE — no hostility, no ladder, no unlock.
+ *
+ * Silent while her line is closed, which is why the unlock itself calls this:
+ * she opens the channel BECAUSE the wire has started saying something about
+ * you, so the first thing through it should be her saying what.
+ */
+export function ghostOnStanding(crossing: RungCrossing, tick: number, delayMs = 4200): void {
+  if (!useIrcStore.getState().ghostUnlocked) return;
+  const line = draw(
+    `ghost:standing:${crossing.direction}`,
+    GHOST_STANDING_LINES[crossing.direction],
+    identity,
+  );
+  if (!line) return;
+  const text = line.replaceAll('{rung}', crossing.to).replaceAll('{was}', crossing.from);
+  later(
+    () => runConversation(GHOST_CHANNEL_ID, [{ from: 'GHOST_7', text }], tick),
+    delayMs,
+  );
+}
+
 // ---------------------------------------------------------------------------
 // Presence
 // ---------------------------------------------------------------------------
@@ -583,7 +670,15 @@ export function tickIrc(
   const nemesis = useNemesisStore.getState();
 
   // GHOST_7 makes contact → unlock the private channel once.
-  if (nemesis.contacted && !irc.ghostUnlocked) {
+  //
+  // Two conditions, and the second is new (#324): she has to have made contact
+  // (the plot condition, unchanged and NOT dropped), and the scene has to have
+  // an opinion of you worth her time. She does not open a line to somebody
+  // nobody has a word for — the wire decides who gets to talk to her, not the
+  // calendar. Either direction qualifies: what she is interested in is what
+  // her box is being used for, and "notorious" is as interesting as "trusted".
+  const remarkable = EthicsEngine.rungIndexFor(ctx.ethics) !== EthicsEngine.NEUTRAL_RUNG_INDEX;
+  if (nemesis.contacted && remarkable && !irc.ghostUnlocked) {
     irc.unlockGhost();
     irc.emit({
       channel: GHOST_CHANNEL_ID,
@@ -591,6 +686,19 @@ export function tickIrc(
       text: 'i opened a private line. do not bother closing it.',
       tick,
     });
+    // …and then says why. The line opens the moment the wire stops calling you
+    // an unknown quantity, so the move she is reacting to is exactly that one.
+    const idx = EthicsEngine.rungIndexFor(ctx.ethics);
+    ghostOnStanding(
+      {
+        direction: idx > EthicsEngine.NEUTRAL_RUNG_INDEX ? 'up' : 'down',
+        from: ETHICS_RUNGS[EthicsEngine.NEUTRAL_RUNG_INDEX]!,
+        to: EthicsEngine.rungFor(ctx.ethics),
+        toIndex: idx,
+      },
+      tick,
+      2600,
+    );
     return;
   }
 
