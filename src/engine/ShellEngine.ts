@@ -10,6 +10,7 @@ import { FileSystemEngine } from './FileSystemEngine';
 import { PingEngine } from './PingEngine';
 import type { PingLine } from './PingEngine';
 import { RequirementsEngine } from './RequirementsEngine';
+import { VendorEngine } from './VendorEngine';
 import { IntelEngine } from './IntelEngine';
 import { SentinelEngine } from './SentinelEngine';
 import { getPopulation } from './IdentityEngine';
@@ -813,15 +814,22 @@ function runGateway(cmd: string, args: string[]): ShellResult {
       if (p.software.some((s) => s.id === def.id)) {
         return { lines: [line(`you already own ${def.name}`, 'muted')] };
       }
-      if (g.credits < def.price) {
+      // The fence's terms, from the one place they are derived (#323) — the
+      // terminal is a purchase surface like any other and must not quote a
+      // price or a refusal the shop would disagree with.
+      const offer = VendorEngine.offerFor(def, p.ethics);
+      if (!offer.sellable) {
+        return fail(offer.refusal ?? `buy: they won't sell you ${def.name}`);
+      }
+      if (g.credits < offer.price) {
         return fail(
-          `buy: can't afford ${def.name} — ¢${def.price.toLocaleString()} (you have ¢${g.credits.toLocaleString()})`,
+          `buy: can't afford ${def.name} — ¢${offer.price.toLocaleString()} (you have ¢${g.credits.toLocaleString()})`,
         );
       }
       // Buying ahead of the hardware is allowed (mirrors the store's confirm),
       // but say so — an unrunnable tool is dead weight until you upgrade.
       const runnable = RequirementsEngine.canRun(def, p.hardware);
-      const lines = [line(`◈ bought ${def.name} · −¢${def.price.toLocaleString()}`, 'primary')];
+      const lines = [line(`◈ bought ${def.name} · −¢${offer.price.toLocaleString()}`, 'primary')];
       if (!runnable) {
         lines.push(line("  ⚠ your gateway can't run it yet — upgrade to deploy it", 'danger'));
       }

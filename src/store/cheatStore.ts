@@ -239,10 +239,15 @@ function dispatch(def: CheatDef): CheatOutcome {
       // buySoftware adds the tool and merely *reports* its price — the caller
       // is what normally deducts. Ignoring the quote is how the hook pays
       // nothing, without a second grant path to keep in sync.
+      //
+      // …and it bypasses the fence's standing gate (#323) for the same reason:
+      // a debug hook is a door the previous owner left in the machine, not the
+      // market's goodwill. A compromised run would otherwise be quietly handed
+      // a smaller arsenal than the hook promises.
       const player = usePlayerStore.getState();
       let granted = 0;
       for (const tool of SOFTWARE_CATALOG) {
-        if (player.buySoftware(tool.id).ok) granted++;
+        if (player.buySoftware(tool.id, { bypassStanding: true }).ok) granted++;
       }
       return { applied: true, note: `${granted} tool(s) installed` };
     }
