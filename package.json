@@ -16,7 +16,8 @@
     "audit:music": "tsx scripts/audit-music.ts",
     "worker:dev": "wrangler dev --config worker/wrangler.toml",
     "worker:deploy": "wrangler deploy --config worker/wrangler.toml",
-    "audit:finance": "tsx scripts/audit-finance.ts"
+    "audit:finance": "tsx scripts/audit-finance.ts",
+    "audit:ethics": "tsx scripts/audit-ethics.ts"
   },
   "dependencies": {
     "framer-motion": "^13.0.0",

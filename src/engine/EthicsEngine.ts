@@ -1,49 +1,139 @@
-import type { MissionType } from '../types/game';
+import type { Faction, MissionType } from '../types/game';
 
 /**
- * The hidden ethics axis — Uplink's Neuromancer rating, ported.
+ * The underground's opinion of you — Uplink's Neuromancer rating, rebuilt.
  *
- * A per-verb morality accumulator that **never gates content**. Positive =
- * anti-establishment / destructive toward corporations (the underground reads it
- * as credibility); negative = harming or betraying individuals. It biases
- * faction standing and is read by the Episodic Story finale (#158) to colour the
- * ending — it is never a lock on any mission or tool.
+ * A per-verb standing that **never gates a mechanic**: it decides what the
+ * scene will sell you, who will talk to you and how the season reads your
+ * ending, and it never changes what a tool does once owned. Positive is the
+ * scene's respect; negative is its contempt.
  *
- * Deltas mirror Uplink's NEUROMANCERCHANGE spirit (destroy-a-corp positive;
- * frame / betray-a-hacker sharply negative). The verb set is today's; the nasty
- * verbs (frame_user, dox_target, …) slot in with strong negatives as they land.
+ * ## Why this was rebuilt (#320)
+ *
+ * The first port copied Uplink's *negatives* faithfully and left out its ways
+ * up. Measured before the rewrite: 13 of 14 verbs negative, mean −8.6 per
+ * contract, a career of 200 mixed contracts landing near −1,625, and the store
+ * action unclamped. That is not a ladder, it is a counter that only falls —
+ * every rung above the bottom was unreachable, so there was nothing to name.
+ *
+ * ## The politics
+ *
+ * A signed table is a claim about what is admirable, and it has to be *a*
+ * politics or the ladder means nothing. This one is drawn from this game's own
+ * fiction rather than ported from 2001, and the previous owner states it in
+ * the first mail the player ever reads — *"Stay independent for as long as you
+ * can afford to."* Until now that line was atmosphere. It is the rule.
+ *
+ *   ADMIRED  — striking corporate infrastructure, taking corporate money,
+ *              liberating what a corporation is sitting on, getting out clean.
+ *   DESPISED — doing harm to an individual, and above all doing it as a
+ *              corporation's instrument. Betraying another operator is the
+ *              cardinal sin; framing an innocent is the ugliest verb available.
+ *
+ * ## Who benefits decides the sign
+ *
+ * The same act is not the same act. Clearing a criminal record is a favour
+ * when an independent client asks and something else when VANCE does. So the
+ * employer SCALES the delta rather than adding a term of its own:
+ * corporate work has its credit cut and its damage amplified, independent work
+ * counts as written.
+ *
+ * Independence itself pays **nothing**. A per-contract credit for staying
+ * unaligned would make standing a function of time played — a participation
+ * counter, which is exactly what stops a ladder meaning anything — and it
+ * fights #153's intent that this axis be felt rather than optimised. The way
+ * up is the acts.
+ *
+ * Pure: no store access, no clock, no RNG.
+ */
+
+/** Hard bounds. Symmetric, so neither end is easier to reach than the other. */
+export const ETHICS_MIN = -100;
+export const ETHICS_MAX = 100;
+
+/**
+ * What each verb says about you, before the employer is taken into account.
+ *
+ * An exhaustive `Record`, so a new `MissionType` is a type error here rather
+ * than a silent zero — the same discipline as the AssetKind maps and the
+ * hardware weight table. Figures are a first pass and are expected to move in
+ * the judgement pass (#325); the SIGNS are the design and should not.
  */
 export const ETHICS_DELTA: Record<MissionType, number> = {
-  // Destructive toward corporations / infrastructure — underground cred.
-  sabotage: 8,
-  // Intrusion / theft — mildly negative (you took something).
-  lan_infil: -2,
-  steal_file: -2,
-  bank_transfer: -10,
-  // Tampering with records / people.
-  delete_record: -5,
-  phish: -8,
-  // Framing-adjacent — you set someone up.
-  plant_evidence: -15,
-  // Turning another operator over to the authorities — the underground's
-  // cardinal sin.
-  trace_hacker: -20,
-  // Financial forensics for a client — exposing where someone's money went.
-  trace_transfer: -6,
-  // Record-edit verbs: helping a client (clear a record, boost a transcript,
-  // fake a death, resurrect an identity) — tampering with a person's paper life.
-  clear_record: -8,
-  boost_transcript: -5,
-  mark_deceased: -18,
-  resurrect: -4,
-  // Framing an innocent — the ugliest verb in the catalogue.
-  frame_user: -25,
+  // ── Against corporate infrastructure — what the scene respects ──────────
+  /** Taking a corporation's machine down. The loudest statement available. */
+  sabotage: 10,
+  /** Draining a corporate account. Robbing a bank is not robbing a person. */
+  bank_transfer: 6,
+  /** Liberating what a corporation was sitting on. */
+  steal_file: 3,
+  /** Getting inside a hardened corporate network and back out. Craft. */
+  lan_infil: 2,
+
+  // ── Against people — what it does not ───────────────────────────────────
+  /** Editing somebody's paper life, whoever asked for it. */
+  delete_record: -4,
+  clear_record: -3,
+  boost_transcript: -3,
+  resurrect: -3,
+  /** Following a person's money for a client. */
+  trace_transfer: -5,
+  /** A lie aimed at a named human being rather than at a machine. */
+  phish: -6,
+  /** Declaring a living person dead. */
+  mark_deceased: -14,
+  /** Putting something on a person that was not theirs. */
+  plant_evidence: -16,
+  /** Turning another operator over. The underground's cardinal sin. */
+  trace_hacker: -22,
+  /** Framing an innocent. The ugliest verb in the catalogue. */
+  frame_user: -26,
 };
+
+/**
+ * How the employer scales what an act is worth.
+ *
+ * Corporate work: credit halved — the scene discounts what you did because you
+ * did it for a paymaster — and damage amplified, because a corporation's dirty
+ * work against a person is the worst version of that act. Independent and
+ * neutral work is the unscaled baseline; neither earns a bonus for existing.
+ */
+const CORPORATE_FACTIONS: Faction[] = ['helix', 'vance'];
+export const CORPORATE_CREDIT_SCALE = 0.5;
+export const CORPORATE_DAMAGE_SCALE = 1.5;
 
 export const EthicsEngine = {
   ETHICS_DELTA,
-  /** How much completing this verb shifts the ethics axis. */
-  deltaFor(type: MissionType): number {
-    return ETHICS_DELTA[type] ?? 0;
+  ETHICS_MIN,
+  ETHICS_MAX,
+  CORPORATE_CREDIT_SCALE,
+  CORPORATE_DAMAGE_SCALE,
+
+  /** Whether this employer is one the scene counts as a paymaster. */
+  isCorporate(faction: Faction): boolean {
+    return CORPORATE_FACTIONS.includes(faction);
+  },
+
+  /**
+   * What completing this verb for this employer shifts the standing by.
+   *
+   * The employer never flips a sign — corporate work makes a good act count
+   * for less and a bad one for more, never the reverse. Rounded away from zero
+   * so a scaled act never silently becomes free.
+   */
+  deltaFor(type: MissionType, faction: Faction = 'independent'): number {
+    const base = ETHICS_DELTA[type] ?? 0;
+    if (base === 0 || !this.isCorporate(faction)) return base;
+    const scaled = base * (base > 0 ? CORPORATE_CREDIT_SCALE : CORPORATE_DAMAGE_SCALE);
+    return base > 0 ? Math.ceil(scaled) : Math.floor(scaled);
+  },
+
+  /**
+   * Apply a shift within the bounds. The clamp lives here AND at the store's
+   * single mutation site: a value that can run to −1,600 has no scale to put
+   * names on, and an unbounded axis cannot have a reachable top rung.
+   */
+  clamp(value: number): number {
+    return Math.max(ETHICS_MIN, Math.min(ETHICS_MAX, value));
   },
 };
