@@ -1,5 +1,6 @@
 import { ObituaryEngine, type Obituary } from '../../engine/ObituaryEngine';
 import { EmptyState } from './EmptyState';
+import { EthicsEngine } from '../../engine/EthicsEngine';
 
 /**
  * The roster of your dead.
@@ -77,6 +78,15 @@ export function Graveyard({
           <div className="flex items-center gap-3 mt-1.5 flex-wrap type-micro tabular-nums">
             <span className="text-muted">
               REP <span className="text-text">{o.rating}</span>
+            </span>
+            {/* What the scene thought of them. The headstone has stored the
+                raw figure since the graveyard shipped and never showed it —
+                and it stays unshown: a name is comparable between runs and a
+                number is not, and #153's intent survives only while the digit
+                does not appear. */}
+            <span className="text-muted">
+              KNOWN AS{' '}
+              <span className="text-text">{EthicsEngine.rungFor(o.ethics)}</span>
             </span>
             <span className="text-muted">
               ¢<span className="text-accent">{o.credits.toLocaleString()}</span>

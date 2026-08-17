@@ -1,5 +1,7 @@
 import { describe, it, expect } from 'vitest';
-import { EthicsEngine, ETHICS_DELTA, ETHICS_MIN, ETHICS_MAX } from './EthicsEngine';
+import {
+  EthicsEngine, ETHICS_DELTA, ETHICS_MIN, ETHICS_MAX, ETHICS_RUNGS, NEUTRAL_RUNG_INDEX,
+} from './EthicsEngine';
 import type { Faction, MissionType } from '../types/game';
 
 /**
@@ -146,5 +148,55 @@ describe('EthicsEngine — the axis is bounded', () => {
     EthicsEngine.deltaFor('sabotage', 'vance');
     EthicsEngine.clamp(5);
     expect(JSON.stringify(ETHICS_DELTA)).toBe(before);
+  });
+});
+
+describe('EthicsEngine — the ladder has names', () => {
+  it('has an ordered ladder with a neutral middle a fresh identity starts on', () => {
+    expect(ETHICS_RUNGS.length).toBeGreaterThanOrEqual(9);
+    expect(EthicsEngine.rungIndexFor(0)).toBe(NEUTRAL_RUNG_INDEX);
+  });
+
+  it('is monotone — a higher standing never yields a lower rung', () => {
+    let last = -1;
+    for (let v = ETHICS_MIN; v <= ETHICS_MAX; v++) {
+      const i = EthicsEngine.rungIndexFor(v);
+      expect(i).toBeGreaterThanOrEqual(last);
+      last = i;
+    }
+  });
+
+  it('reaches every rung within the clamp — an unreachable rung is decoration', () => {
+    const seen = new Set<number>();
+    for (let v = ETHICS_MIN; v <= ETHICS_MAX; v++) seen.add(EthicsEngine.rungIndexFor(v));
+    expect(seen.size).toBe(ETHICS_RUNGS.length);
+  });
+
+  it('names both ends and never falls off the list', () => {
+    expect(EthicsEngine.rungFor(ETHICS_MIN)).toBe(ETHICS_RUNGS[0]);
+    expect(EthicsEngine.rungFor(ETHICS_MAX)).toBe(ETHICS_RUNGS[ETHICS_RUNGS.length - 1]);
+    // Out-of-range input is clamped rather than yielding undefined.
+    expect(ETHICS_RUNGS).toContain(EthicsEngine.rungFor(9_999));
+    expect(ETHICS_RUNGS).toContain(EthicsEngine.rungFor(-9_999));
+  });
+
+  it('states a worldview rather than grading performance', () => {
+    // Uplink's ladder topped out at "Revolutionary" rather than "Elite", and
+    // that word is why the rating meant anything. A ladder of grades would be
+    // a score with adjectives — the failure #325 is there to catch.
+    const top = ETHICS_RUNGS[ETHICS_RUNGS.length - 1]!.toLowerCase();
+    const bottom = ETHICS_RUNGS[0]!.toLowerCase();
+    for (const grade of ['elite', 'expert', 'novice', 'rank', 'level', 'tier']) {
+      expect(top).not.toContain(grade);
+      expect(bottom).not.toContain(grade);
+    }
+    expect(top).not.toBe(bottom);
+  });
+
+  it('never exposes the number through the naming path', () => {
+    // The whole point of naming: the figure stays behind the curtain.
+    for (const v of [ETHICS_MIN, -37, 0, 42, ETHICS_MAX]) {
+      expect(EthicsEngine.rungFor(v)).not.toMatch(/\d/);
+    }
   });
 });
