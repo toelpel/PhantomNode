@@ -3,6 +3,15 @@
   "plugins": ["react", "typescript", "oxc"],
   "rules": {
     "react/rules-of-hooks": "error",
-    "react/only-export-components": ["warn", { "allowConstantExport": true }]
+    "react/only-export-components": ["warn", { "allowConstantExport": true }],
+
+    // Pinned to error after #343 cleared all 17 of them. A warning does not
+    // fail CI, so left at the default these would silently refill — which is
+    // exactly how the tree got to 17 in the first place. Both are rules with
+    // no legitimate exception in this codebase: a ref written or read during
+    // render, or a binding reassigned from inside a render callback, is a bug
+    // every time it appears here.
+    "react/refs": "error",
+    "react/immutability": "error"
   }
 }
