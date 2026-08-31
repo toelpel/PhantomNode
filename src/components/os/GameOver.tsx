@@ -33,10 +33,7 @@ export function GameOver() {
   }, [tracers]);
 
   useEffect(() => {
-    if (!seized) {
-      setPhase('idle');
-      return;
-    }
+    if (!seized) return;
     SoundEngine.gatewaySeized();
     // Write the headstone exactly once. It goes to its own storage key, outside
     // the save slot, so `hardReset` below cannot take it with the run.
@@ -68,12 +65,24 @@ export function GameOver() {
         }),
       );
     }
+    // Deliberate: this is the first beat of a timed reveal (glitch → reveal →
+    // stats) that starts when the run ends. A time-driven sequence has no
+    // render-time expression — `seized` says the run is over, not how far into
+    // the animation we are. It runs once per seizure, not per render.
+    // oxlint-disable-next-line react/set-state-in-effect
     setPhase('glitch');
     const t1 = setTimeout(() => setPhase('reveal'), 800);
     const t2 = setTimeout(() => setPhase('stats'), 2400);
     return () => {
       clearTimeout(t1);
       clearTimeout(t2);
+      // Rewind for the next seizure. This used to be a `setPhase('idle')` at the
+      // top of the effect's not-seized branch; doing it in cleanup is the same
+      // moment (the effect re-runs when `seized` flips) without a setState on
+      // every run. Nothing reads `phase` while not seized — the component
+      // returns null below — so this only matters for the next run's first
+      // frame, which must not flash the previous run's stats block.
+      setPhase('idle');
     };
   }, [seized]);
 

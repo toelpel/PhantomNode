@@ -69,7 +69,7 @@ async function main() {
   // ── 5. market terminal (sparklines need history) ────────────────────────
   await isolateAppLarge(page, 'stocks');
   await page.evaluate(async () => {
-    const g = await getStore('gameStore', 'useGameStore');
+    const g = await window.getStore('gameStore', 'useGameStore');
     for (let i = 0; i < 40; i++) g.getState().tick();
   });
   await page.waitForTimeout(300);
@@ -85,7 +85,7 @@ async function main() {
  */
 async function isolateAppLarge(page: import('playwright').Page, app: string) {
   await page.evaluate(async (name) => {
-    const useGameStore = await getStore('gameStore', 'useGameStore');
+    const useGameStore = await window.getStore('gameStore', 'useGameStore');
     const g = useGameStore.getState();
     for (const w of [...g.windows]) g.closeWindow(w.id);
     g.openWindow(name, `${name}.exe`, {
@@ -110,7 +110,7 @@ async function primeStores(page: import('playwright').Page) {
     // Resolve the real module URL for each store off the resource list — Vite
     // serves them under a versioned query, so a naked import path gets a
     // duplicate module instance and the store on screen never sees the update.
-    (window as any).getStore = async (moduleTail: string, exportName: string) => {
+    window.getStore = async (moduleTail: string, exportName: string) => {
       const entries = performance.getEntriesByType('resource') as PerformanceResourceTiming[];
       const hit = entries.find((e) =>
         e.name.includes(`/src/store/${moduleTail}`),
@@ -124,7 +124,7 @@ async function primeStores(page: import('playwright').Page) {
 
 async function startFreshRun(page: import('playwright').Page) {
   await page.evaluate(async () => {
-    const useGameStore = await getStore('gameStore', 'useGameStore');
+    const useGameStore = await window.getStore('gameStore', 'useGameStore');
     // Deterministic seed for the shots — a fresh identity picks its own world
     // otherwise and the layout of the netmap would move between captures.
     useGameStore.getState().hardReset();
@@ -135,7 +135,7 @@ async function startFreshRun(page: import('playwright').Page) {
 
 async function buildDemoRoute(page: import('playwright').Page) {
   await page.evaluate(async () => {
-    const useNetworkStore = await getStore('networkStore', 'useNetworkStore');
+    const useNetworkStore = await window.getStore('networkStore', 'useNetworkStore');
     const st = useNetworkStore.getState();
     // The gateway hop is a fixed id ('gateway'); route through the first three
     // discovered non-gateway servers by calling selectServer for each one.

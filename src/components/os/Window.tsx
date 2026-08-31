@@ -1,4 +1,4 @@
-import { type ReactNode, useCallback, useRef, useState } from 'react';
+import { type ReactNode, useCallback, useLayoutEffect, useRef, useState } from 'react';
 import type { WindowState } from '../../types/game';
 import { useGameStore } from '../../store/gameStore';
 import { SoundEngine } from '../../engine/SoundEngine';
@@ -54,7 +54,12 @@ export function Window({
   // them when the state updates. Without these refs we'd close over stale
   // values mid-drag and the math would diverge.
   const geom = useRef(windowState);
-  geom.current = windowState;
+  // Written in a layout effect, not in render — see useRef note above. Layout
+  // rather than passive is load-bearing here: a passive effect lands after
+  // paint, which would leave `pointermove` reading last frame's geometry.
+  useLayoutEffect(() => {
+    geom.current = windowState;
+  });
 
   const dragState = useRef<{
     startClientX: number;

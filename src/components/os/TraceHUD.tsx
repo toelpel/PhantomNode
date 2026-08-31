@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useNetworkStore } from '../../store/networkStore';
 import { usePlayerStore } from '../../store/playerStore';
 import { getServerById } from '../../data/servers';
@@ -51,7 +51,11 @@ export function TraceHUD() {
     () => loadPos() ?? defaultPos(),
   );
   const posRef = useRef(pos);
-  posRef.current = pos;
+  // Layout effect rather than a render-phase write, so the drag handlers never
+  // read a position from a render that was discarded. See Window.tsx.
+  useLayoutEffect(() => {
+    posRef.current = pos;
+  });
 
   // Re-clamp on viewport resize so the HUD never strands offscreen.
   useEffect(() => {

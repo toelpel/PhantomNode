@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ShellEngine,
   type ShellLine,
@@ -282,9 +282,15 @@ export function Terminal() {
               </div>
             )}
             {entry.typing && typing ? (
-              <Typewriter lines={entry.lines} nonce={cueNonce} scrollRef={scrollRef} />
+              <Typewriter
+                key={cueNonce}
+                lines={entry.lines}
+                nonce={cueNonce}
+                scrollRef={scrollRef}
+              />
             ) : entry.streaming && streaming ? (
               <LineFeed
+                key={cueNonce}
                 lines={entry.lines}
                 gaps={entry.gaps}
                 nonce={cueNonce}
@@ -368,8 +374,9 @@ function Typewriter({
   const [shown, setShown] = useState(0);
   const total = lines.reduce((n, l) => n + l.text.length + 1, 0);
 
+  // No `setShown(0)` here: the call site keys this component on the cue nonce,
+  // so a new cue remounts it and `shown` starts at 0 on its own.
   useEffect(() => {
-    setShown(0);
     const perChar = Math.max(8, TYPE_TOTAL_MS / Math.max(1, total));
     let n = 0;
     const id = window.setInterval(() => {
@@ -386,13 +393,22 @@ function Typewriter({
     return () => clearInterval(id);
   }, [total, nonce, scrollRef]);
 
-  let budget = shown;
+  // Character offset each line starts at, with a terminator entry, so a line
+  // can be sliced straight from `shown`. The running total this replaces was a
+  // plain `let` decremented from inside the map callback — a render-phase
+  // mutation of an outer binding, which is only correct while React renders
+  // exactly once per commit.
+  const starts = useMemo(() => {
+    const out = [0];
+    for (const l of lines) out.push(out[out.length - 1]! + l.text.length + 1);
+    return out;
+  }, [lines]);
+
   return (
     <>
       {lines.map((l, j) => {
-        const take = Math.max(0, Math.min(l.text.length, budget));
-        budget -= l.text.length + 1;
-        if (take === 0 && budget < 0) return null;
+        const take = Math.max(0, Math.min(l.text.length, shown - starts[j]!));
+        if (take === 0 && shown < starts[j + 1]!) return null;
         return (
           <div key={j} className={TONE_CLASS[l.tone ?? 'default']}>
             {l.text.slice(0, take) || ' '}
@@ -428,8 +444,8 @@ function LineFeed({
 }) {
   const [shown, setShown] = useState(0);
 
+  // Reset comes from the remount (keyed on the cue nonce at the call site).
   useEffect(() => {
-    setShown(0);
     const timers: number[] = [];
     const gaps = supplied?.length ? supplied : [120, 420, 700, 980, 1300, 340, 180, 420, 380];
     let at = 0;

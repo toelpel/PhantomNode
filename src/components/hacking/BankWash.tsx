@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useNetworkStore } from '../../store/networkStore';
 import { usePlayerStore } from '../../store/playerStore';
 import { useUIStore } from '../../store/uiStore';
@@ -64,7 +64,11 @@ export function BankWash({
   const [defusedAt, setDefusedAt] = useState<number | null>(null);
   const [resolved, setResolved] = useState(false);
   const mulesRef = useRef(mules);
-  mulesRef.current = mules;
+  // Layout effect rather than a render-phase write — the timer callbacks read
+  // this and must not see a render that never committed.
+  useLayoutEffect(() => {
+    mulesRef.current = mules;
+  });
   // Mastery tracking. A "perfect" wash = no audit touches + no wrong sinks.
   const errorsRef = useRef(0);
 
