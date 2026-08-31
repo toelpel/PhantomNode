@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useGameStore } from '../../store/gameStore';
 import type { AppType, WindowState } from '../../types/game';
 import { SoundEngine } from '../../engine/SoundEngine';
@@ -36,8 +36,10 @@ export function WindowSwitcher() {
   const [open, setOpen] = useState(false);
   const [index, setIndex] = useState(0);
   // Snapshot the candidate list when the cycler opens so windows reordering
-  // mid-cycle doesn't make selection jump under the player's fingers.
-  const orderRef = useRef<WindowState[]>([]);
+  // mid-cycle doesn't make selection jump under the player's fingers. State
+  // rather than a ref because the snapshot is what the overlay renders, and a
+  // ref read during render would paint a list React never re-rendered for.
+  const [order, setOrder] = useState<WindowState[]>([]);
 
   useEffect(() => {
     const ordered = () => {
@@ -50,7 +52,7 @@ export function WindowSwitcher() {
     const beginCycle = (forward: boolean) => {
       const list = ordered();
       if (list.length === 0) return false;
-      orderRef.current = list;
+      setOrder(list);
       setOpen(true);
       setIndex((cur) => {
         if (!open) {
@@ -68,7 +70,7 @@ export function WindowSwitcher() {
 
     const commit = () => {
       if (!open) return;
-      const target = orderRef.current[index];
+      const target = order[index];
       if (target) focusWindow(target.id);
       setOpen(false);
     };
@@ -132,10 +134,10 @@ export function WindowSwitcher() {
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('blur', onBlur);
     };
-  }, [windows, activeApp, focusWindow, openOrFocusApp, open, index]);
+  }, [windows, activeApp, focusWindow, openOrFocusApp, open, index, order]);
 
   if (!open) return null;
-  const list = orderRef.current;
+  const list = order;
   if (list.length === 0) return null;
 
   return (

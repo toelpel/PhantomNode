@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useNetworkStore } from '../../store/networkStore';
 import { usePlayerStore } from '../../store/playerStore';
 import { useUIStore } from '../../store/uiStore';
@@ -125,7 +125,11 @@ export function PasswordCracker() {
   }, []);
   const renderScale = trackW / TRACK_WIDTH;
   const speedRef = useRef(cursorSpeed);
-  speedRef.current = cursorSpeed;
+  // Layout effect rather than a render-phase write. The cursor interval reads
+  // this every tick, so it has to be current in the committed frame.
+  useLayoutEffect(() => {
+    speedRef.current = cursorSpeed;
+  });
 
   // Sweet spot start position per slot, generated on demand.
   const [sweetStart, setSweetStart] = useState(() =>
@@ -133,7 +137,10 @@ export function PasswordCracker() {
   );
   const [hitFlash, setHitFlash] = useState<'hit' | 'miss' | null>(null);
   const [misses, setMisses] = useState(0);
-  const lockedRef = useRef<boolean[]>(
+  // Which slots are locked in. Read during render (the slot row below), so
+  // this is state rather than a ref — a ref mutated in a handler leaves the
+  // row showing whatever the last unrelated re-render happened to paint.
+  const [locked, setLocked] = useState<boolean[]>(() =>
     Array.from({ length: slotCount }, (_, i) => i < credPreSolved),
   );
 
@@ -151,7 +158,7 @@ export function PasswordCracker() {
 
   const engageAutopilot = useCallback(() => {
     setAutopilot(true);
-    lockedRef.current = Array.from({ length: slotCount }, () => true);
+    setLocked(Array.from({ length: slotCount }, () => true));
     setActiveSlot(slotCount);
   }, [slotCount]);
 
@@ -186,7 +193,11 @@ export function PasswordCracker() {
       cursorCenter >= sweetStart && cursorCenter <= sweetStart + sweetWidth;
     if (inSweet) {
       SoundEngine.keyThock();
-      lockedRef.current[activeSlot] = true;
+      setLocked((prev) => {
+        const next = [...prev];
+        next[activeSlot] = true;
+        return next;
+      });
       setHitFlash('hit');
       setTimeout(() => {
         setHitFlash(null);
@@ -325,7 +336,7 @@ export function PasswordCracker() {
         {/* Locked slots display */}
         <div className="flex items-center gap-1.5">
           {Array.from({ length: slotCount }).map((_, i) => {
-            const isLocked = lockedRef.current[i] === true;
+            const isLocked = locked[i] === true;
             const isActive = i === activeSlot;
             return (
               <div

@@ -159,6 +159,12 @@ export function ProxyBreaker() {
 
   // Build new layer on mount or layer change.
   useEffect(() => {
+    // Deliberate: `buildLayer` draws a fresh substitution key and cipher from
+    // Math.random. That cannot be derived during render — a render must be a
+    // pure function of its inputs, and deriving it there would reshuffle the
+    // puzzle on every repaint. It is gated on the layer actually changing, so
+    // it does not cascade.
+    // oxlint-disable-next-line react/set-state-in-effect
     if (!allDone) buildLayer();
   }, [currentLayer, allDone, buildLayer]);
 

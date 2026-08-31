@@ -78,6 +78,11 @@ export function NoExit({ durationMs }: { durationMs: number }) {
       const win = m.closest<HTMLElement>('[data-window-id], .window-open') ?? m.parentElement;
       if (win) wins.add(win);
     });
+    // Deliberate: these rects come from `getBoundingClientRect` on the live
+    // chrome, which only exists after the commit. Measuring the DOM and
+    // storing the result is what an effect is for; there is no render-time
+    // expression that yields a laid-out window's position.
+    // oxlint-disable-next-line react/set-state-in-effect
     setFrames(
       Array.from(wins).map((w) => {
         const r = w.getBoundingClientRect();

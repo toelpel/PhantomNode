@@ -123,13 +123,15 @@ export function GhostInterrupt() {
     variant: Variant;
     spawnedAt: number;
   } | null>(null);
-  const [lastFiredTick, setLastFiredTick] = useState(0);
+  // Cooldown bookkeeping, never rendered — a ref, so stamping it does not
+  // schedule a re-render (and re-run this effect) for something invisible.
+  const lastFiredTick = useRef(0);
 
   // Schedule intrusions when hostility ≥ 60, cooldown respected.
   useEffect(() => {
     if (hostility < 60) return;
     if (active) return;
-    if (tick - lastFiredTick < COOLDOWN_TICKS) return;
+    if (tick - lastFiredTick.current < COOLDOWN_TICKS) return;
     // 4% chance per check (and we check once per render cycle which is
     // throttled by Zustand store updates, so this fires sparingly).
     if (Math.random() > 0.04) return;
@@ -139,7 +141,7 @@ export function GhostInterrupt() {
     // not a beat: nothing on her story ladder is skipped or reordered, because
     // the ladder keys off `observedHacks` and this touches none of it.
     if (useNemesisStore.getState().consumeWard()) {
-      setLastFiredTick(tick);
+      lastFiredTick.current = tick;
       useUIStore.getState().pushToast({
         kind: 'event',
         title: 'ELBERETH',
@@ -154,10 +156,15 @@ export function GhostInterrupt() {
     // player-interrupt exception never covers a threat to the run. cancel()
     // ignores every cue flag by design.
     useFxStore.getState().cancel();
+    // Deliberate: this effect IS the event source — an intrusion is rolled
+    // against the clock, behind a hostility gate, a cooldown and a 4% chance.
+    // Every one of those early-returns above, so this line is reached rarely
+    // and cannot cascade; and a random roll is not something render may do.
+    // oxlint-disable-next-line react/set-state-in-effect
     setActive({ variant: pickVariant(), spawnedAt: tick });
-    setLastFiredTick(tick);
+    lastFiredTick.current = tick;
     SoundEngine.traceWarning();
-  }, [hostility, tick, active, lastFiredTick]);
+  }, [hostility, tick, active]);
 
   if (!active) return null;
 

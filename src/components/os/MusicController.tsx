@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 import { useNetworkStore } from '../../store/networkStore';
 import { usePlayerStore } from '../../store/playerStore';
 import { useMusicStore } from '../../store/musicStore';
@@ -38,7 +38,13 @@ export function MusicController() {
   // The library is read at fire time rather than captured in the closure, so a
   // track unlocked mid-session is immediately eligible.
   const libRef = useRef({ soundcard, unlocked });
-  libRef.current = { soundcard, unlocked };
+  // Written in a layout effect, not in render: a render may be discarded or
+  // run twice, and a ref written there can keep a value no commit ever showed.
+  // Layout (not passive) so the ref is current in the same frame as the paint
+  // the value came from — `onTrackEnd` can fire at any moment.
+  useLayoutEffect(() => {
+    libRef.current = { soundcard, unlocked };
+  });
 
   useEffect(() => {
     MusicEngine.onTrackEnd(() => {
