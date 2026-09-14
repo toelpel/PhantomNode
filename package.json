@@ -30,19 +30,19 @@
   "devDependencies": {
     "@anthropic-ai/sdk": "^0.123.0",
     "@tailwindcss/postcss": "^4.3.3",
-    "@types/node": "^24.13.3",
+    "@types/node": "^24.13.4",
     "@types/react": "^19.2.18",
     "@types/react-dom": "^19.2.7",
     "@vitejs/plugin-react": "^6.1.1",
-    "oxlint": "^1.81.0",
-    "playwright": "^1.62.1",
+    "oxlint": "^1.82.0",
+    "playwright": "^1.63.0",
     "postcss": "^8.5.28",
     "tailwindcss": "^4.3.3",
     "tsx": "^4.23.13",
     "typescript": "^7.0.2",
-    "vite": "^8.2.2",
+    "vite": "^8.3.0",
     "vitest": "^5.0.0",
-    "wrangler": "^4.127.0"
+    "wrangler": "^4.131.0"
   },
   "overrides": {
     "sharp": "^0.35.3",
