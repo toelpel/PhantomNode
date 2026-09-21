@@ -24,6 +24,24 @@ updates:
       prefix: build
       prefix-development: build
       include: scope
+    # A major is usually published before the packages that peer on it have
+    # released anything at all, and a group cannot move a sibling to a version
+    # that does not exist yet — the week is what lets the `unenv` family below
+    # be complete by the time the PR opens.
+    #
+    # The day on minor/patch is a smaller argument: pnpm 11+ enforces a
+    # 24h `minimumReleaseAge` at INSTALL time, so a too-fresh bump fails
+    # `pnpm install` before any test runs — and a red check means the
+    # auto-merge lane waits for a person, which is what it exists to avoid.
+    # On a weekly schedule this only defers something published in the last
+    # day before the run. Both keys are written out because an omitted
+    # `default-days` was observed not to behave as documented.
+    #
+    # Version updates only — `cooldown` does not apply to security updates.
+    cooldown:
+      semver-major-days: 7
+      semver-minor-days: 1
+      semver-patch-days: 1
     groups:
       # Patch and minor are split rather than batched, and the split is
       # load-bearing: a grouped PR reports the HIGHEST update type it
@@ -65,6 +83,18 @@ updates:
         applies-to: version-updates
         patterns:
           - "@anthropic-ai/sdk"
+      # Family group — measured from package-lock.json, not guessed from the
+      # shared @cloudflare scope. @cloudflare/unenv-preset declares
+      # `"unenv": "2.0.0-rc.24"` as a peer: an EXACT version, so the two may
+      # not be a major apart for even one PR. Listed after the catalogs on
+      # purpose — patch and minor are already taken above, so this group
+      # receives majors only, which is the one update type that could pull
+      # the pair apart. No `update-types:` here for the same reason: adding
+      # one would put the majors back on their own.
+      unenv:
+        patterns:
+          - "unenv"
+          - "@cloudflare/unenv-preset"
 
       # Security fixes land as one PR rather than one per advisory — five
       # separate undici PRs for five advisories in the same package would
