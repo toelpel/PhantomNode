@@ -15,6 +15,7 @@ import { ArchetypeEngine } from '../../engine/ArchetypeEngine';
 import { ReconEngine } from '../../engine/ReconEngine';
 import { PhishingEngine } from '../../engine/PhishingEngine';
 import { ColdEngine, IMAGE_PULL_HEAT } from '../../engine/ColdEngine';
+import { screenToWorld, worldUnitsPerPx } from './netmapView';
 import { LoadoutPicker } from '../hacking/LoadoutPicker';
 import { useLoadoutBudget } from '../hacking/useLoadoutBudget';
 import { SECTOR_META } from '../../types/sector';
@@ -457,9 +458,19 @@ export function NetMap() {
   const didAutoFit = useRef(false);
   useEffect(() => {
     if (didAutoFit.current || placedServers.length === 0) return;
-    didAutoFit.current = true;
     // A frame's delay so the <svg> has been measured and the aspect is real.
-    const id = window.requestAnimationFrame(() => setCam(fitBox(worldBounds)));
+    //
+    // The flag is raised when the fit LANDS, not when it is scheduled. Raising
+    // it here left the map permanently unfitted: the cleanup cancels the frame
+    // whenever this effect re-runs first — which StrictMode's remount does on
+    // every mount in dev — and the re-run then saw the flag and bailed, so the
+    // camera sat on the stock CORE_BOX forever. That box has a different aspect
+    // from the window, so `meet` letterboxed the map and the nodes were shoved
+    // into a corner until the player pressed [FIT].
+    const id = window.requestAnimationFrame(() => {
+      didAutoFit.current = true;
+      setCam(fitBox(worldBounds));
+    });
     return () => window.cancelAnimationFrame(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [placedServers.length, worldBounds]);
@@ -523,22 +534,30 @@ export function NetMap() {
       setCam((prev) => {
         const newW = Math.max(MIN_W, Math.min(MAX_W, prev.w * factor));
         const newH = newW * (prev.h / prev.w);
-        // Anchor zoom under the cursor so the point under it stays put.
-        const mouseSvgX = prev.x + (cx / rect.width) * prev.w;
-        const mouseSvgY = prev.y + (cy / rect.height) * prev.h;
-        const newX = mouseSvgX - (cx / rect.width) * newW;
-        const newY = mouseSvgY - (cy / rect.height) * newH;
-        return { x: newX, y: newY, w: newW, h: newH };
+        // Anchor zoom under the cursor so the point under it stays put — both
+        // before and after, through the letterbox-aware mapping.
+        const before = screenToWorld(prev, rect, cx, cy);
+        const next = { x: prev.x, y: prev.y, w: newW, h: newH };
+        const after = screenToWorld(next, rect, cx, cy);
+        return {
+          x: prev.x + (before.x - after.x),
+          y: prev.y + (before.y - after.y),
+          w: newW,
+          h: newH,
+        };
       });
       return;
     }
 
     // Two-finger scroll → pan in both axes. Map delta pixels to world units.
-    setCam((prev) => ({
-      ...prev,
-      x: prev.x + (e.deltaX / rect.width) * prev.w,
-      y: prev.y + (e.deltaY / rect.height) * prev.h,
-    }));
+    setCam((prev) => {
+      const perPx = worldUnitsPerPx(prev, rect);
+      return {
+        ...prev,
+        x: prev.x + e.deltaX * perPx,
+        y: prev.y + e.deltaY * perPx,
+      };
+    });
   };
 
   // Native wheel listener (passive: false so we can preventDefault) — React's
@@ -578,8 +597,9 @@ export function NetMap() {
     const drag = dragRef.current;
     if (!drag || !svgRef.current) return;
     const rect = svgRef.current.getBoundingClientRect();
-    const dx = ((e.clientX - drag.startX) / rect.width) * cam.w;
-    const dy = ((e.clientY - drag.startY) / rect.height) * cam.h;
+    const perPx = worldUnitsPerPx(cam, rect);
+    const dx = (e.clientX - drag.startX) * perPx;
+    const dy = (e.clientY - drag.startY) * perPx;
     setCam((prev) => ({ ...prev, x: drag.camX - dx, y: drag.camY - dy }));
   };
   const handleMouseUp = () => {
@@ -634,8 +654,11 @@ export function NetMap() {
     if (!d.moved && Math.hypot(dx, dy) < NODE_DRAG_THRESHOLD_PX) return;
     d.moved = true;
     const rect = svg.getBoundingClientRect();
-    d.curX = d.origX + (dx / rect.width) * cam.w;
-    d.curY = d.origY + (dy / rect.height) * cam.h;
+    // One uniform factor for both axes — the viewBox is fitted with `meet`, so
+    // a per-axis factor makes the card lag the pointer on the letterboxed axis.
+    const perPx = worldUnitsPerPx(cam, rect);
+    d.curX = d.origX + dx * perPx;
+    d.curY = d.origY + dy * perPx;
     setDragPos({ id: d.id, x: d.curX, y: d.curY });
   };
 
