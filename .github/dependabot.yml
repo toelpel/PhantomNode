@@ -105,7 +105,7 @@ updates:
           - "*"
     ignore:
       # Node's own type surface must describe the runtime we actually ship.
-      # The Dockerfile and CI both run Node 22, so @types/node stays on 24
+      # The Dockerfile and CI both run Node 26, so @types/node stays on 26
       # until those move — a types major here would silently offer APIs the
       # container does not have.
       - dependency-name: "@types/node"
@@ -136,7 +136,7 @@ updates:
           - patch
 
   # --- Docker ---------------------------------------------------------------
-  # Both stages of the Dockerfile: node:22-bookworm-slim (build) and
+  # Both stages of the Dockerfile: node:26-bookworm-slim (build) and
   # nginx:1.27-alpine (runtime, the image actually exposed to the internet).
   # Base-image CVEs never show up in `npm audit`, so nothing else in this
   # repo is watching them.
