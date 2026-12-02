@@ -68,6 +68,25 @@ export function LanView() {
     graph ? LanAdminEngine.initial(graph, LAN_SEED) : null,
   );
 
+  /**
+   * Harden one lock, in BOTH places that hold the graph.
+   *
+   * `graph` drives the render; `lan.graph` is what `LanEngine.applyAction` reads
+   * when it decides whether your verb was right. A previous version only called
+   * `setGraph`, so a hardened lock was *drawn* but never *enforced* — the
+   * sentinel's LOCK HARDEN countermeasure changed a label and nothing else.
+   * Found while wiring the sysadmin's catch, which uses the same call and would
+   * have delivered the same non-consequence.
+   */
+  const hardenGraph = (state: LanState) => {
+    setGraph((g) => {
+      if (!g) return g;
+      const hardened = LanEngine.hardenOne(g, state);
+      setLan((l) => (l ? { ...l, graph: hardened } : l));
+      return hardened;
+    });
+  };
+
   // Apply each fired sentinel LOCK HARDEN exactly once (guarded by a nonce).
   const lockHardenNonce = session?.sentinel?.lockHardenNonce ?? 0;
   const hardenAppliedRef = useRef(0);
@@ -101,24 +120,6 @@ export function LanView() {
     }
   }, [lan?.objectiveReached, setPhase, target]);
 
-  /**
-   * Harden one lock, in BOTH places that hold the graph.
-   *
-   * `graph` drives the render; `lan.graph` is what `LanEngine.applyAction` reads
-   * when it decides whether your verb was right. A previous version only called
-   * `setGraph`, so a hardened lock was *drawn* but never *enforced* — the
-   * sentinel's LOCK HARDEN countermeasure changed a label and nothing else.
-   * Found while wiring the sysadmin's catch, which uses the same call and would
-   * have delivered the same non-consequence.
-   */
-  const hardenGraph = (state: LanState) => {
-    setGraph((g) => {
-      if (!g) return g;
-      const hardened = LanEngine.hardenOne(g, state);
-      setLan((l) => (l ? { ...l, graph: hardened } : l));
-      return hardened;
-    });
-  };
 
   // BFS order from entry so the map reads left→right along the path.
   const ordered = useMemo(() => {
