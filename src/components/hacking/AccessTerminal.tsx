@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useReducer, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useGameStore, RECORD_EDIT_TYPES } from '../../store/gameStore';
 import { useNetworkStore } from '../../store/networkStore';
 import { usePlayerStore } from '../../store/playerStore';
@@ -142,6 +142,8 @@ export function AccessTerminal() {
     const base =
       activeMission && isRightTarget
         ? ALL_ACTIONS.filter((a) =>
+            // Deliberately impure: memoised per session so the draw happens once.
+            // oxlint-disable-next-line react/purity
             a.type === activeMission.type ? true : Math.random() < 0.5,
           ).slice(0, 4)
         : ALL_ACTIONS.slice(0, 4);
@@ -175,12 +177,14 @@ export function AccessTerminal() {
   const hardware = usePlayerStore((s) => s.hardware);
   // Bandwidth-gated exfil (#156): pulling a file is a durational transfer, not
   // an instant spike. The transfers live in a ref (source of truth) advanced
-  // once per tick; a force-render surfaces progress and a start. Bailing (the
+  // once per tick; every change publishes a snapshot into `exfils` state, which
+  // is what the render reads — reading the ref during render would only show
+  // progress by the accident of some other re-render. Bailing (the
   // overlay unmounts) drops any in-flight transfer — the loot never lands.
   const exfilsRef = useRef<InFlightExfil[]>([]);
   const exfilSeq = useRef(0);
   const prevTickRef = useRef(currentTick);
-  const [, forceRender] = useReducer((n: number) => n + 1, 0);
+  const [exfils, setExfils] = useState<InFlightExfil[]>([]);
   useEffect(() => {
     // Advance exactly once per tick — the guard also absorbs StrictMode's
     // double effect-invoke so a transfer can't jump two ticks or double-bill.
@@ -209,7 +213,7 @@ export function AccessTerminal() {
     });
     exfilsRef.current = next;
     done.forEach((e) => e.run());
-    forceRender();
+    setExfils(exfilsRef.current);
   }, [currentTick]);
   const [peeked, setPeeked] = useState<Set<string>>(() => new Set());
   // Files the player has ever opened this session (peek is a toggle, so the
@@ -364,7 +368,7 @@ export function AccessTerminal() {
       body: `${label} · ${fmtSize(sizeKb)} · ~${totalTicks}t — trace climbing, don't bail before it lands.`,
       ttl: 3000,
     });
-    forceRender();
+    setExfils(exfilsRef.current);
   };
 
   // Reallocate a transfer's share of the CPU pool (#221). Live — the next tick
@@ -373,7 +377,7 @@ export function AccessTerminal() {
     exfilsRef.current = exfilsRef.current.map((x) =>
       x.id === id ? { ...x, weight } : x,
     );
-    forceRender();
+    setExfils(exfilsRef.current);
   };
 
   const deliverAsset = (
@@ -978,9 +982,9 @@ export function AccessTerminal() {
           pool (#221): each file leaves over time, the trace climbing throughout,
           and progress advances by that transfer's slice of one CPU budget. Rush
           one with its slider and the rest crawl. Bail and it's gone. */}
-      {exfilsRef.current.length > 0 &&
+      {exfils.length > 0 &&
         (() => {
-          const list = exfilsRef.current;
+          const list = exfils;
           const budget = CpuPoolEngine.budgetFor(
             RequirementsEngine.capacity(hardware).cpu,
           );

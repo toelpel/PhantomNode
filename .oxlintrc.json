@@ -12,6 +12,12 @@
     // render, or a binding reassigned from inside a render callback, is a bug
     // every time it appears here.
     "react/refs": "error",
-    "react/immutability": "error"
+    "react/immutability": "error",
+
+    // oxlint 1.96 added this React Compiler diagnostic. It reports components
+    // the compiler would skip — and this project does not run the React
+    // Compiler (no babel-plugin-react-compiler in the Vite pipeline), so the
+    // finding has no consequence here. Turn it back on if the compiler lands.
+    "react/preserve-manual-memoization": "off"
   }
 }

@@ -241,10 +241,14 @@ export function NetMap() {
   const hasLayout = Object.keys(layout).length > 0;
   // The in-flight drag is local state so a drag doesn't write to the store —
   // and therefore the autosave — on every pointer move. Committed on release.
+  // Carries the drag origin too, so the anchor frame renders from state rather
+  // than from `nodeDragRef` (a ref read during render).
   const [dragPos, setDragPos] = useState<{
     id: string;
     x: number;
     y: number;
+    origX: number;
+    origY: number;
   } | null>(null);
 
   const placedServers = useMemo(() => {
@@ -398,6 +402,9 @@ export function NetMap() {
     camX: number;
     camY: number;
   } | null>(null);
+  // Mirrors `dragRef` for the cursor: the ref drives the pan maths, the state
+  // drives the render (a ref read during render would not re-render on its own).
+  const [panning, setPanning] = useState(false);
 
   // Re-fit the camera around the bounds of what the player can actually SEE.
   // Fitting to `placedServers` framed undiscovered hosts too, so on a fresh
@@ -512,6 +519,8 @@ export function NetMap() {
       target.x > cam.x + CARD_W && target.x < cam.x + cam.w - CARD_W &&
       target.y > cam.y + CARD_H && target.y < cam.y + cam.h - CARD_H;
     if (onScreen) return;
+    // Reacting to an external store event (a fresh mark), not deriving state.
+    // oxlint-disable-next-line react/set-state-in-effect
     setCam((c) => ({ ...c, x: target.x - c.w / 2, y: target.y - c.h / 2 }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mapMark?.serverId, mapMark?.ip, placedServers]);
@@ -592,6 +601,7 @@ export function NetMap() {
       camX: cam.x,
       camY: cam.y,
     };
+    setPanning(true);
   };
   const handleMouseMove = (e: React.MouseEvent<SVGSVGElement>) => {
     const drag = dragRef.current;
@@ -604,6 +614,7 @@ export function NetMap() {
   };
   const handleMouseUp = () => {
     dragRef.current = null;
+    setPanning(false);
   };
 
   // ── Node dragging ──────────────────────────────────────────────────────
@@ -659,7 +670,7 @@ export function NetMap() {
     const perPx = worldUnitsPerPx(cam, rect);
     d.curX = d.origX + dx * perPx;
     d.curY = d.origY + dy * perPx;
-    setDragPos({ id: d.id, x: d.curX, y: d.curY });
+    setDragPos({ id: d.id, x: d.curX, y: d.curY, origX: d.origX, origY: d.origY });
   };
 
   const handleNodePointerUp = (e: React.PointerEvent<SVGGElement>) => {
@@ -769,7 +780,7 @@ export function NetMap() {
           preserveAspectRatio="xMidYMid meet"
           className="absolute inset-0 w-full h-full"
           style={{
-            cursor: dragRef.current ? 'grabbing' : 'grab',
+            cursor: panning ? 'grabbing' : 'grab',
             touchAction: 'none',
           }}
           onMouseDown={handleMouseDown}
@@ -1011,11 +1022,11 @@ export function NetMap() {
             })}
 
           {/* Drag anchor — where the node sat before you picked it up. */}
-          {dragPos && nodeDragRef.current && (
+          {dragPos && (
             <g pointerEvents="none" opacity={0.4}>
               <line
-                x1={nodeDragRef.current.origX}
-                y1={nodeDragRef.current.origY}
+                x1={dragPos.origX}
+                y1={dragPos.origY}
                 x2={dragPos.x}
                 y2={dragPos.y}
                 stroke="rgb(var(--color-accent))"
@@ -1023,8 +1034,8 @@ export function NetMap() {
                 strokeDasharray="3 4"
               />
               <rect
-                x={nodeDragRef.current.origX + CARD_X}
-                y={nodeDragRef.current.origY + CARD_Y}
+                x={dragPos.origX + CARD_X}
+                y={dragPos.origY + CARD_Y}
                 width={CARD_W}
                 height={CARD_H}
                 fill="none"
