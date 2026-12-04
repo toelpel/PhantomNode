@@ -50,6 +50,7 @@ export function MissionBoard() {
   const activeMission = useGameStore((s) => s.activeMission);
   const openOrFocusApp = useGameStore((s) => s.openOrFocusApp);
   const pushToast = useUIStore((s) => s.pushToast);
+  const requestDelivery = useUIStore((s) => s.requestDelivery);
   const loyalty = usePlotStore((s) => s.loyalty);
   const race = usePlotStore((s) => s.raceVars);
   // Which contract's negotiation asks are expanded (one at a time).
@@ -261,8 +262,14 @@ export function MissionBoard() {
                         type="button"
                         onClick={() => {
                           SoundEngine.uiClick();
+                          // Straight to the reply, with the payload attached.
+                          // This button used to only bring the mail window
+                          // forward — which mail to open, and that REPLY was
+                          // the next click, was left for the player to find.
+                          requestDelivery(m.id);
                           openOrFocusApp('mail');
                         }}
+                        title="Open the employer's mail with the reply composer ready."
                         className="px-2 py-0.5 border border-vance text-vance text-[10px] tracking-widest animate-pulse"
                       >
                         [DELIVER ✉]

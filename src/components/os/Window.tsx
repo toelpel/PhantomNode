@@ -270,7 +270,13 @@ export function Window({
           // NOT `opacity` — a translucent window lets the windows *underneath*
           // show through it, which reads as a rendering fault rather than as
           // depth. `filter` dims while keeping the panel fully opaque.
-          filter: isActive ? undefined : 'saturate(0.45) brightness(0.68)',
+          //
+          // Tuned to RECEDE, not to switch off: the boot cockpit is three
+          // windows meant to be read together, and at the old 0.45/0.68 the
+          // NetMap — the instrument every routing decision is made on — opened
+          // unfocused and close to illegible. The focus rail and the hard
+          // silhouette carry "which one is active"; this only has to rank them.
+          filter: isActive ? undefined : 'saturate(0.6) brightness(0.84)',
           transition: 'filter 120ms linear',
         }}
         className={[

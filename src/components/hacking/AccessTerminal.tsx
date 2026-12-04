@@ -185,6 +185,12 @@ export function AccessTerminal() {
   const exfilSeq = useRef(0);
   const prevTickRef = useRef(currentTick);
   const [exfils, setExfils] = useState<InFlightExfil[]>([]);
+  // The clean-exit button is the biggest target on the panel, and leaving drops
+  // every transfer still on the wire. Found by playing the first contract with
+  // real input: copy the right record, click SCRUB & DISCONNECT a second later,
+  // and the job silently ends without its file — no warning, no payout, nothing
+  // saying why. So the first click with a transfer in flight only ARMS the exit.
+  const [leaveArmed, setLeaveArmed] = useState(false);
   useEffect(() => {
     // Advance exactly once per tick — the guard also absorbs StrictMode's
     // double effect-invoke so a transfer can't jump two ticks or double-bill.
@@ -752,8 +758,15 @@ export function AccessTerminal() {
 
   // Leave cleanly: hand off to the log-scrub phase, then a clean disconnect.
   // (The top ⏻ DISCONNECT is the quick bail that leaves footprints instead.)
+  // Derived, not reset in an effect: once the last transfer lands the warning
+  // is simply no longer true, and the next click is an ordinary clean exit.
+  const leaveWarning = leaveArmed && exfils.length > 0;
   const scrubAndDisconnect = () => {
     SoundEngine.uiClick();
+    if (exfils.length > 0 && !leaveWarning) {
+      setLeaveArmed(true);
+      return;
+    }
     setPhase('cleaning');
   };
 
@@ -926,7 +939,7 @@ export function AccessTerminal() {
       {/* Screen-graph nav — a hacked host is a place you navigate (#157). A
           locked door (ADMIN) is shown dimmed, not hidden. The rotating monitor
           (#155) marks whichever screen its beam is on right now. */}
-      <div className="flex items-center gap-1 mb-3 border-b border-border pb-1 text-[10px] tracking-widest">
+      <div className="flex flex-wrap items-center gap-1 mb-3 border-b border-border pb-1 text-[10px] tracking-widest">
         {screens.map((s) => {
           const watched = watchedScreen?.id === s.id;
           const hot = watched && monitorView.dwelling;
@@ -948,7 +961,7 @@ export function AccessTerminal() {
                     : undefined
               }
               className={[
-                'px-2 py-0.5 border',
+                'px-2 py-0.5 border whitespace-nowrap',
                 s.locked
                   ? 'border-border/50 text-muted opacity-40 cursor-not-allowed'
                   : hot
@@ -962,7 +975,7 @@ export function AccessTerminal() {
             </button>
           );
         })}
-        <span className="ml-auto flex items-center gap-1">
+        <span className="ml-auto flex items-center gap-1 whitespace-nowrap">
           {monitorView.dwelling ? (
             <span
               className={onWatchedScreen ? 'text-danger glitch' : 'text-warn'}
@@ -1053,7 +1066,7 @@ export function AccessTerminal() {
         <div className="text-muted mb-1">
           {'> '}ls {path}/
         </div>
-        <div className="max-h-44 overflow-y-auto">
+        <div className="max-h-64 overflow-y-auto">
           {files.map((f) => {
             const isPeeked = peeked.has(f.name);
             const wasSeen = seenPeeks.has(f.name);
@@ -1076,21 +1089,26 @@ export function AccessTerminal() {
             const rowDisabled = acted && !canRetryDeed;
             return (
               <div key={f.name} className="px-1 py-0.5">
-                <div className="flex w-full items-center justify-between">
+                {/* The name is the only part allowed to give: on a phone the
+                    size and both buttons used to wrap instead ("18,923 / KB",
+                    "↓ / copy"), so every row had a different height. */}
+                <div className="flex w-full items-center justify-between gap-2">
                   <span
-                    className={
+                    className={[
+                      'min-w-0 break-all',
                       rowDisabled
                         ? 'text-muted line-through'
                         : hasFileIntel && isMatch
                           ? 'text-accent'
-                          : 'text-primary'
-                    }
+                          : 'text-primary',
+                    ].join(' ')}
                   >
                     {hasFileIntel && isMatch ? '◈ ' : '  '}
                     {f.name}
                   </span>
-                  <span className="flex items-center gap-2 text-muted">
-                    <span>{f.sizeKb.toLocaleString()} KB</span>
+                  <span className="flex items-center gap-2 text-muted shrink-0 whitespace-nowrap">
+                    <span className="hidden min-[420px]:inline">{f.sizeKb.toLocaleString()} KB</span>
+                    <span className="min-[420px]:hidden">{fmtSize(f.sizeKb)}</span>
                     <button
                       type="button"
                       onClick={() => togglePeek(f.name)}
@@ -1270,7 +1288,7 @@ export function AccessTerminal() {
       {screen === 'logs' && (
         <div className="border border-border bg-background p-3 text-[11px] mb-4">
           <div className="text-muted mb-2">{'> '}last — access log on {target.name}</div>
-          <div className="max-h-44 overflow-y-auto space-y-0.5">
+          <div className="max-h-64 overflow-y-auto space-y-0.5">
             {target.logs.filter((l) => !l.deleted).length === 0 ? (
               <div className="text-muted italic">log is clean — nothing recorded.</div>
             ) : (
@@ -1295,9 +1313,18 @@ export function AccessTerminal() {
         type="button"
         onClick={scrubAndDisconnect}
         title="Scrub your bounce-route logs on the way out — a clean exit that leaves no footprint. (The top ⏻ DISCONNECT bails faster but leaves an access log.)"
-        className="tap mt-3 w-full h-11 border border-primary/60 text-primary text-[10px] tracking-[0.2em] hover:bg-primary hover:text-background active:bg-primary active:text-background"
+        className={[
+          'tap mt-3 w-full min-h-11 py-2 border text-[10px] tracking-[0.2em]',
+          leaveWarning
+            ? 'border-warn text-warn bg-warn/10 hover:bg-warn hover:text-background active:bg-warn active:text-background'
+            : 'border-primary/60 text-primary hover:bg-primary hover:text-background active:bg-primary active:text-background',
+        ].join(' ')}
       >
-        ⇥ SCRUB LOGS & DISCONNECT
+        {leaveWarning
+          ? `⚠ ${exfils.length} TRANSFER${exfils.length === 1 ? '' : 'S'} STILL ON THE WIRE — CLICK AGAIN TO ABANDON ${exfils.length === 1 ? 'IT' : 'THEM'} AND LEAVE`
+          : exfils.length > 0
+            ? '⇥ SCRUB LOGS & DISCONNECT · transfer in flight'
+            : '⇥ SCRUB LOGS & DISCONNECT'}
       </button>
 
       <RemoteShell

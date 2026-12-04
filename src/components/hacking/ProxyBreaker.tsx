@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { missingToolLabel } from './missingTool';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useNetworkStore } from '../../store/networkStore';
 import { usePlayerStore } from '../../store/playerStore';
 import { getServerById } from '../../data/servers';
@@ -90,6 +91,7 @@ export function ProxyBreaker() {
   const [pool, setPool] = useState<string[]>([]);
   const [progress, setProgress] = useState(0); // 0..SEQUENCE_LENGTH
   const [timeLeft, setTimeLeft] = useState(layerTimeMs);
+  const timeLeftRef = useRef(layerTimeMs);
   const [shake, setShake] = useState(false);
   const [autopilot, setAutopilot] = useState(false);
   /** Used to award mastery only on hand-played, perfect completion. */
@@ -154,6 +156,7 @@ export function ProxyBreaker() {
     setSequence(decoded);
     setPool(display);
     setProgress(0);
+    timeLeftRef.current = layerTimeMs;
     setTimeLeft(layerTimeMs);
   }, [layerTimeMs, poolSize]);
 
@@ -171,17 +174,21 @@ export function ProxyBreaker() {
   // Layer timeout countdown.
   useEffect(() => {
     if (allDone) return;
+    // The clock lives in a ref and the interval callback does the side effects
+    // itself. They used to sit INSIDE the `setTimeLeft` updater — and an updater
+    // runs during render, so a timeout mutated the network store mid-render
+    // ("Cannot update TraceHUD while rendering ProxyBreaker"), and StrictMode's
+    // double-invoke billed the +5% trace twice.
     const id = window.setInterval(() => {
-      setTimeLeft((t) => {
-        const next = t - 100;
-        if (next <= 0) {
-          SoundEngine.uiClick();
-          useNetworkStore.getState().bumpTrace(TIMEOUT_TRACE_BUMP);
-          buildLayer();
-          return layerTimeMs;
-        }
-        return next;
-      });
+      const next = timeLeftRef.current - 100;
+      if (next <= 0) {
+        SoundEngine.uiClick();
+        useNetworkStore.getState().bumpTrace(TIMEOUT_TRACE_BUMP);
+        buildLayer();
+        return;
+      }
+      timeLeftRef.current = next;
+      setTimeLeft(next);
     }, 100);
     return () => window.clearInterval(id);
   }, [allDone, buildLayer, layerTimeMs]);
@@ -200,17 +207,18 @@ export function ProxyBreaker() {
       const expected = sequence[progress];
       if (sym === expected) {
         SoundEngine.passwordChar();
-        setProgress((p) => {
-          const next = p + 1;
-          if (next >= SEQUENCE_LENGTH) {
-            SoundEngine.proxyCrunch();
-            // Layer cleared.
-            setTimeout(() => {
-              setCurrentLayer((c) => c + 1);
-            }, 220);
-          }
-          return next;
-        });
+        // Computed here, not inside a `setProgress` updater: an updater runs
+        // during render and is double-invoked by StrictMode, which scheduled
+        // the layer advance twice and skipped a layer in dev.
+        const next = progress + 1;
+        setProgress(next);
+        if (next >= SEQUENCE_LENGTH) {
+          SoundEngine.proxyCrunch();
+          // Layer cleared.
+          setTimeout(() => {
+            setCurrentLayer((c) => c + 1);
+          }, 220);
+        }
       } else {
         SoundEngine.uiClick();
         setShake(true);
@@ -225,6 +233,30 @@ export function ProxyBreaker() {
     },
     [progress, sequence],
   );
+
+  // Keyboard: 1–9 and 0 pick the pool cell with that label. The cipher was the
+  // one minigame with no key path at all — the cracker has Space, the scrubber
+  // has D — and it is the one where a hand already on the number row is
+  // fastest. Labels follow the cell, so a reshuffle moves the glyph, not the key.
+  const poolRef = useRef(pool);
+  useLayoutEffect(() => {
+    poolRef.current = pool;
+  }, [pool]);
+  useEffect(() => {
+    if (allDone || autopilot) return;
+    const handler = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const m = /^(?:Digit|Numpad)(\d)$/.exec(e.code);
+      if (!m) return;
+      const idx = m[1] === '0' ? 9 : Number(m[1]) - 1;
+      const sym = poolRef.current[idx];
+      if (sym === undefined) return;
+      e.preventDefault();
+      handlePick(sym);
+    };
+    window.addEventListener('keydown', handler);
+    return () => window.removeEventListener('keydown', handler);
+  }, [allDone, autopilot, handlePick]);
 
   useEffect(() => {
     if (allDone) {
@@ -270,7 +302,7 @@ export function ProxyBreaker() {
           )}{' '}
           · tool:{' '}
           <span className="text-accent">
-            {proxySoftware?.name ?? 'NONE — install Proxy-Bypass'}
+            {proxySoftware?.name ?? missingToolLabel('proxy_bypass', 'Proxy-Bypass')}
           </span>
         </>
       }
@@ -282,9 +314,14 @@ export function ProxyBreaker() {
       footer={
         <div className="flex items-center justify-between text-[10px] mt-2 tracking-widest">
           <span className="text-muted">
+            <span className="hidden sm:inline">
+              click or [1]–[{poolSize >= 10 ? '0' : poolSize}] ·{' '}
+            </span>
             wrong = +{WRONG_TRACE_BUMP}% trace · timeout = +{TIMEOUT_TRACE_BUMP}%
           </span>
-          <span className={timeLeft < 3000 ? 'text-danger' : 'text-muted'}>
+          <span
+            className={`shrink-0 whitespace-nowrap pl-2 ${timeLeft < 3000 ? 'text-danger' : 'text-muted'}`}
+          >
             T-{(timeLeft / 1000).toFixed(1)}s
           </span>
         </div>
@@ -305,11 +342,20 @@ export function ProxyBreaker() {
             <div className="text-[9px] tracking-[0.3em] text-muted">
               SUBSTITUTION KEY
             </div>
-            <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2 max-w-[460px]">
+            {/* The key is the thing being READ under the timer, and on desktop it
+                was the smallest glyph row on the panel (14px beside 24px cipher
+                cells). Each pair is now a boxed cell at the cipher's own scale.
+                Deliberately NOT highlighting the pair for the position being
+                decoded: finding it IS the deduction (Phase 5.5), and lighting it
+                up would turn the cipher into a lookup. */}
+            <div className="flex flex-wrap items-center justify-center gap-1.5 max-w-[520px]">
               {Object.entries(cipherKey).map(([c, p]) => (
-                <span key={c} className="text-2xl sm:text-sm text-muted tabular-nums">
+                <span
+                  key={c}
+                  className="flex items-center gap-1.5 px-2 h-9 border border-border/70 text-2xl sm:text-xl leading-none tabular-nums"
+                >
                   <span className="text-accent">{c}</span>
-                  <span className="text-muted/60">→</span>
+                  <span className="text-muted/60 text-xs">→</span>
                   <span className="text-primary">{p}</span>
                 </span>
               ))}
@@ -335,7 +381,9 @@ export function ProxyBreaker() {
                       done
                         ? 'border-primary bg-[#0a1a0f]'
                         : active
-                          ? 'border-accent'
+                          ? shake
+                            ? 'border-danger bg-danger/15'
+                            : 'border-accent'
                           : 'border-border',
                     ].join(' ')}
                   >
@@ -381,8 +429,11 @@ export function ProxyBreaker() {
                 key={`${sym}-${i}`}
                 type="button"
                 onClick={() => handlePick(sym)}
-                className="tap aspect-square w-full min-w-0 border border-border bg-background text-3xl sm:text-2xl text-primary hover:border-accent hover:text-accent active:border-accent active:text-accent transition-colors"
+                className="tap relative aspect-square w-full min-w-0 border border-border bg-background text-3xl sm:text-2xl text-primary hover:border-accent hover:text-accent active:border-accent active:text-accent transition-colors"
               >
+                <span className="hidden sm:block absolute top-1 left-1.5 text-[9px] leading-none text-muted/70 tabular-nums">
+                  {i === 9 ? 0 : i + 1}
+                </span>
                 {sym}
               </button>
             ))}

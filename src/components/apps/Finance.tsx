@@ -80,7 +80,7 @@ export function Finance() {
         </HeaderPill>
       </AppHeader>
 
-      <div className="flex-1 min-h-0 overflow-y-auto pr-1 space-y-3">
+      <div className="flex-1 min-h-0 overflow-y-auto pr-1 flex flex-col gap-3 [&>section]:shrink-0">
         {/* ── The charge ─────────────────────────────────────────────── */}
         <section className="border border-border bg-background p-2 space-y-1">
           <div className="text-primary tracking-widest type-micro mb-1">NEXT CHARGE</div>
@@ -241,12 +241,17 @@ export function Finance() {
         {/* The screen most players see most: solvent, unborrowed, nothing due
             for a while. A designed state rather than three zeroes. */}
         {principal === 0 && arrears === 0 && (
+          // Takes the space LEFT OVER, not the container's full height: as a
+          // bare `h-full` child it was pushed down by the two sections above it
+          // and its sentence and button were clipped off the bottom.
+          <div className="flex-1 min-h-[250px]">
           <EmptyState
             glyph="vault"
             title="NOTHING OWED"
             body="The rack is paid up and you carry no debt. Credit is here for when a part costs more than you have — it raises every bill until you clear it."
             action={{ label: 'OPEN GATEWAY HARDWARE', app: 'hardware' }}
           />
+          </div>
         )}
       </div>
 

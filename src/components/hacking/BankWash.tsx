@@ -61,6 +61,7 @@ export function BankWash({
     })),
   );
   const [timeLeft, setTimeLeft] = useState(totalMs);
+  const timeLeftRef = useRef(totalMs);
   const [defusedAt, setDefusedAt] = useState<number | null>(null);
   const [resolved, setResolved] = useState(false);
   const mulesRef = useRef(mules);
@@ -149,23 +150,27 @@ export function BankWash({
   useEffect(() => {
     if (resolved) return;
     const id = window.setInterval(() => {
-      setTimeLeft((t) => {
-        const next = t - 100;
-        if (next <= 0) {
-          setResolved(true);
-          SoundEngine.uiClick();
-          useUIStore.getState().pushToast({
-            kind: 'warning',
-            title: 'TIME OUT',
-            body: 'audit window closed before laundering finished',
-            ttl: 3500,
-          });
-          useNetworkStore.getState().bumpTrace(TIMEOUT_TRACE_BUMP);
-          setTimeout(() => onResolved(false), 200);
-          return 0;
-        }
-        return next;
-      });
+      // Side effects run here, in the interval callback — never inside a
+      // `setTimeLeft` updater, which executes during render (and twice under
+      // StrictMode: two toasts, two trace bumps, two `onResolved` calls).
+      const next = timeLeftRef.current - 100;
+      if (next <= 0) {
+        timeLeftRef.current = 0;
+        setTimeLeft(0);
+        setResolved(true);
+        SoundEngine.uiClick();
+        useUIStore.getState().pushToast({
+          kind: 'warning',
+          title: 'TIME OUT',
+          body: 'audit window closed before laundering finished',
+          ttl: 3500,
+        });
+        useNetworkStore.getState().bumpTrace(TIMEOUT_TRACE_BUMP);
+        setTimeout(() => onResolved(false), 200);
+        return;
+      }
+      timeLeftRef.current = next;
+      setTimeLeft(next);
     }, 100);
     return () => window.clearInterval(id);
   }, [resolved, onResolved]);
@@ -347,7 +352,7 @@ export function BankWash({
             const telegraph = !!m.telegraph;
             const defused = defusedAt === m.id;
             const ringColor = auditing
-              ? '#ff3355'
+              ? 'rgb(var(--color-danger))'
               : telegraph
                 ? 'rgb(var(--color-warn))'
                 : visited
@@ -386,7 +391,7 @@ export function BankWash({
                     cy={y}
                     r={32}
                     fill="none"
-                    stroke="#ff3355"
+                    stroke="rgb(var(--color-danger))"
                     strokeWidth={1}
                     opacity={0.5}
                   >
@@ -413,7 +418,7 @@ export function BankWash({
                     x={x}
                     y={y - 32}
                     fontSize="9"
-                    fill={auditing ? '#ff3355' : 'rgb(var(--color-warn))'}
+                    fill={auditing ? 'rgb(var(--color-danger))' : 'rgb(var(--color-warn))'}
                     textAnchor="middle"
                     style={{ fontFamily: 'JetBrains Mono', pointerEvents: 'none' }}
                   >

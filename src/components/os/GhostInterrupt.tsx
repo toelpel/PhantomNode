@@ -86,7 +86,7 @@ function GhostForm({ hostility, size = 150 }: { hostility: number; size?: number
         className="absolute inset-0"
         style={{ transform: `translate(${split}px, ${-split * 0.4}px)`, mixBlendMode: 'screen', opacity: 0.8 }}
       >
-        <Sigil sigil={tint(jittered, 'var(--danger, #ff3355)')} size={size} />
+        <Sigil sigil={tint(jittered, 'rgb(var(--color-danger))')} size={size} />
       </div>
       {/* Core form on top. */}
       <div className="absolute inset-0">

@@ -1,3 +1,4 @@
+import { missingToolLabel } from './missingTool';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useNetworkStore } from '../../store/networkStore';
 import { usePlayerStore } from '../../store/playerStore';
@@ -287,7 +288,7 @@ export function PasswordCracker() {
           target <span className="text-primary">{target.name}</span> ·{' '}
           {slotCount}-char key · cracker:{' '}
           <span className="text-accent">
-            {cracker?.name ?? 'NONE — install Password-Cracker'}
+            {cracker?.name ?? missingToolLabel('password_cracker', 'Password-Cracker')}
           </span>
           {MasteryEngine.sweetSpotBonus(masteryForWidth) > 0 && (
             <span className="text-primary">
@@ -369,8 +370,8 @@ export function PasswordCracker() {
                   hitFlash === 'hit'
                     ? 'rgb(var(--color-primary))'
                     : hitFlash === 'miss'
-                      ? '#ff3355'
-                      : '#1e2430',
+                      ? 'rgb(var(--color-danger))'
+                      : 'rgb(var(--color-border))',
                 transition: 'border-color 120ms',
               }}
             />
@@ -381,9 +382,9 @@ export function PasswordCracker() {
                 left: sweetStart * renderScale,
                 width: sweetWidth * renderScale,
                 background:
-                  'linear-gradient(180deg, rgba(0,255,136,0.85), rgba(0,255,136,0.35))',
+                  'linear-gradient(180deg, rgb(var(--color-primary) / 0.85), rgb(var(--color-primary) / 0.35))',
                 boxShadow:
-                  '0 0 12px rgba(0,255,136,0.65), inset 0 0 4px rgba(255,255,255,0.2)',
+                  '0 0 12px rgb(var(--color-primary) / 0.65), inset 0 0 4px rgba(255,255,255,0.2)',
               }}
             />
             {/* Cursor */}
@@ -394,7 +395,7 @@ export function PasswordCracker() {
                 background: hitFlash === 'hit' ? 'rgb(var(--color-primary))' : 'rgb(var(--color-warn))',
                 boxShadow:
                   hitFlash === 'hit'
-                    ? '0 0 14px rgba(0,255,136,0.8)'
+                    ? '0 0 14px rgb(var(--color-primary) / 0.8)'
                     : '0 0 8px rgb(var(--color-warn) / 0.6)',
                 transition: 'background 120ms, box-shadow 120ms',
               }}

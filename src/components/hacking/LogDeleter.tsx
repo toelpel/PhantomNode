@@ -1,3 +1,4 @@
+import { missingToolLabel } from './missingTool';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
 import { reducedMotion } from '../../store/settings';
@@ -156,7 +157,7 @@ export function LogDeleter() {
           scrubbing logs across <span className="text-primary">{hops.length}</span>{' '}
           hops · tool:{' '}
           <span className="text-accent">
-            {logSoftware?.name ?? 'NONE — install LogScrubber'}
+            {logSoftware?.name ?? missingToolLabel('log_deleter', 'LogScrubber')}
           </span>
           {aiDisrupter && (
             <>

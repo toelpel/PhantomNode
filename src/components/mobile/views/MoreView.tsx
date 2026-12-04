@@ -11,9 +11,20 @@ import { Achievements } from '../../apps/Achievements';
 import { Investigation } from '../../apps/Investigation';
 import { MusicPlayer } from '../../apps/MusicPlayer';
 import { Finance } from '../../apps/Finance';
+import { Intel } from '../../apps/Intel';
+import { NotificationLog } from '../../apps/NotificationLog';
 import { MobileView } from '../MobileView';
 
-type Sub = 'irc' | 'terminal' | 'logs' | 'achievements' | 'investigation' | 'music' | 'finance';
+type Sub =
+  | 'irc'
+  | 'terminal'
+  | 'logs'
+  | 'achievements'
+  | 'investigation'
+  | 'music'
+  | 'finance'
+  | 'intel'
+  | 'notifications';
 const SUB_TITLE: Record<Sub, string> = {
   irc: 'IRC RELAY',
   terminal: 'CONSOLE',
@@ -22,6 +33,8 @@ const SUB_TITLE: Record<Sub, string> = {
   investigation: 'INVESTIGATION',
   music: 'TRACKER',
   finance: 'LEDGER',
+  intel: 'INTEL',
+  notifications: 'NOTICES',
 };
 
 /**
@@ -63,6 +76,8 @@ export function MoreView() {
           {sub === 'achievements' && <Achievements />}
           {sub === 'investigation' && <Investigation />}
           {sub === 'music' && <MusicPlayer />}
+          {sub === 'intel' && <Intel />}
+          {sub === 'notifications' && <NotificationLog />}
         </div>
       </MobileView>
     );
@@ -90,6 +105,10 @@ export function MoreView() {
           </button>
         )}
         <Row icon="connection" label="INVESTIGATION" hint="leads & threads" onClick={() => open(setSub, 'investigation')} />
+        {/* Intel and Notices existed on the desktop taskbar only — a phone had
+            no way to re-read a dossier or a toast it had missed. */}
+        <Row icon="dossier" label="INTEL" hint="dossiers of who you have seen" onClick={() => open(setSub, 'intel')} />
+        <Row icon="bell" label="NOTICES" hint="re-read every notification" onClick={() => open(setSub, 'notifications')} />
         <Row icon="irc" label="IRC RELAY" hint="underground chat" onClick={() => open(setSub, 'irc')} />
         <Row icon="terminal" label="CONSOLE" hint="power-user shell" onClick={() => open(setSub, 'terminal')} />
         <Row icon="ledger" label="LEDGER" hint="rent, debt and credit" onClick={() => open(setSub, 'finance')} />

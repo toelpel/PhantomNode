@@ -138,7 +138,10 @@ export function EmptyState({
       <div className="font-display text-[13px] font-semibold tracking-[0.24em] uppercase text-muted mt-4">
         {title}
       </div>
-      <p className="type-micro text-border-hot leading-relaxed mt-1.5 max-w-[42ch]">
+      {/* `text-muted`, not `border-hot`: that token is a border colour and sits at
+          ≈1.8:1 on the surface — the sentence that explains the screen was the
+          least readable thing on it. */}
+      <p className="type-micro text-muted leading-relaxed mt-1.5 max-w-[42ch]">
         {body}
       </p>
 
@@ -156,7 +159,7 @@ export function EmptyState({
       )}
 
       {footnote && (
-        <div className="type-micro text-border-hot mt-3 max-w-[44ch] leading-relaxed">
+        <div className="type-micro text-muted/80 mt-3 max-w-[44ch] leading-relaxed">
           {footnote}
         </div>
       )}

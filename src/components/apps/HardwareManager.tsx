@@ -28,6 +28,15 @@ type Slot = keyof PlayerHardware;
 
 const CAPS = HARDWARE_CAPS;
 
+
+/**
+ * A stock part buys no relief, and "−0% trace" says so in the least readable way
+ * available — it parses as a typo. Name the baseline instead.
+ */
+function relief(fraction: number, what: string): string {
+  const pct = Math.round(fraction * 100);
+  return pct > 0 ? `−${pct}% ${what}` : 'stock — no trace relief';
+}
 const ROWS: Array<{ slot: Slot; label: string; max: number; format: (v: number) => string }> = [
   {
     slot: 'cpuSlots',
@@ -45,14 +54,14 @@ const ROWS: Array<{ slot: Slot; label: string; max: number; format: (v: number) 
     label: 'MODEM',
     max: CAPS.modemSpeed,
     format: (v) =>
-      `L${v} · BW ${v} · −${Math.round((1 - TraceEngine.modemTransferFactor(v)) * 100)}% trace per file copied`,
+      `L${v} · BW ${v} · ${relief(1 - TraceEngine.modemTransferFactor(v), 'trace per file copied')}`,
   },
   {
     slot: 'encryption',
     label: 'ENCRYPTION',
     max: CAPS.encryption,
     format: (v) =>
-      `L${v} · −${Math.round((1 - TraceEngine.encryptionMitigation(v)) * 100)}% trace against you`,
+      `L${v} · ${relief(1 - TraceEngine.encryptionMitigation(v), 'trace against you')}`,
   },
   {
     slot: 'scanner',
@@ -289,7 +298,9 @@ export function HardwareManager() {
         <div className="flex justify-between">
           <span>Trace resist</span>
           <span className="text-accent">
-            −{traceResist}% trace speed (live + escalation)
+            {traceResist > 0
+              ? `−${traceResist}% trace speed (live + escalation)`
+              : 'none — stock silicon'}
           </span>
         </div>
         <div className="flex justify-between">

@@ -305,13 +305,17 @@ const APP_TITLE: Record<AppType, string> = {
 const APP_DEFAULT_SIZE: Record<AppType, { width: number; height: number }> = {
   terminal: { width: 540, height: 240 },
   mail: { width: 600, height: 380 },
-  missions: { width: 600, height: 460 },
+  // Tall enough for two and a half contract cards — at 460 the board, the hub
+  // every job starts from, showed one card and the top of a second.
+  missions: { width: 640, height: 620 },
   netmap: { width: 980, height: 660 },
   store: { width: 640, height: 460 },
-  hardware: { width: 560, height: 560 },
-  stocks: { width: 560, height: 380 },
+  hardware: { width: 660, height: 700 },
+  // Wide enough for the ticker grid's fixed columns plus all four action
+  // buttons — at 560 the action column (BUY…COVER) ran off the right edge.
+  stocks: { width: 820, height: 400 },
   vault: { width: 680, height: 460 },
-  finance: { width: 560, height: 520 },
+  finance: { width: 560, height: 640 },
   logs: { width: 620, height: 440 },
   irc: { width: 600, height: 420 },
   achievements: { width: 560, height: 460 },

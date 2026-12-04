@@ -75,7 +75,9 @@ export function AutopilotButton({ eligibility, onEngage }: AutopilotButtonProps)
           : `Press [A] · ${eligibility.reason}`
       }
       className={[
-        'tap flex flex-col items-end gap-0.5 px-3 py-2 min-h-[40px] border text-right transition-colors',
+        // Width-capped: the unlock hint is a sentence, and uncapped it set the
+        // width of the whole header row (see HackOverlay).
+        'tap flex flex-col items-end justify-center gap-0.5 px-3 py-1.5 min-h-[40px] sm:max-w-[220px] border text-right transition-colors',
         locked
           ? 'border-border text-muted opacity-50 cursor-not-allowed'
           : outclass
@@ -93,7 +95,7 @@ export function AutopilotButton({ eligibility, onEngage }: AutopilotButtonProps)
       <div className="text-[10px] tracking-[0.4em]">
         [{locked ? 'A · LOCKED' : `A · ${eligibility.label}`}]
       </div>
-      <div className="text-[9px] tracking-widest opacity-80 normal-case">
+      <div className="text-[9px] leading-[12px] tracking-wide opacity-80 normal-case">
         {locked ? eligibility.unlockHint ?? eligibility.reason : eligibility.reason}
       </div>
     </button>

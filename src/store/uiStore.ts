@@ -63,6 +63,12 @@ interface UIState {
   manualOpen: boolean;
   /** Section slug the manual last landed on — persisted only in-memory. */
   manualSection: string;
+  /**
+   * A contract card asked the mail client to open the reply for this mission.
+   * One-shot: the mail client consumes and clears it. `nonce` lets the same
+   * mission be requested twice in a row.
+   */
+  deliveryRequest: { missionId: string; nonce: number } | null;
 
   // ── Settings (persisted under phantomnode_settings_v1, not save slots) ──────
   crtEnabled: boolean;
@@ -102,6 +108,8 @@ interface UIState {
   toggleHotkeys: () => void;
 
   openManual: (section?: string) => void;
+  requestDelivery: (missionId: string) => void;
+  clearDeliveryRequest: () => void;
   closeManual: () => void;
   setManualSection: (section: string) => void;
 
@@ -143,6 +151,8 @@ setDefaultSpeedSnapshot(INITIAL.defaultSpeed);
 setHapticsSnapshot(INITIAL.hapticsEnabled);
 setScreenEffectsSnapshot(INITIAL.screenEffects);
 
+let deliveryNonce = 0;
+
 export const useUIStore = create<UIState>((set, get) => {
   const persist = () => {
     const s = get();
@@ -167,6 +177,7 @@ export const useUIStore = create<UIState>((set, get) => {
     showHotkeys: false,
     manualOpen: false,
     manualSection: 'intro',
+    deliveryRequest: null,
 
     crtEnabled: INITIAL.crtEnabled,
     reducedMotion: INITIAL.reducedMotion,
@@ -252,6 +263,12 @@ export const useUIStore = create<UIState>((set, get) => {
         manualSection: section ?? s.manualSection,
       })),
     closeManual: () => set({ manualOpen: false }),
+    requestDelivery: (missionId) =>
+      // Monotonic for the life of the page — NOT derived from the previous
+      // request, which the mail client has usually cleared by now; restarting
+      // at 1 would look like a request it had already handled.
+      set({ deliveryRequest: { missionId, nonce: ++deliveryNonce } }),
+    clearDeliveryRequest: () => set({ deliveryRequest: null }),
     setManualSection: (section) => set({ manualSection: section }),
 
     toggleCrt: () => {
@@ -357,6 +374,7 @@ export const useUIStore = create<UIState>((set, get) => {
         showHotkeys: false,
         manualOpen: false,
         manualSection: 'intro',
+        deliveryRequest: null,
         settingsOpen: false,
         phishingTargetId: null,
         coldTargetId: null,

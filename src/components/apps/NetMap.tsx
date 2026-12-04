@@ -442,8 +442,15 @@ export function NetMap() {
    * empty canvas.
    */
   const fitBox = (b: { x: number; y: number; w: number; h: number }) => {
-    const rect = svgRef.current?.getBoundingClientRect();
-    const aspect = rect && rect.height > 0 ? rect.width / rect.height : 16 / 10;
+    // LAYOUT size, never getBoundingClientRect: the rect is post-transform, and
+    // the window's `window-open` unfold starts at scaleY(0.4). The first-paint
+    // fit runs inside that 130ms, read an aspect 2.5× too wide, slammed into
+    // MAX_W and left the map opened at a zoom where no card was legible. The
+    // parent's client box ignores transforms (and unlike an <svg>'s own
+    // clientWidth it is reliable in every engine).
+    const box = svgRef.current?.parentElement;
+    const aspect =
+      box && box.clientHeight > 0 ? box.clientWidth / box.clientHeight : 16 / 10;
     let w = b.w;
     let h = b.h;
     if (w / h < aspect) w = h * aspect;
@@ -874,7 +881,7 @@ export function NetMap() {
             const lw = linkWear(a.id, b.id, linkHistogram);
             const isRoute = routeEdges.has(key);
             if (isRoute) {
-              const color = trace.active ? '#ff3355' : 'rgb(var(--color-primary))';
+              const color = trace.active ? 'rgb(var(--color-danger))' : 'rgb(var(--color-primary))';
               return (
                 <g key={key}>
                   {/* Wide translucent underlay = glow without a blur filter.
@@ -984,7 +991,7 @@ export function NetMap() {
               if (edgeKeySet.has(key)) return null;
               const lw = linkWear(a.id, b.id, linkHistogram);
               const warm = lw > 0 && !trace.active;
-              const color = trace.active ? '#ff3355' : 'rgb(var(--color-primary))';
+              const color = trace.active ? 'rgb(var(--color-danger))' : 'rgb(var(--color-primary))';
               return (
                 <g key={`routeleg-${i}`}>
                   {/* Wide translucent underlay = glow without a blur filter,
@@ -1589,7 +1596,7 @@ export function NetMap() {
                   width={CARD_W + 12}
                   height={CARD_H + 12}
                   fill="none"
-                  stroke="#ff3355"
+                  stroke="rgb(var(--color-danger))"
                   strokeWidth={1}
                 >
                   <animate attributeName="x" values={`${CARD_X - 6};${CARD_X - 30}`} dur="2.4s" begin={`${i * 0.8}s`} repeatCount="indefinite" />
@@ -1602,19 +1609,19 @@ export function NetMap() {
 
               {/* Card body — same shape/fills as a host card, red-tinted. */}
               <rect x={CARD_X} y={CARD_Y} width={CARD_W} height={CARD_H} fill="#0b0d12" />
-              <rect x={CARD_X} y={CARD_Y} width={ICON_COL} height={CARD_H} fill="#ff3355" opacity={0.14} />
-              <rect x={CARD_X + ICON_COL} y={CARD_Y} width={CARD_W - ICON_COL} height={CARD_H / 2} fill="#ff3355" opacity={0.08} />
-              <rect x={CARD_X} y={CARD_Y} width={2.5} height={CARD_H} fill="#ff3355" opacity={0.85} />
-              <line x1={CARD_X + ICON_COL} y1={DIVIDER_Y} x2={CARD_X + CARD_W} y2={DIVIDER_Y} stroke="#ff3355" strokeWidth={0.8} opacity={0.28} />
-              <line x1={CARD_X + ICON_COL} y1={CARD_Y} x2={CARD_X + ICON_COL} y2={CARD_Y + CARD_H} stroke="#ff3355" strokeWidth={0.8} opacity={0.28} />
+              <rect x={CARD_X} y={CARD_Y} width={ICON_COL} height={CARD_H} fill="rgb(var(--color-danger))" opacity={0.14} />
+              <rect x={CARD_X + ICON_COL} y={CARD_Y} width={CARD_W - ICON_COL} height={CARD_H / 2} fill="rgb(var(--color-danger))" opacity={0.08} />
+              <rect x={CARD_X} y={CARD_Y} width={2.5} height={CARD_H} fill="rgb(var(--color-danger))" opacity={0.85} />
+              <line x1={CARD_X + ICON_COL} y1={DIVIDER_Y} x2={CARD_X + CARD_W} y2={DIVIDER_Y} stroke="rgb(var(--color-danger))" strokeWidth={0.8} opacity={0.28} />
+              <line x1={CARD_X + ICON_COL} y1={CARD_Y} x2={CARD_X + ICON_COL} y2={CARD_Y + CARD_H} stroke="rgb(var(--color-danger))" strokeWidth={0.8} opacity={0.28} />
 
               {/* Crosshair as the sigil — the old mark, now living in the icon
                   rail where every other host wears its emblem. */}
               <g opacity={0.95}>
-                <circle cx={SIGIL_X + SIGIL_BOX / 2} cy={0} r={7} fill="none" stroke="#ff3355" strokeWidth={1} />
-                <line x1={SIGIL_X + SIGIL_BOX / 2 - 10} y1={0} x2={SIGIL_X + SIGIL_BOX / 2 + 10} y2={0} stroke="#ff3355" strokeWidth={1} />
-                <line x1={SIGIL_X + SIGIL_BOX / 2} y1={-10} x2={SIGIL_X + SIGIL_BOX / 2} y2={10} stroke="#ff3355" strokeWidth={1} />
-                <circle cx={SIGIL_X + SIGIL_BOX / 2} cy={0} r={2} fill="#ff3355">
+                <circle cx={SIGIL_X + SIGIL_BOX / 2} cy={0} r={7} fill="none" stroke="rgb(var(--color-danger))" strokeWidth={1} />
+                <line x1={SIGIL_X + SIGIL_BOX / 2 - 10} y1={0} x2={SIGIL_X + SIGIL_BOX / 2 + 10} y2={0} stroke="rgb(var(--color-danger))" strokeWidth={1} />
+                <line x1={SIGIL_X + SIGIL_BOX / 2} y1={-10} x2={SIGIL_X + SIGIL_BOX / 2} y2={10} stroke="rgb(var(--color-danger))" strokeWidth={1} />
+                <circle cx={SIGIL_X + SIGIL_BOX / 2} cy={0} r={2} fill="rgb(var(--color-danger))">
                   <animate attributeName="opacity" values="1;0.3;1" dur="1.1s" repeatCount="indefinite" />
                 </circle>
               </g>
@@ -1633,7 +1640,7 @@ export function NetMap() {
               </text>
 
               {/* Dashed red border last — 'not a solid node', gently pulsing. */}
-              <rect x={CARD_X} y={CARD_Y} width={CARD_W} height={CARD_H} fill="none" stroke="#ff3355" strokeWidth={1} strokeDasharray="4 3">
+              <rect x={CARD_X} y={CARD_Y} width={CARD_W} height={CARD_H} fill="none" stroke="rgb(var(--color-danger))" strokeWidth={1} strokeDasharray="4 3">
                 <animate attributeName="opacity" values="0.9;0.5;0.9" dur="1.6s" repeatCount="indefinite" />
               </rect>
             </g>
@@ -1665,7 +1672,7 @@ export function NetMap() {
             const py = from.y + (to.y - from.y) * segFrac;
             return (
               <g>
-                <circle cx={px} cy={py} r={7} fill="#ff3355" opacity={0.95}>
+                <circle cx={px} cy={py} r={7} fill="rgb(var(--color-danger))" opacity={0.95}>
                   <title>INVESTIGATOR — tracing your hops</title>
                 </circle>
                 <circle
@@ -1673,7 +1680,7 @@ export function NetMap() {
                   cy={py}
                   r={12}
                   fill="none"
-                  stroke="#ff3355"
+                  stroke="rgb(var(--color-danger))"
                   strokeWidth={1.5}
                   opacity={0.5}
                 >
@@ -2152,7 +2159,7 @@ function DefChip({
   level?: number;
   danger?: boolean;
 }) {
-  const color = on ? (danger ? '#ff3355' : 'rgb(var(--color-primary))') : 'rgb(var(--color-muted))';
+  const color = on ? (danger ? 'rgb(var(--color-danger))' : 'rgb(var(--color-primary))') : 'rgb(var(--color-muted))';
   return (
     <span style={{ color }} className="tracking-widest">
       {on ? '●' : '○'} {label}

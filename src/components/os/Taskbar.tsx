@@ -89,7 +89,7 @@ const GROUPS: LauncherGroup[] = [
     apps: [
       { app: 'mail', icon: 'mail', label: 'Mail' },
       { app: 'notifications', icon: 'bell', label: 'Notices — re-read every notification' },
-      { app: 'intel', icon: 'connection', label: 'Intel — dossiers of who you have seen' },
+      { app: 'intel', icon: 'dossier', label: 'Intel — dossiers of who you have seen' },
       { app: 'irc', icon: 'irc', label: 'IRC Relay' },
       { app: 'terminal', icon: 'terminal', label: 'Console' },
       { app: 'music', icon: 'music', label: 'Tracker — soundtrack' },
@@ -386,7 +386,12 @@ export function Taskbar() {
               style={{ borderLeftStyle: 'solid' }}
             >
               <span
-                className="type-micro text-muted tracking-[0.2em] pr-1 select-none hidden xl:inline"
+                // Shown only from the 1600px design width up. `html` is never zoomed
+                // BELOW 1 (useScreenZoom), so on a 1366 or 1280 laptop the bar has
+                // its real width to live in — and with the labels in, the status
+                // cluster wrapped RENT onto two lines and pushed the clock off
+                // the right edge.
+                className="type-micro text-muted tracking-[0.2em] pr-1 select-none hidden min-[1600px]:inline"
                 aria-hidden
               >
                 {group.label}
@@ -440,7 +445,7 @@ export function Taskbar() {
       </div>
 
       {/* ── Transport + system toggles ─────────────────────────────────── */}
-      <div className="flex items-center gap-1 border-l border-border pl-2.5">
+      <div className="flex items-center gap-1 border-l border-border pl-2.5 shrink-0">
         <button
           type="button"
           title="Pause / Resume (Space)"
@@ -527,7 +532,7 @@ export function Taskbar() {
           Three tiers of hierarchy: the clock is the loudest (it is the
           pressure), credits second (it is the score), heat/rep are ambient
           until they matter. */}
-      <div className="flex items-center gap-3 border-l border-border pl-3">
+      <div className="flex items-center gap-3 border-l border-border pl-3 shrink-0">
         {/* A live debug hook reads out here rather than in the TraceHUD: that
             instrument renders at exactly HUD_HEIGHT and the cockpit reserves
             against the same constant, so an extra row there would overflow its
@@ -824,14 +829,14 @@ function Stat({
     <button
       type="button"
       onClick={onClick}
-      className="flex items-baseline gap-1 leading-none tabular-nums hover:brightness-125"
+      className="flex items-baseline gap-1 leading-none tabular-nums whitespace-nowrap hover:brightness-125"
       title={title}
     >
       {inner}
     </button>
   ) : (
     <span
-      className="flex items-baseline gap-1 leading-none tabular-nums"
+      className="flex items-baseline gap-1 leading-none tabular-nums whitespace-nowrap"
       title={title}
     >
       {inner}

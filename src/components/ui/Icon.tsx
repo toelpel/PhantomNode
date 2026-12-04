@@ -30,6 +30,7 @@ export type IconName =
   | 'disconnect'
   | 'trophy'
   | 'bell'
+  | 'dossier'
   | 'music';
 
 interface IconProps {
@@ -221,6 +222,19 @@ const PATHS: Record<IconName, ReactElement> = {
       <path d="M6 17 V11 L12 5 L18 11 V17 Z" />
       <line x1="4" y1="20" x2="20" y2="20" />
       <line x1="10" y1="20" x2="14" y2="20" strokeWidth={3} />
+    </>
+  ),
+  // Intel — an ID card: a head-and-shoulders mark beside ruled lines. Intel and
+  // the Investigation board shared `connection`, so two different apps sat in
+  // the taskbar under one glyph and only the tooltip told them apart.
+  dossier: (
+    <>
+      <path d="M3 5 H21 V19 H3 Z" />
+      <path d="M6.5 15.5 V14 L8.5 12 L10.5 14 V15.5" />
+      <path d="M7.5 9 H9.5 V11 H7.5 Z" />
+      <line x1="13" y1="9.5" x2="18" y2="9.5" />
+      <line x1="13" y1="12.5" x2="18" y2="12.5" />
+      <line x1="13" y1="15.5" x2="16" y2="15.5" />
     </>
   ),
   // Tracker — a waveform in a slot, not a music note. This is a demoscene

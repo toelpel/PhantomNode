@@ -107,12 +107,22 @@ export function Desktop() {
       if (useUIStore.getState().phishingTargetId) return;
       // Same for the cold-approach window — Esc closes the image, not the game.
       if (useUIStore.getState().coldTargetId) return;
+      // One Escape closes ONE layer. Settings, the manual, the hotkey sheet and
+      // any confirm dialog each close themselves; without this the same
+      // keypress ALSO opened the pause menu behind them, so backing out of the
+      // manual left the game paused under a menu nobody asked for.
+      const ui = useUIStore.getState();
+      if (ui.manualOpen || ui.settingsOpen || ui.showHotkeys) return;
+      if (document.querySelector('[data-esc-owner]')) return;
       e.preventDefault();
       if (pauseMenuOpen) closePauseMenu();
       else openPauseMenu();
     };
-    window.addEventListener('keydown', handler);
-    return () => window.removeEventListener('keydown', handler);
+    // Capture phase, so the overlay flags above are read BEFORE the overlays'
+    // own (bubble) handlers clear them — in bubble order the manual had already
+    // closed by the time this ran, and the check saw nothing open.
+    window.addEventListener('keydown', handler, true);
+    return () => window.removeEventListener('keydown', handler, true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pauseMenuOpen, hackActive]);
 

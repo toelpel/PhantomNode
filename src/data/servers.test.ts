@@ -31,3 +31,30 @@ describe('getServerById runtime resolution', () => {
     expect(getServerById('gateway')?.id).toBe('gateway');
   });
 });
+
+// The NetMap draws every host as a 112×40 card centred on (x, y), with a chip
+// row above it. Two hosts closer than a card apart overlap on the map — the
+// later one paints over the earlier one's name and security bar. Four pairs did
+// (the identity databases were added into a layout that had no room for them),
+// and it only showed once a second host of a pair was discovered mid-run.
+describe('hand-placed map layout', () => {
+  const CARD_W = 112;
+  const CARD_H = 40;
+  const CHIP_ROW = 16;
+
+  it('places no two hosts close enough for their cards to overlap', () => {
+    const clashes: string[] = [];
+    for (let i = 0; i < WORLD_SERVERS.length; i++) {
+      for (let j = i + 1; j < WORLD_SERVERS.length; j++) {
+        const a = WORLD_SERVERS[i]!;
+        const b = WORLD_SERVERS[j]!;
+        const dx = Math.abs(a.x - b.x);
+        const dy = Math.abs(a.y - b.y);
+        if (dx < CARD_W + 8 && dy < CARD_H + CHIP_ROW) {
+          clashes.push(`${a.id} ↔ ${b.id} (dx ${dx}, dy ${dy})`);
+        }
+      }
+    }
+    expect(clashes).toEqual([]);
+  });
+});

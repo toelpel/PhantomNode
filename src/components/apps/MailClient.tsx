@@ -1,7 +1,8 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { trackById } from '../../engine/MusicLibrary';
 import { useGameStore } from '../../store/gameStore';
 import { usePlayerStore } from '../../store/playerStore';
+import { useUIStore } from '../../store/uiStore';
 import { SoundEngine } from '../../engine/SoundEngine';
 import { FactionEmblem } from '../ui/Sigil';
 import type { Faction, MailItem } from '../../types/game';
@@ -64,6 +65,41 @@ export function MailClient() {
     () => vault.filter((a) => !a.sold && !a.delivered),
     [vault],
   );
+
+  // A contract card's [DELIVER] asked for this mission's reply. Adopted during
+  // render (the documented pattern for state derived from an outside request)
+  // rather than in an effect, so the composer is there on the first paint; the
+  // effect below only clears the one-shot so reopening Mail later starts clean.
+  const deliveryRequest = useUIStore((s) => s.deliveryRequest);
+  const clearDeliveryRequest = useUIStore((s) => s.clearDeliveryRequest);
+  const [handledNonce, setHandledNonce] = useState(0);
+  if (deliveryRequest && deliveryRequest.nonce !== handledNonce) {
+    setHandledNonce(deliveryRequest.nonce);
+    const req = inbox.find(
+      (m) =>
+        m.missionId === deliveryRequest.missionId &&
+        m.expectsDelivery &&
+        !m.delivered,
+    );
+    if (req) {
+      setFolder('inbox');
+      setSelectedId(req.id);
+      setComposing(true);
+      setPickedAssetId(
+        attachableAssets.find((a) => a.forMissionId === req.missionId)?.id ?? null,
+      );
+    }
+  }
+  useEffect(() => {
+    if (!deliveryRequest) return;
+    clearDeliveryRequest();
+    const req = useGameStore
+      .getState()
+      .mail.find(
+        (m) => m.missionId === deliveryRequest.missionId && m.expectsDelivery,
+      );
+    if (req && !req.read) markMailRead(req.id);
+  }, [deliveryRequest, clearDeliveryRequest, markMailRead]);
 
   const handleSelect = (id: string) => {
     SoundEngine.uiClick();
@@ -352,10 +388,9 @@ export function MailClient() {
               )}
             </div>
 
-            <pre className="text-muted whitespace-pre-wrap font-mono text-[11px] leading-relaxed mb-3">
-              {selected.body}
-            </pre>
-
+            {/* The composer sits ABOVE the body. Below it, in the boot cockpit's
+                short mail pane, pressing REPLY appeared to do nothing — the
+                button vanished and the composer was a scroll away. */}
             {composing && (
               <ReplyCompose
                 requestSubject={selected.subject}
@@ -367,6 +402,10 @@ export function MailClient() {
                 onSend={handleSend}
               />
             )}
+
+            <pre className="text-muted whitespace-pre-wrap font-mono text-[11px] leading-relaxed mb-3">
+              {selected.body}
+            </pre>
           </>
         ) : (
           <div className="text-muted italic">No message selected.</div>
@@ -395,12 +434,32 @@ function ReplyCompose({
 }) {
   const replySubject = `RE: ${requestSubject.replace(/^\[AWAITING PAYLOAD\] /, '')}`;
   return (
-    <div className="border border-vance bg-background p-2 mt-2">
+    <div className="border border-vance bg-background p-2 mb-3 shrink-0">
       <div className="flex items-center justify-between border-b border-border pb-1 mb-2">
         <span className="text-[10px] tracking-[0.2em] text-vance">
           COMPOSE REPLY
         </span>
-        <span className="text-[10px] text-muted">to: {to}</span>
+        <span className="text-[10px] text-muted truncate">to: {to}</span>
+      </div>
+      {/* Actions lead the composer rather than trail it: under the attachment
+          list they fell below the fold of a short mail pane, so the payload was
+          attached and there was no visible way to send it. */}
+      <div className="flex items-center justify-end gap-2 mb-2">
+        <button
+          type="button"
+          onClick={onCancel}
+          className="text-[10px] tracking-[0.15em] px-2 py-0.5 border border-border text-muted hover:text-primary hover:border-primary"
+        >
+          CANCEL
+        </button>
+        <button
+          type="button"
+          onClick={onSend}
+          disabled={!pickedAssetId}
+          className="text-[10px] tracking-[0.15em] px-2 py-0.5 border border-vance text-vance hover:bg-vance hover:text-background disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-vance"
+        >
+          SEND ▶
+        </button>
       </div>
       <div className="text-[11px] text-primary mb-2 tracking-wider">
         {replySubject}
@@ -441,23 +500,6 @@ function ReplyCompose({
         )}
       </div>
 
-      <div className="flex items-center justify-end gap-2">
-        <button
-          type="button"
-          onClick={onCancel}
-          className="text-[10px] tracking-[0.15em] px-2 py-0.5 border border-border text-muted hover:text-primary hover:border-primary"
-        >
-          CANCEL
-        </button>
-        <button
-          type="button"
-          onClick={onSend}
-          disabled={!pickedAssetId}
-          className="text-[10px] tracking-[0.15em] px-2 py-0.5 border border-vance text-vance hover:bg-vance hover:text-background disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-vance"
-        >
-          SEND ▶
-        </button>
-      </div>
     </div>
   );
 }

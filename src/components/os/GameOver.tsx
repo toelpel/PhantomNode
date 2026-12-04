@@ -110,7 +110,7 @@ export function GameOver() {
           </div>
         )}
         {phase !== 'glitch' && phase !== 'idle' && (
-          <div className="text-muted text-sm mt-6 tracking-widest max-w-[640px]">
+          <div className="text-muted text-sm mt-6 tracking-widest max-w-[640px] mx-auto">
             Physical hardware traced. All data confiscated.
             <br />
             Identity compromised.

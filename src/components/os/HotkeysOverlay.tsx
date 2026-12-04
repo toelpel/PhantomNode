@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { useUIStore } from '../../store/uiStore';
 
 /**
@@ -54,6 +55,16 @@ export function HotkeysOverlay() {
   const show = useUIStore((s) => s.showHotkeys);
   const toggle = useUIStore((s) => s.toggleHotkeys);
   const openManual = useUIStore((s) => s.openManual);
+  useEffect(() => {
+    if (!show) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      toggle();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [show, toggle]);
   if (!show) return null;
 
   return (

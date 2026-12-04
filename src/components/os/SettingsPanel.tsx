@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useUIStore } from '../../store/uiStore';
 import { useGameStore } from '../../store/gameStore';
 import { SoundEngine } from '../../engine/SoundEngine';
@@ -24,6 +24,22 @@ export function SettingsPanel() {
   const open = useUIStore((s) => s.settingsOpen);
   const close = useUIStore((s) => s.closeSettings);
   const [tab, setTab] = useState<'prefs' | 'sessions'>('prefs');
+
+  // Escape closes the panel — it had a CLOSE button and a click-outside, and no
+  // key. A field being edited or a confirm dialog on top owns the key first.
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      const t = e.target as HTMLElement | null;
+      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA')) return;
+      if (document.querySelector('[data-esc-owner]')) return;
+      e.preventDefault();
+      close();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, close]);
 
   if (!open) return null;
 
