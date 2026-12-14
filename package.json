@@ -20,7 +20,7 @@
     "audit:ethics": "tsx scripts/audit-ethics.ts"
   },
   "dependencies": {
-    "framer-motion": "^14.14.0",
+    "framer-motion": "^15.0.1",
     "midi-writer-js": "^3.2.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
