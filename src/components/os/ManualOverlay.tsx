@@ -328,7 +328,7 @@ const SECTIONS: Section[] = [
         </Lede>
 
         <Shot
-          src="/manual/desktop.png"
+          src={`${import.meta.env.BASE_URL}manual/desktop.png`}
           file="cockpit.png"
           caption="boot cockpit · netmap, contracts and mail open on the same clock"
         />
@@ -437,7 +437,7 @@ const SECTIONS: Section[] = [
         </Lede>
 
         <Shot
-          src="/manual/contracts.png"
+          src={`${import.meta.env.BASE_URL}manual/contracts.png`}
           file="contracts.png"
           caption="the board · target · payout · deadline · faction badge"
         />
@@ -509,7 +509,7 @@ const SECTIONS: Section[] = [
         </Lede>
 
         <Shot
-          src="/manual/netmap.png"
+          src={`${import.meta.env.BASE_URL}manual/netmap.png`}
           file="netmap.png"
           caption="dashed line = live bounce · badges = wear, cover, foothold"
         />
@@ -694,7 +694,7 @@ const SECTIONS: Section[] = [
         </Lede>
 
         <Shot
-          src="/manual/hardware.png"
+          src={`${import.meta.env.BASE_URL}manual/hardware.png`}
           file="gateway.png"
           caption="every axis has a role · none of them is decoration"
         />
@@ -749,7 +749,7 @@ const SECTIONS: Section[] = [
         <Lede>Money moves in three places, each with its own rules.</Lede>
 
         <Shot
-          src="/manual/market.png"
+          src={`${import.meta.env.BASE_URL}manual/market.png`}
           file="market.png"
           caption="sparklines per ticker · positions column · long / short"
         />

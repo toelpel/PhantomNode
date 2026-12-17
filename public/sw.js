@@ -9,12 +9,15 @@
  *    without knowing the filenames at build time.
  *  - anything else / cross-origin: pass straight through to the network.
  */
-const CACHE = 'phantomnode-v3';
-const SHELL = '/index.html';
+const CACHE = 'phantomnode-v4';
+// Resolve everything against the worker's own scope, so the same file works at
+// a domain root and under a sub-path (GitHub Pages: /PhantomNode/).
+const SCOPE = self.registration.scope;
+const SHELL = new URL('index.html', SCOPE).href;
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE).then((c) => c.addAll(['/', SHELL, '/manifest.webmanifest', '/icon.svg'])),
+    caches.open(CACHE).then((c) => c.addAll([SCOPE, SHELL, new URL('manifest.webmanifest', SCOPE).href, new URL('icon.svg', SCOPE).href])),
   );
   self.skipWaiting();
 });
@@ -43,7 +46,7 @@ self.addEventListener('fetch', (event) => {
           caches.open(CACHE).then((c) => c.put(SHELL, copy));
           return res;
         })
-        .catch(() => caches.match(SHELL).then((r) => r || caches.match('/'))),
+        .catch(() => caches.match(SHELL).then((r) => r || caches.match(SCOPE))),
     );
     return;
   }

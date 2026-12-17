@@ -676,6 +676,16 @@ A polish pass run the other way round from the earlier ones: instead of reading 
 
 Test suite at **2113 tests across 136 files**; typecheck, lint and the production build clean.
 
+### Phase 7 — Open source release ✅ DONE (2026-12-17)
+
+Development has stopped and the hosted service is retired. The game is published under **GPL-3.0-or-later** in three forms, all built from the **same** `dist/`: GitHub Pages (`pages.yml`), a Windows desktop app (`release.yml`, Tauri 2 in `src-tauri/`, an NSIS installer plus a portable exe attached to a draft release on a `v*` tag), and any static host or the generic `Dockerfile`.
+- **One bundle, three hosts: the relative base is load-bearing.** `vite.config.ts` sets `base: './'`, so every runtime asset URL goes through `import.meta.env.BASE_URL` (SoundFont, worklet, manual images, `sw.js`), the manifest is relative, and the service worker resolves everything against `self.registration.scope`. **Never reintroduce a leading-slash URL.** It works on a dev server and breaks only under `/PhantomNode/` on Pages. This was verified by serving `dist/` from a plain static server under that sub-path; `vite preview --base` does not serve a relative-base build at a sub-path and returns 404s that look like a product bug.
+- **The desktop shell is deliberately empty.** No IPC, no plugins, no capabilities. `pwa.ts`'s `isDesktopShell()` (`__TAURI_INTERNALS__`) skips the service worker and hides the PWA install prompt. Saves live in the WebView2 profile under the bundle `identifier` (`io.github.toelpel.phantomnode`). **Changing the identifier, or switching Tauri to the https scheme, changes the origin and orphans every player's saves.**
+- **Fonts are self-hosted** (`@fontsource/*`, imported in `main.tsx`) instead of loaded from Google Fonts. The desktop build must run offline, and the browser build should not send visitors' IPs to a third party.
+- **Cloud sync ships disabled.** No `VITE_CLOUD_SYNC_URL` is set anywhere, so the Node Transfer UI hides itself. `worker/` stays as an optional self-host with a placeholder KV id.
+- The private deploy stack (GHCR image, Portainer/Traefik compose, Dependabot and its auto-merge) was removed. A full-history gitleaks scan found only two false positives (minified SpessaSynth worklet code).
+- README screenshots: `npm run gen:readme-shots` (against a running dev server) → `docs/screenshots/`.
+
 ### Phase 6+ — Polish & Live
 Save/load: **localStorage persistence is live** (`engine/Persistence.ts`, `Persistence.load()` on boot) — IndexedDB migration still pending. Remaining: multiple agent slots, async ghost data, Steam/itch deploy, mobile/touch. (Achievements already exist, see Phase 5.)
 

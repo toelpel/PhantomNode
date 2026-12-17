@@ -10,9 +10,9 @@ RUN --mount=type=cache,target=/root/.npm \
 
 COPY . .
 
-# Cloud save sync Worker URL — Vite inlines VITE_* env into the static bundle at
-# build time. Supplied by the CI build-arg from the GitHub repo Variable
-# VITE_CLOUD_SYNC_URL (see .github/workflows/build-image.yml). Empty by default,
+# Optional cloud-save Worker URL (see worker/README.md) — Vite inlines VITE_* env
+# into the static bundle at build time, so pass it as a build-arg:
+#   docker build --build-arg VITE_CLOUD_SYNC_URL=https://… . Empty by default,
 # which leaves cloud sync disabled (the Node Transfer UI hides itself).
 ARG VITE_CLOUD_SYNC_URL=""
 ENV VITE_CLOUD_SYNC_URL=$VITE_CLOUD_SYNC_URL

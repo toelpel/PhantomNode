@@ -2,7 +2,8 @@
 #
 # This directory is intentionally OUTSIDE src/ so it is not part of the Vite
 # bundle or the app's tsconfig ("include": ["src"]). Deploy it separately with
-# `wrangler deploy` — see README.md and issue #95 for the full runbook.
+# `wrangler deploy` — see worker/README.md for the runbook. Optional: the game
+# runs fine without it; cloud sync simply stays hidden.
 
 name = "phantomnode-sync"
 main = "index.ts"
@@ -13,7 +14,7 @@ compatibility_date = "2026-07-01"
 # then paste the printed id below (replacing the placeholder).
 [[kv_namespaces]]
 binding = "SAVES"
-id = "e5323bbc5d494e9590bef3eabeb74c65"
+id = "REPLACE_WITH_YOUR_KV_NAMESPACE_ID"
 
 [observability]
 enabled = true

@@ -1,4 +1,6 @@
-@import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Space+Grotesk:wght@400;500;600;700&display=swap');
+/* Fonts are self-hosted (@fontsource, imported in main.tsx), not fetched from
+   Google: the desktop build runs offline, and the browser build should not
+   hand every visitor's IP to a third party. */
 
 @import 'tailwindcss';
 

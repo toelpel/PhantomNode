@@ -15,7 +15,9 @@ export function initPwa(): void {
     usePwaStore.getState().setInstalled(true);
   });
   // Already running as an installed app? Mark it so the install button hides.
+  // The Tauri desktop build counts: it IS the installed app.
   if (
+    isDesktopShell() ||
     window.matchMedia?.('(display-mode: standalone)').matches ||
     // iOS Safari standalone flag.
     (navigator as unknown as { standalone?: boolean }).standalone
@@ -24,7 +26,9 @@ export function initPwa(): void {
   }
 
   // Register the service worker in production only (dev is served by Vite HMR).
-  if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  // The desktop shell serves the bundle from disk, so an offline cache is pure
+  // overhead there; only the browser build registers one.
+  if (import.meta.env.PROD && !isDesktopShell() && 'serviceWorker' in navigator) {
     // When a new SW takes control (after a deploy), reload once so the page
     // runs the fresh bundle instead of a stale cached one. Guarded against
     // reload loops.
@@ -37,7 +41,7 @@ export function initPwa(): void {
 
     window.addEventListener('load', () => {
       navigator.serviceWorker
-        .register('/sw.js')
+        .register(`${import.meta.env.BASE_URL}sw.js`)
         .then((reg) => {
           // Poll for updates so a long-lived installed PWA still picks up new
           // deploys without a manual reinstall.
@@ -49,4 +53,9 @@ export function initPwa(): void {
         });
     });
   }
+}
+
+/** True inside the Tauri desktop build (Windows release), false in a browser. */
+export function isDesktopShell(): boolean {
+  return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 }
