@@ -1,0 +1,52 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Phantom Node",
+  "version": "../package.json",
+  "identifier": "io.github.toelpel.phantomnode",
+  "build": {
+    "frontendDist": "../dist",
+    "devUrl": "http://localhost:5173",
+    "beforeDevCommand": "npm run dev",
+    "beforeBuildCommand": "npm run build"
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "Phantom Node",
+        "width": 1600,
+        "height": 900,
+        "minWidth": 1024,
+        "minHeight": 640,
+        "center": true,
+        "resizable": true,
+        "maximized": true,
+        "backgroundColor": "#07090c"
+      }
+    ],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "category": "Game",
+    "publisher": "Christian Margadant",
+    "copyright": "© 2026 Christian Margadant — GPL-3.0-or-later",
+    "shortDescription": "A mouse-driven cyberpunk hacking sim",
+    "longDescription": "Phantom Node is a mouse-driven cyberpunk hacking sim and spiritual successor to Uplink: take a contract, build a bounce route, break in, scrub the logs and cash out before the trace lands.",
+    "licenseFile": "../LICENSE",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser"
+      }
+    }
+  }
+}

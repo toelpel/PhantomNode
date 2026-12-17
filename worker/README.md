@@ -61,9 +61,9 @@ round-trip locally.
 
 ## Production deploy
 
-The full runbook (KV namespace creation, `wrangler deploy`, wiring
-`VITE_CLOUD_SYNC_URL`) is tracked in **issue #95** — it needs the Cloudflare
-account owner. Short version:
+Optional — the released game ships **without** cloud sync, and the Node Transfer
+UI hides itself when no Worker URL is configured. To run your own, you need a
+Cloudflare account:
 
 ```powershell
 npx wrangler login

@@ -1,0 +1,24 @@
+[package]
+name = "phantom-node"
+version = "1.0.0"
+description = "Phantom Node — a mouse-driven cyberpunk hacking sim"
+authors = ["Christian Margadant"]
+license = "GPL-3.0-or-later"
+repository = "https://github.com/toelpel/PhantomNode"
+edition = "2021"
+rust-version = "1.77.2"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+
+# Small, single-file executable: the game itself is a static web bundle that
+# Tauri embeds, so the Rust side is only the window around it.
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+panic = "abort"
+strip = true

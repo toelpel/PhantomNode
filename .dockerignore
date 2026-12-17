@@ -36,6 +36,9 @@ coverage
 playwright-report
 test-results
 
+# Desktop shell (Rust build output can be gigabytes)
+src-tauri
+
 # Docs / meta (not needed at runtime)
 docs
 *.md

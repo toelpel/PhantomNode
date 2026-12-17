@@ -15,8 +15,8 @@ import MidiWriter, { type Track as MwTrack } from 'midi-writer-js';
 import { Sequencer, WorkletSynthesizer } from 'spessasynth_lib';
 import { CH, TPB, type ComposedTrack, type FidelityProfile } from '../types/music';
 
-const WORKLET_URL = '/spessasynth_processor.min.js';
-const SOUNDFONT_URL = '/audio/soundfont.sf3';
+const WORKLET_URL = `${import.meta.env.BASE_URL}spessasynth_processor.min.js`;
+const SOUNDFONT_URL = `${import.meta.env.BASE_URL}audio/soundfont.sf3`;
 
 /** MIDI continuous controllers we actually send. */
 const CC_VOLUME = 7;
