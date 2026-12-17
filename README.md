@@ -29,8 +29,9 @@ Download the latest release from the **[Releases page](https://github.com/toelpe
 
 | File | What it is |
 | --- | --- |
-| `PhantomNode-<version>-portable.exe` | A single executable. No installation; just run it. |
-| `Phantom.Node_<version>_x64-setup.exe` | An installer. It installs for the current user only, so it needs no admin rights, and adds a Start-menu entry. |
+| `PhantomNode-v<version>-portable.exe` | A single executable. No installation; just run it. |
+| `PhantomNode-v<version>-setup.exe` | An installer. It installs for the current user only, so it needs no admin rights, and adds a Start-menu entry. |
+| `PhantomNode-v<version>-web.zip` | The static build, for any web server. |
 
 - **SmartScreen warning:** the executables aren't code-signed, so Windows may show *"Windows protected your PC"*. Click **More info → Run anyway**.
 - **Requirements:** Windows 10 or 11 with the Microsoft **WebView2** runtime. WebView2 ships with Windows 11 and current Windows 10. On older systems the installer downloads it for you.
@@ -102,9 +103,9 @@ The GitHub Actions workflows in `.github/workflows/`:
 | --- | --- | --- |
 | `ci.yml` | push / PR to `main` | Lint, typecheck, test, build |
 | `pages.yml` | push to `main` | Deploys the browser build to GitHub Pages |
-| `release.yml` | tag `v*` | Builds the Windows installer and portable exe and attaches them to a **draft** release |
+| `release.yml` | tag `v*` | Builds the Windows installer, the portable exe and a web zip, and publishes a release with `RELEASE_NOTES.md` |
 
-To cut a release, bump `version` in `package.json`, then push a tag (`git tag v1.0.1 && git push origin v1.0.1`). Review the draft release and publish it.
+To cut a release, bump `version` in `package.json`, update `RELEASE_NOTES.md`, then push a tag (`git tag v1.0.1 && git push origin v1.0.1`). To try the Windows build without releasing anything, push to a `release/**` branch or run the workflow manually; the files then appear as a workflow artifact.
 
 ### Optional: cloud save sync
 
@@ -148,4 +149,4 @@ Copyright © 2026 Christian Margadant.
 
 Phantom Node is free software: you can redistribute it and/or modify it under the terms of the **GNU General Public License** as published by the Free Software Foundation, either **version 3** of the License or (at your option) any later version. See [`LICENSE`](LICENSE).
 
-Third-party components keep their own licenses: the SoundFont, the fonts and the npm dependencies listed above.
+Third-party components keep their own licenses. See [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).

@@ -1,20 +1,20 @@
-# Builds the Windows desktop release (Tauri) and attaches it to a DRAFT GitHub
-# release. Review the draft, then publish it by hand.
-#
-#   git tag v1.0.0 && git push origin v1.0.0
-#
-# Assets: an NSIS installer (Phantom.Node_<ver>_x64-setup.exe once uploaded) and a portable,
-# install-free executable (PhantomNode-<ver>-portable.exe). Both need the
-# WebView2 runtime, which ships with Windows 10 (21H2+) and 11; the installer
-# fetches it on older systems.
-#
-# Pull requests that touch the desktop shell, and workflow_dispatch, build the
-# same files as a workflow artifact without touching releases.
-name: Release (Windows)
+name: Release
 
+# Push a tag like v1.0.0 to build the Windows app and publish a GitHub release
+# with the notes in RELEASE_NOTES.md. A push to a release/** branch, a pull
+# request touching the desktop shell, or a manual run only builds (workflow
+# artifact, no release), so the Windows build can be tried before tagging.
+#
+# Release files:
+#   PhantomNode-<tag>-portable.exe  single executable, no install
+#   PhantomNode-<tag>-setup.exe     NSIS installer (per user, no admin rights)
+#   PhantomNode-<tag>-web.zip       the static build for any web server
+# Both executables need the WebView2 runtime, which ships with Windows 10 and
+# 11; the installer fetches it on older systems.
 on:
   push:
     tags: ['v*']
+    branches: ['release/**']
   pull_request:
     paths:
       - 'src-tauri/**'
@@ -24,67 +24,57 @@ on:
 permissions:
   contents: write
 
+env:
+  NODE_VERSION: '26'
+
 jobs:
   windows:
-    name: Build Windows desktop app
+    name: Windows build
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
 
       - uses: actions/setup-node@v7
         with:
-          node-version: '26'
+          node-version: ${{ env.NODE_VERSION }}
           cache: 'npm'
 
-      - name: Install Rust (stable)
-        uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@stable
 
-      - name: Cache Rust build
-        uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: './src-tauri -> target'
+          workspaces: src-tauri
 
       - run: npm ci --no-audit --no-fund
 
-      - name: Build (and draft a release on tag pushes)
-        uses: tauri-apps/tauri-action@v0
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          tauriScript: npm run tauri
-          tagName: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
-          releaseName: 'Phantom Node ${{ github.ref_name }}'
-          releaseDraft: true
-          prerelease: false
-          releaseBody: |
-            **Phantom Node** — a mouse-driven cyberpunk hacking sim.
+      # Runs `npm run build` first (tauri.conf.json → beforeBuildCommand), so
+      # dist/ is the same bundle the web zip and GitHub Pages ship.
+      - name: Build desktop app
+        run: npm run desktop:build
 
-            ### Windows
-            - `PhantomNode-*-portable.exe` — no install, just run it.
-            - `Phantom.Node_*_x64-setup.exe` — installer (per user, no admin rights needed).
-
-            The executables are not code-signed, so Windows SmartScreen may show
-            *"Windows protected your PC"*. Click **More info → Run anyway**.
-
-            Prefer the browser? Play at https://toelpel.github.io/PhantomNode/
-
-      - name: Name the portable executable
+      - name: Collect release files
         shell: pwsh
         run: |
-          $version = (Get-Content package.json | ConvertFrom-Json).version
+          $version = "${{ github.ref_name }}"
+          if (-not $version.StartsWith("v")) { $version = "dev" }
           New-Item -ItemType Directory -Force out | Out-Null
           Copy-Item src-tauri/target/release/phantom-node.exe "out/PhantomNode-$version-portable.exe"
-          Copy-Item src-tauri/target/release/bundle/nsis/*.exe out/
+          Get-ChildItem src-tauri/target/release/bundle/nsis/*.exe |
+            ForEach-Object { Copy-Item $_ "out/PhantomNode-$version-setup.exe" }
+          Compress-Archive -Path dist/* -DestinationPath "out/PhantomNode-$version-web.zip"
+          Get-ChildItem out
 
-      - name: Attach the portable executable to the draft release
-        if: github.ref_type == 'tag'
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        shell: pwsh
-        run: gh release upload "${{ github.ref_name }}" (Get-ChildItem out/PhantomNode-*-portable.exe).FullName --clobber
-
-      - name: Upload build as a workflow artifact
-        uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: phantom-node-windows
-          path: out/
+          path: out/*
+
+      - name: Publish GitHub release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          gh release create "${{ github.ref_name }}" out/* `
+            --title "Phantom Node ${{ github.ref_name }}" `
+            --notes-file RELEASE_NOTES.md
