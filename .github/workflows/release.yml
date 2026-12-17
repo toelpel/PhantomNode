@@ -3,7 +3,7 @@
 #
 #   git tag v1.0.0 && git push origin v1.0.0
 #
-# Assets: an NSIS installer (Phantom-Node_<ver>_x64-setup.exe) and a portable,
+# Assets: an NSIS installer (Phantom.Node_<ver>_x64-setup.exe once uploaded) and a portable,
 # install-free executable (PhantomNode-<ver>-portable.exe). Both need the
 # WebView2 runtime, which ships with Windows 10 (21H2+) and 11; the installer
 # fetches it on older systems.
@@ -61,7 +61,7 @@ jobs:
 
             ### Windows
             - `PhantomNode-*-portable.exe` — no install, just run it.
-            - `Phantom-Node_*_x64-setup.exe` — installer (per user, no admin rights needed).
+            - `Phantom.Node_*_x64-setup.exe` — installer (per user, no admin rights needed).
 
             The executables are not code-signed, so Windows SmartScreen may show
             *"Windows protected your PC"*. Click **More info → Run anyway**.

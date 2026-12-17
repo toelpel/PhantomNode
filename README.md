@@ -30,7 +30,7 @@ Download the latest release from the **[Releases page](https://github.com/toelpe
 | File | What it is |
 | --- | --- |
 | `PhantomNode-<version>-portable.exe` | A single executable. No installation; just run it. |
-| `Phantom-Node_<version>_x64-setup.exe` | An installer. It installs for the current user only, so it needs no admin rights, and adds a Start-menu entry. |
+| `Phantom.Node_<version>_x64-setup.exe` | An installer. It installs for the current user only, so it needs no admin rights, and adds a Start-menu entry. |
 
 - **SmartScreen warning:** the executables aren't code-signed, so Windows may show *"Windows protected your PC"*. Click **More info → Run anyway**.
 - **Requirements:** Windows 10 or 11 with the Microsoft **WebView2** runtime. WebView2 ships with Windows 11 and current Windows 10. On older systems the installer downloads it for you.
